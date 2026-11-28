@@ -1,3 +1,6 @@
+import threading
+import time
+
 from breakfast.source_direct import _dart_value, _handle_board_message
 from breakfast.state import GameState
 
@@ -242,6 +245,58 @@ class TestBoardStatusAtConnect:
         state = GameState()
         source_direct._fetch_board_status(state, "ws://10.0.0.5:3180/api/events")
         assert state.board_status is None
+
+    def test_the_own_detection_never_asks_the_board_manager_for_a_status(self, monkeypatch):
+        from breakfast import source_direct
+        from breakfast.web import server
+
+        asked, sources = [], []
+
+        class FakeSource:
+            def __init__(self, cfg, handle, set_connected, **kwargs):
+                sources.append(set_connected)
+
+            def start(self):
+                pass
+
+        monkeypatch.setattr(source_direct.requests, "get", lambda url, timeout: asked.append(url))
+        monkeypatch.setattr(server, "push", lambda: None)
+        monkeypatch.setattr(source_direct, "_camera_source", lambda *a, **kw: FakeSource(*a, **kw))
+        state = GameState()
+        source_direct._start_board_ws(state, None, cameras_cfg={"enabled": True})
+        connected = sources[0]
+        for cameras_up in (True, True, False, True):      # every message of the detection reports the cameras
+            connected(cameras_up)
+        assert asked == []
+
+    def test_a_new_connection_to_the_board_manager_asks_for_the_status(self, monkeypatch):
+        from breakfast import source_direct
+        from breakfast.web import server
+
+        apps, asked = [], []
+        stay = threading.Event()                       # keeps the connection loop of the board stream open
+
+        class FakeApp:
+            def __init__(self, url, **kwargs):
+                apps.append(kwargs)
+
+            def run_forever(self):
+                stay.wait()
+
+        monkeypatch.setattr(source_direct.websocket, "WebSocketApp", FakeApp)
+        monkeypatch.setattr(source_direct, "_fetch_board_status", lambda *a, **kw: asked.append(a))
+        monkeypatch.setattr(server, "push", lambda: None)
+        source_direct._start_board_ws(GameState(), None)
+        for _ in range(100):
+            if apps:
+                break
+            time.sleep(0.01)
+        apps[0]["on_open"](None)                       # the event stream of the board manager is connected
+        for _ in range(100):
+            if asked:
+                break
+            time.sleep(0.01)
+        assert len(asked) == 1
 
 
 class TestBoardStatusToMqtt:

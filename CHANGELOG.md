@@ -12,6 +12,7 @@
 - Linux installer: the cameras reach the container through the folder `/dev/breakfast-video/`, which the udev rule fills with one node per camera, named after its USB port without the bus number. The container starts with or without cameras and sees one that is plugged in later; the installer no longer asks to unplug them. (#197)
 
 ### Fixed
+- Dart detection: with the own detection on, Breakfast no longer asks the board manager address for its status about every two seconds; the status is asked once per new connection to a board manager. (#202)
 - Stream Deck: the first press of *Play Random Sound* after a start plays at once; the lengths of the library are kept in `.lengths.json` in the sound folder, and only new or changed files are measured, in the background. (#203)
 - Linux installer: switching to the own dart detection also disables the board manager service and switching back enables it again, so the mode chosen last is the mode after a reboot; `breakfast-mode.sh status` shows whether it starts at boot. Run `install.sh` again to update the polkit rule. (#198)
 

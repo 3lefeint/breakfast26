@@ -204,14 +204,16 @@ def _start_board_ws(state, mqtt_pub, elim_ctrl=None, board_ws_url=DEFAULT_BOARD_
         if state.board_darts.set_connected(connected):
             from breakfast.web import server as web
             web.push()
-        if connected:
-            threading.Thread(target=_fetch_board_status, args=(state, board_ws_url, mqtt_pub), daemon=True).start()
 
     reconnect = _Reconnect("Board stream")
 
     def opened(ws):
         reconnect.opened()
         set_connected(True)
+        # A new connection to a board manager says nothing when it opens, so a board that stopped before Breakfast
+        # started (camera standby) would stay unknown: ask for its status once per connection. The own detection has no
+        # board manager to ask and reports its cameras with every message, so it never comes here (#202).
+        threading.Thread(target=_fetch_board_status, args=(state, board_ws_url, mqtt_pub), daemon=True).start()
 
     if cameras_cfg is not None:
         def on_status(status):
