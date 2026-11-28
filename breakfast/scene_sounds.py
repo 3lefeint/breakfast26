@@ -4,12 +4,14 @@ A scene plays a file by its name. The folder is a library folder of the audio en
 for the sound of a key (a file called `nice.mp3` here is not the `nice` call).
 """
 
+import json
 import logging
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from . import scenes, sound_edit
@@ -22,6 +24,11 @@ SPEECH_RATE = (-50, 100)       # percent, relative to the voice
 SPEECH_PITCH = (-50, 50)       # Hz, relative to the voice
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\.mp3$")
 
+# The lengths of the files, kept next to them as name -> {"size", "mtime", "seconds"}: measuring a file means asking
+# its format, which costs a process of its own. The file is updated by an upload, a rename and a delete, and at start
+# for the files it misses or knows with another size or time.
+LENGTHS_FILE = ".lengths.json"
+
 
 def folder(audio) -> Path | None:
     """The library folder, None without an audio engine or a sound directory."""
@@ -29,11 +36,17 @@ def folder(audio) -> Path | None:
     return Path(dirs[0]) if dirs else None
 
 
+def _names(path: Path) -> list:
+    """The mp3 files of a folder by name, [] when it does not exist."""
+    try:
+        return sorted(p.name for p in path.iterdir() if p.is_file() and p.suffix.lower() == ".mp3")
+    except OSError:
+        return []
+
+
 def files(audio) -> list:
     path = folder(audio)
-    if not path or not path.is_dir():
-        return []
-    return sorted(p.name for p in path.iterdir() if p.is_file() and p.suffix.lower() == ".mp3")
+    return _names(path) if path else []
 
 
 _durations = {}      # (path, modification time) -> seconds
@@ -58,10 +71,164 @@ def duration(path: Path) -> float | None:
     return _durations[key]
 
 
-def short_files(audio, seconds: float) -> list:
-    """The files of the library that are shorter than *seconds*."""
+class _Library:
+    """The lengths of the files of one library folder (`LENGTHS_FILE` next to them)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.entries = None       # name -> {"size", "mtime", "seconds"}, read from the file on first use
+        self.running = False      # a measuring run over the whole folder is going
+        self.ready = threading.Event()
+        self.ready.set()
+
+    def load(self) -> dict:
+        """The entries of the lengths file, {} when there is none. Hold the lock."""
+        if self.entries is None:
+            try:
+                data = json.loads((self.path / LENGTHS_FILE).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = {}
+            data = data if isinstance(data, dict) else {}
+            self.entries = {name: entry for name, entry in data.items() if isinstance(entry, dict)
+                            and isinstance(entry.get("seconds"), (int, float))}
+        return self.entries
+
+    def save(self) -> None:
+        """Write the entries to the lengths file. Hold the lock."""
+        tmp = self.path / (LENGTHS_FILE + ".tmp")
+        try:
+            self.path.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(self.entries, sort_keys=True), encoding="utf-8")
+            os.replace(tmp, self.path / LENGTHS_FILE)
+        except OSError:
+            log.warning("Could not write the lengths of the sounds in %s", self.path)
+
+
+_libraries = {}      # folder -> _Library
+_libraries_lock = threading.Lock()
+
+
+def _library(audio) -> _Library | None:
     path = folder(audio)
-    return [f for f in files(audio) if (d := duration(path / f)) is not None and d < seconds]
+    if path is None:
+        return None
+    with _libraries_lock:
+        lib = _libraries.get(str(path))
+        if lib is None:
+            lib = _libraries[str(path)] = _Library(path)
+        return lib
+
+
+def _entry(path: Path) -> dict | None:
+    """The length entry of one file, None when it cannot be read."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    seconds = duration(path)
+    return None if seconds is None else {"size": stat.st_size, "mtime": stat.st_mtime_ns, "seconds": seconds}
+
+
+def _update(lib: _Library) -> None:
+    """Bring the entries up to date with the folder: measure the files the lengths file misses or knows with another
+    size or time, drop the entries of deleted files, write the file when it changed."""
+    path = lib.path
+    with lib.lock:
+        known = dict(lib.load())
+    found = {}
+    for name in _names(path):
+        file = path / name
+        try:
+            stat = file.stat()
+        except OSError:
+            continue
+        entry = known.get(name)
+        if entry and entry.get("size") == stat.st_size and entry.get("mtime") == stat.st_mtime_ns:
+            found[name] = entry
+        else:
+            entry = _entry(file)
+            if entry is not None:
+                found[name] = entry
+    with lib.lock:
+        for name, entry in lib.entries.items():        # a file written while the folder was measured
+            if name in found or name in known:
+                continue
+            try:
+                stat = (path / name).stat()
+            except OSError:
+                continue
+            if stat.st_size == entry.get("size") and stat.st_mtime_ns == entry.get("mtime"):
+                found[name] = entry
+        changed = found != lib.entries
+        lib.entries = found
+        if changed:
+            lib.save()
+
+
+def warm(audio) -> None:
+    """Measure the files of the library the lengths file misses or knows as changed, in the background, so a press
+    before the run is done does not wait for the whole library on its own."""
+    lib = _library(audio)
+    if lib is None:
+        return
+    with lib.lock:
+        if lib.running:
+            return
+        lib.running = True
+        lib.ready.clear()
+    threading.Thread(target=_measure_all, args=(lib,), name="sound-lengths", daemon=True).start()
+
+
+def _measure_all(lib: _Library) -> None:
+    try:
+        _update(lib)
+    except Exception:
+        log.exception("Could not measure the sounds in %s", lib.path)
+    finally:
+        with lib.lock:
+            lib.running = False
+        lib.ready.set()
+
+
+def short_files(audio, seconds: float) -> list:
+    """The files of the library that are shorter than *seconds*. A measuring run that is still going is waited for;
+    it takes the files that are missing from the lengths file with it."""
+    lib = _library(audio)
+    if lib is None:
+        return []
+    lib.ready.wait()
+    _update(lib)
+    with lib.lock:
+        entries = dict(lib.entries)
+    return [name for name in _names(lib.path) if (entry := entries.get(name)) and entry["seconds"] < seconds]
+
+
+def _remember(audio, name: str) -> None:
+    """Put the length of a file that was just written or renamed into the lengths file."""
+    lib = _library(audio)
+    if lib is None:
+        return
+    entry = _entry(lib.path / name)
+    with lib.lock:
+        entries = lib.load()
+        if entry is None:
+            if name not in entries:
+                return
+            entries.pop(name)
+        else:
+            entries[name] = entry
+        lib.save()
+
+
+def _forget(audio, name: str) -> None:
+    """Drop the length of a deleted file from the lengths file."""
+    lib = _library(audio)
+    if lib is None:
+        return
+    with lib.lock:
+        if lib.load().pop(name, None) is not None:
+            lib.save()
 
 
 def used_by(scene_list: list, filename: str) -> list:
@@ -100,6 +267,7 @@ def save_upload(audio, name: str, data: bytes, overwrite: bool = False):
     path.mkdir(parents=True, exist_ok=True)
     (path / name).write_bytes(data)
     audio.files_changed()
+    _remember(audio, name)
     return None
 
 
@@ -154,6 +322,7 @@ def delete_file(audio, name: str):
         return "not a sound of the library"
     (folder(audio) / name).unlink()
     audio.files_changed()
+    _forget(audio, name)
     return None
 
 
@@ -183,6 +352,8 @@ def rename_file(audio, engine, old: str, new: str):
         return "a sound with this name exists already"
     (folder(audio) / old).rename(folder(audio) / new)
     audio.files_changed()
+    _forget(audio, old)
+    _remember(audio, new)
     for scene in engine.store.list_scenes() if engine else []:
         graph = scenes.upgrade_graph(scene["graph"])
         hits = [n for n in graph.get("nodes", []) if n.get("kind") == "sound" and any(e["file"] == old for e in n["files"])]
