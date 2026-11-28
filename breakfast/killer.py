@@ -102,6 +102,7 @@ class KillerGame(TurnGame):
         self._last_turn_player = None
         self._silent = False             # a correction of a finished turn makes no calls
         self._one_dart_taken = False     # before the game: the dart of this visit has counted
+        self._counted_throw = None       # before the game: the dart of this visit that has counted
         self.bot_players = set()         # the players the computer plays: an undo takes a whole turn of theirs back
         if self.stats_db:
             self.stats_db.open_match(self.match_id, self.MODE, LIVES)
@@ -190,6 +191,7 @@ class KillerGame(TurnGame):
         if self._one_dart_taken or not throws:
             return
         self._one_dart_taken = True
+        self._counted_throw = throws[0]
         self._pre_throw(throws[0])
 
     def _pre_throw(self, throw):
@@ -418,6 +420,12 @@ class KillerGame(TurnGame):
                     self.audio.play("eliminated")
 
     def _dart_seen(self, count, is_new_dart, is_correction):
+        if self.phase != "playing" and self._one_dart_taken and count == 1 and self._history \
+                and self._last_throws[0].get("segment") != self._counted_throw.get("segment"):
+            # The board read the dart of this visit again while it is still in, and got another field: the
+            # corrected dart is the one that counts, as it does in the game.
+            self._redo_pre_throw(self._last_throws[0])
+            return
         if self.phase != "playing" or self._one_dart_taken:
             self._pre_dart_seen()
             return
@@ -448,6 +456,7 @@ class KillerGame(TurnGame):
         """The darts were pulled: the turn is over."""
         if self.phase != "playing" or self._one_dart_taken:
             self._one_dart_taken = False       # the visit before the game is over, nothing to play
+            self._counted_throw = None
             return
         self._replay_turn()
         if self.state == "playing":
@@ -594,17 +603,22 @@ class KillerGame(TurnGame):
     def _correct_pre_throw(self, field, point=None):
         """Correct the last throw before the game: back to before it, and the throw again."""
         from .turn_game import parse_field
+        self._redo_pre_throw(parse_field(field, point))
+        log.info("Last throw corrected: %s", field)
+        return True
+
+    def _redo_pre_throw(self, throw):
+        """Back to before the throw of this visit before the game, and the throw again as *throw*."""
         snap = self._history.pop()
         if self.stats_db:
             self._forget_stored_turn(snap, False)
         self._restore(snap)
+        self._counted_throw = throw
         self._silent = True
         try:
-            self._pre_throw(parse_field(field, point))
+            self._pre_throw(throw)
         finally:
             self._silent = False
-        log.info("Last throw corrected: %s", field)
-        return True
 
     def correct_turn(self, new_total):
         """Killer has no turn total to correct, see correct_last_dart()."""

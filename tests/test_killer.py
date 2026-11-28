@@ -848,6 +848,16 @@ class TestThrownNumbers:
         assert game.numbers == {"ana": 12} and player(game, "ana")["killer"]
         assert game.snapshot()["current_player"] == "bo"
 
+    def test_the_board_reading_the_thrown_dart_again_corrects_it(self):
+        game, client = pre_game(bull_off=False)
+        game.on_board_state(1, [hit(7, 1)])
+        game.on_board_state(1, [hit(7, 2)])                     # the board reads the same dart as a double
+        game.on_board_state(1, [hit(7, 2)])                     # more readings of it change nothing
+        game.on_board_state(0, [])
+        assert game.numbers == {"ana": 7} and player(game, "ana")["killer"]
+        assert game.snapshot()["current_player"] == "bo"
+        assert [e["number"] for e in client.events("number")] == [7, 7]
+
     def test_correcting_a_thrown_number_into_a_taken_one_throws_again(self):
         game, _ = pre_game(bull_off=False)
         play(game, hit(7, 1)); play(game, hit(12, 1))
