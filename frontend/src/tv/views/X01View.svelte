@@ -40,6 +40,17 @@
   let checkoutHint = $derived(isX01 && hint?.route ? '→ ' + hint.route.map((f) => (f === '50' ? 'Bull' : f)).join('  ') : '');
   let isBogey = $derived(isX01 && !!hint?.bogey);
 
+  // Round and darts of the leg come from the backend only (`round`, `darts_in_leg` of an own match, `current_round`,
+  // `leg_darts` per player of a match at the board). Nothing is added here: no board dart, no hand-entered one.
+  let round = $derived(ownMatch ? own.round ?? null : own ? null : game.current_round ?? null);
+  let dartsInLeg = $derived.by(() => {
+    if (round == null) return null;
+    const counts = ownMatch ? Object.values(own.darts_in_leg || {})
+      : own ? null
+      : Object.values(game.players || {}).map((p) => p.leg_darts ?? 0);
+    if (!counts || !counts.length) return null;
+    return counts.reduce((a, b) => a + b, 0);
+  });
   let rows = $derived.by(() => {
     const players = game.players || {};
     const scores = game.remaining_scores || {};
@@ -48,6 +59,7 @@
       name: p.name,
       score: p.remaining ?? scores[`player${parseInt(idx) + 1}`] ?? '—',
       legs_won: p.legs_won ?? 0,
+      darts: p.leg_darts ?? 0,
     })).sort((a, b) => a.idx - b.idx);
   });
 
@@ -123,9 +135,16 @@
           {#if checkoutHint}{checkoutHint}{:else if isBogey}<span class="bogey-badge">{t('Bogey — no checkout')}</span>{/if}
         </div>
         <div class="turn-total">
-          <span class="tlabel">{t('Total')}</span>
-          <span class="tval">{cur.turn_score ?? 0}</span>
-          {#if cur.is_bust}<span class="bust-badge visible">{t('BUST')}</span>{/if}
+          {#if round != null && dartsInLeg != null}
+            <span class="round-line">{t('Round {n}', { n: round })} · {t('{n} darts', { n: dartsInLeg })}</span>
+          {:else if round != null}
+            <span class="round-line">{t('Round {n}', { n: round })}</span>
+          {/if}
+          <div class="total-line">
+            <span class="tlabel">{t('Total')}</span>
+            <span class="tval">{cur.turn_score ?? 0}</span>
+            {#if cur.is_bust}<span class="bust-badge visible">{t('BUST')}</span>{/if}
+          </div>
         </div>
       </div>
       <div class="darts-row">
@@ -174,7 +193,7 @@
     <div class="players-section">
       <div class="list-fill"><div class="list-scroll"><table>
         <thead>
-          <tr><th>{t('Player')}</th><th class="num-cell">{t('Remaining')}</th><th class="num-cell">{t('Legs')}</th><th class="num-cell">{t('Avg')}</th></tr>
+          <tr><th>{t('Player')}</th><th class="num-cell">{t('Remaining')}</th><th class="num-cell">{t('Legs')}</th><th class="num-cell">{t('Darts')}</th><th class="num-cell">{t('Avg')}</th></tr>
         </thead>
         <tbody>
           {#each rows as r (r.idx)}
@@ -183,6 +202,7 @@
               <td>{shownName(r.name || '—')}</td>
               <td class="num-cell">{r.score}</td>
               <td class="num-cell muted">{r.legs_won}</td>
+              <td class="num-cell muted">{r.darts}</td>
               <td class="num-cell muted">{ps.avg3 != null ? ps.avg3.toFixed(1) : '—'}</td>
             </tr>
           {/each}
@@ -250,7 +270,9 @@
   .dart-box .dsub { font-size: clamp(0.6rem, 0.9vw, 1rem); color: var(--muted); min-height: 1.2em; }
   .dart-box.miss .dval { color: var(--red); }
   .dart-box.bust { border-color: var(--red); box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--red) 50%, transparent); }
-  .turn-total { display: flex; align-items: baseline; justify-content: flex-end; gap: 0.5vw; white-space: nowrap; }
+  .turn-total { display: flex; flex-direction: column; align-items: flex-end; gap: 0.15vw; white-space: nowrap; }
+  .round-line { font-size: clamp(0.7rem, 1.1vw, 1.2rem); font-weight: 600; color: var(--muted); }
+  .total-line { display: flex; align-items: baseline; justify-content: flex-end; gap: 0.5vw; }
   .turn-total .tlabel { font-size: clamp(0.7rem, 1.1vw, 1.2rem); color: var(--muted); }
   .turn-total .tval {
     font-size: clamp(1.6rem, 3.4vw, 4rem); font-weight: 800; color: var(--yellow);
@@ -304,13 +326,7 @@
   }
   .abandoned-warning .btn-ctrl { flex: none; min-width: 0; }
 
-  /* On phone-width viewports, drop the lower-priority Avg
-     column — Player/Remaining/Legs stay since those are what you'd
-     actually glance at the TV view for on a phone. */
   @media (max-width: 480px) {
-    .players-section th:nth-child(4), .players-section td:nth-child(4) {
-      display: none;
-    }
     .x01-layout { flex-direction: column; }
     .x01-layout { padding: 3vw; gap: 3vw; }
     .control-bar { flex-direction: column; }

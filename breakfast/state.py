@@ -54,6 +54,9 @@ class GameState:
         self.remaining_scores = {}
         self.throw_seq = 0
         self.current_leg = 1
+        self.current_round = 0
+        self._leg_darts = {}        # player name -> darts thrown in this leg
+        self._leg_turns = 0         # turns completed in this leg
         # Track whether the current turn had per-dart events (dart1/2/3-thrown).
         # False for Cricket/CountUp/RTW/Gotcha which only emit darts-thrown.
         self._turn_had_per_dart_events = False
@@ -119,6 +122,34 @@ class GameState:
                 self._clear_turn(player)
             player["remaining"] = _to_int(scores.get(f"player{idx + 1}"), player["remaining"])
 
+    def _leg_counts(self, names=None, count=None, name=None):
+        """The darts of the leg and the round. *names*: the players of a new leg, the counts restart; *count*: the darts
+        of the turn that just ended, added to *name*; without *count* every turn ended earlier is counted here. An event
+        of a match played in Breakfast says the counts itself (`legDarts`, `legTurns`), a match at the board not."""
+        if names is not None:
+            self._leg_darts = {n: 0 for n in names}
+            self._leg_turns = 0
+        else:
+            for p in self.players.values():
+                if p.get("name") is not None:
+                    self._leg_darts.setdefault(p["name"], 0)
+            if count is not None and name is not None:
+                self._leg_darts[name] = self._leg_darts.get(name, 0) + max(0, count)
+                self._leg_turns += 1
+        players = len(self._leg_darts)
+        self.current_round = self._leg_turns // players + 1 if players else 0
+
+    def _take_own_counts(self, game):
+        """What a match played in Breakfast says about its leg: the darts of every player and the round it shows."""
+        counts = game.get("legDarts")
+        if isinstance(counts, dict):
+            self._leg_darts = {n: _to_int(v, 0) for n, v in counts.items()}
+        turns = _to_int(game.get("legTurns"), None)
+        if turns is not None:
+            self._leg_turns = turns
+        if game.get("round") is not None:
+            self.current_round = _to_int(game.get("round"), self.current_round)
+
     def _extract_player(self, data):
         player_name = _safe_player_name(data.get("player"))
         raw_idx = data.get("playerIndex")
@@ -167,6 +198,8 @@ class GameState:
             self._last_dart_player_index = None
             self._apply_remaining_scores(data)
             self._sync_players(data)
+            self._leg_counts(names=list((self.players[i].get("name") for i in sorted(self.players))))
+            self._take_own_counts(game)
             self.active_player_name = _safe_player_name(data.get("player"))
             self.active_player_index = _to_int(data.get("playerIndex"), None)
             return {"type": "match_started", "mode": self.game_mode}
@@ -179,6 +212,13 @@ class GameState:
             self._turn_had_per_dart_events = False
             self._apply_remaining_scores(data)
             self._sync_players(data, new_leg=True)
+            game = data.get("game") or {}
+            if game.get("legDarts") is None or "dartsThrown" in game:
+                # A leg of a match played in Breakfast says its counts; a match at the board starts at zero. A turn that
+                # is shown again (it carries `dartsThrown`) is no new leg.
+                self._leg_counts(names=None if "dartsThrown" in game else
+                                 (game.get("players") or list(self.players[i].get("name") for i in sorted(self.players))))
+            self._take_own_counts(game)
             player_index, player_name, _ = self._extract_player(data)
             if player_index is not None:
                 self.active_player_index = player_index
@@ -201,6 +241,7 @@ class GameState:
                 self._clear_turn(player)
                 player["remaining"] = _to_int((data.get("remainingScores") or {}).get(f"player{idx + 1}"), player["remaining"])
                 player["legs_won"] = _to_int(legs_won.get(name), 0)
+            self._take_own_counts(game)
             player_index, player_name, _ = self._extract_player(data)
             if player_index is not None:
                 self.active_player_index = player_index
@@ -390,6 +431,10 @@ class GameState:
             points_left = _to_int(game.get("pointsLeft"), None)
             if points_left is not None:
                 player["remaining"] = points_left
+            count = game.get("dartsThrown")
+            if count is not None and not game.get("bulling"):
+                self._leg_counts(count=_to_int(count, 0), name=player_name)
+            self._take_own_counts(game)
             player["turn_score"] = _to_int(game.get("dartsThrownValue"), player["turn_score"])
             player["is_bust"] = _str_to_bool(game.get("busted"))
             player["turn_active"] = False
@@ -402,6 +447,7 @@ class GameState:
 
         if event in ("game-won", "match-won"):
             scope = "game" if event == "game-won" else "match"
+            self._take_own_counts(game)
             if player is not None and not game.get("decidedBy"):
                 player["remaining"] = 0          # a finish; a leg decided by the bull-off keeps what is left
             # Track legs won — winner from event (direct mode) or fall back to current player
@@ -447,6 +493,7 @@ class GameState:
             "remaining_scores": deepcopy(self.remaining_scores),
             "throw_seq": self.throw_seq,
             "current_leg": self.current_leg,
+            "current_round": self.current_round,
             "current": current,
-            "players": deepcopy(self.players),
+            "players": {i: {**p, "leg_darts": self._leg_darts.get(p.get("name"), 0)} for i, p in deepcopy(self.players).items()},
         }

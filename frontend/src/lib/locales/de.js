@@ -671,6 +671,8 @@ export default {
   'Board': 'Board',
   'Tiebreak · round {n}': 'Stechen · Runde {n}',
   'Round {n} of {total}': 'Runde {n} von {total}',
+  'Round {n}': 'Runde {n}',
+  '{n} darts': '{n} Darts',
   'tier {tier} of {count}': 'Stufe {tier} von {count}',
   'Delete this variant?': 'Diese Variante löschen?',
   'Save failed.': 'Speichern fehlgeschlagen.',
