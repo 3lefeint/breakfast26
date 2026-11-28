@@ -10,6 +10,7 @@
 - X01: the live view shows the round above the turn total and the darts of the leg, each dart once, in a Darts column of the player table too; the Avg column is no longer hidden on a phone. (#169)
 
 ### Changed
+- Killer: before the game the next player throws when the darts of the visit are pulled, as in the X01 bull-off; a dart that landed counts at once.
 - Killer: the live view lists the player who is up first, the others follow in turn order; a killer's number stays visible, the KILLER tag sits beside it.
 - Linux installer: the cameras reach the container through the folder `/dev/breakfast-video/`, which the udev rule fills with one node per camera, named after its USB port without the bus number. The container starts with or without cameras and sees one that is plugged in later; the installer no longer asks to unplug them. (#197)
 
