@@ -68,6 +68,7 @@ class ClipRecorder:
         if self.clip is not None:
             self._close()
         self._stop.set()
+        self._thread.join(timeout=30)           # when close returns, the queued pictures and clip.json are on disk
 
     # ------------------------------------------------------------------ clip handling
 
