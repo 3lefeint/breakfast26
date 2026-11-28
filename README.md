@@ -148,7 +148,7 @@ notice with a Restart button. The TV view (`/#tv`) and the `/audio` page are des
 
 Press **Open TV** in the top bar (or open `http://<host>:8080/#tv`) on a display near the board. Starting a game opens it by itself. It shows whichever game is running. For X01 that
 is the scoreboard with the remaining score, the suggested checkout (with a "Bogey" badge for scores that
-cannot be checked out) and the live average, 180s and checkout rate next to each player. With the local
+cannot be checked out), the round and the darts thrown in the leg, and the live average, 180s and checkout rate next to each player. With the local
 board connection, a dartboard shows where each dart of the current turn landed.
 
 The X01 view also controls the board: undo the last detected throw, skip to the next player or leg, and

@@ -72,6 +72,12 @@ def _bed(throw):
     return _BED.get(multiplier, "outside")
 
 
+def _thrown_nothing(throw):
+    "A turn ended by hand without a dart: `next_turn` fills it with misses the player never threw."
+    return (throw.get("segment") or {}).get("number") == 0 and (throw.get("segment") or {}).get("multiplier") == 0 \
+        and "coords" not in throw
+
+
 def _in_ok(mode, multiplier):
     if mode == "double":
         return multiplier == 2
@@ -128,6 +134,7 @@ class X01Game(TurnGame):
         self.bull_off = bool(bull_off) and len(players) > 1
         self.max_rounds = int(max_rounds) if max_rounds is not None and len(players) > 1 else None
         self.turns_in_leg = 0            # the turns played in this leg, for the max rounds
+        self.darts_in_leg = {p: 0 for p in players}     # the darts of every player in this leg, for the live view
         self.tiebreak = False            # the bull-off that decides a leg after the max rounds is on
         self.order = list(players)
         if not self.bull_off and not keep_order:
@@ -177,7 +184,7 @@ class X01Game(TurnGame):
             "phase": self.phase, "order": self.order, "bo": self._bo, "current": self.current, "scores": self.scores,
             "opened": self.opened, "legs_won": self.legs_won, "leg": self.leg, "leg_start": self.leg_start,
             "winner": self.winner, "state": self.state, "match_started": self._match_started,
-            "turns_in_leg": self.turns_in_leg, "tiebreak": self.tiebreak})
+            "turns_in_leg": self.turns_in_leg, "darts_in_leg": self.darts_in_leg, "tiebreak": self.tiebreak})
 
     def _load_state(self, snap):
         snap = copy.deepcopy(snap)
@@ -186,6 +193,7 @@ class X01Game(TurnGame):
         self.leg, self.leg_start, self.winner, self.state = snap["leg"], snap["leg_start"], snap["winner"], snap["state"]
         self._match_started = snap["match_started"]
         self.turns_in_leg, self.tiebreak = snap["turns_in_leg"], snap["tiebreak"]
+        self.darts_in_leg = snap.get("darts_in_leg") or {p: 0 for p in self.order}     # a match saved before it had it
 
     def _evaluate(self, st, throws):
         """What the darts of a turn do from the state `st` at its start. Returns the darts that count up to the one
@@ -222,6 +230,12 @@ class X01Game(TurnGame):
     def _emit(self, event):
         if self._silent:
             event["silent"] = True
+        # Every event of a leg says the round and the darts of the leg as they are when it goes out, unless it says
+        # them itself. The event that ends a leg says them in its own `game`, so that a finished match keeps them.
+        name = event.get("event")
+        if "game" in event and name in ("darts-pulled", "dart1-thrown", "dart2-thrown", "dart3-thrown",
+                                        "darts-thrown", "x01-resync", "game-won", "match-won", "busted"):
+            event["game"] = {**self._common_game(extra=self._current_darts), **event["game"]}
         try:
             self._emit_to(event)
         except Exception:
@@ -232,7 +246,30 @@ class X01Game(TurnGame):
 
     def _common(self, player, scores=None):
         return {"player": player, "playerIndex": str(self.order.index(player)), "playerIsBot": str(player in self.bot_levels),
-                "remainingScores": self._scores_for(scores or self.scores)}
+                "remainingScores": self._scores_for(scores or self.scores), "game": self._common_game()}
+
+    def _common_game(self, extra=None):
+        """The darts of every player in this leg and the round, which the live view shows for a leg in progress.
+        *extra*: the darts of the turn in progress, when they are not in `_current_darts` any more (the pull)."""
+        return {"legDarts": self._leg_count(extra), "legTurns": self.turns_in_leg, "round": str(self._round())}
+
+    def _round(self, turns=None):
+        """The round of the leg, as the ticket defines it: the turns completed in the leg divided by the number of
+        players, plus 1."""
+        done = self.turns_in_leg if turns is None else turns
+        return done // len(self.order) + 1
+
+    def _leg_count(self, extra=None):
+        """What the live view shows of the leg: the darts of every player, each dart once, the turn in progress
+        included. This is the only place the number comes from. *extra*: the darts of the turn that was just pulled."""
+        darts = dict(self.darts_in_leg)
+        if extra is not None:
+            if extra:
+                darts[self.current] = darts.get(self.current, 0) + len(extra)
+            return darts
+        if self.state == "playing" and self.phase == "playing":
+            darts[self.current] = darts.get(self.current, 0) + len(self._current_darts)
+        return darts
 
     def _view_scores(self, res):
         """The scores as they stand with the darts of the turn in progress."""
@@ -268,8 +305,10 @@ class X01Game(TurnGame):
         """Tell the program that the match is back at the state `st`; `undo_stored`: the turn that was stored is gone,
         `undo_leg`: the leg that the bull-off decided is gone."""
         player = st["current"]
+        counts = {**self._common_game(), "legDarts": dict(st.get("darts_in_leg") or {}), "legTurns": st["turns_in_leg"],
+                  "round": str(st["turns_in_leg"] // len(st["order"]) + 1)}
         self._emit({**self._common(player, st["scores"]), "event": "x01-resync",
-                    "game": {"leg": st["leg"], "legsWon": dict(st["legs_won"]), "players": list(st["order"]),
+                    "game": {**counts, "leg": st["leg"], "legsWon": dict(st["legs_won"]), "players": list(st["order"]),
                              "undoStored": bool(undo_stored), "undoLeg": bool(undo_leg)}})
 
     def _sync_events(self, res):
@@ -315,9 +354,15 @@ class X01Game(TurnGame):
             else:
                 em["flushed"] = True
                 match_won = self.legs_won[player] + 1 >= self.legs
-                self._emit({**self._common(player, scores), "event": "match-won" if match_won else "game-won",
-                            "game": {"mode": "X01", "dartsThrownValue": str(res["total"]), "leg": self.leg,
-                                     "winner": player, **self._dart_fields(last["throw"])}})
+                event = {**self._common(player, scores), "event": "match-won" if match_won else "game-won",
+                         "game": {"mode": "X01", "dartsThrownValue": str(res["total"]), "leg": self.leg,
+                                  "winner": player, **self._dart_fields(last["throw"])}}
+                if match_won:       # the turn ends the match and is counted now, before it is recorded
+                    darts = dict(self.darts_in_leg)
+                    darts[player] = darts.get(player, 0) + len(res["darts"])
+                    turns = self.turns_in_leg + 1
+                    event["game"].update({"legDarts": darts, "legTurns": turns, "round": str(self._round(turns))})
+                self._emit(event)
 
     # ── following the darts ──────────────────────────────────────────────────
 
@@ -399,7 +444,10 @@ class X01Game(TurnGame):
         self._last_turn_throws = list(self._last_throws)
         self._last_turn_player = player
         thrown = list(self._last_turn_throws)
-        n_darts = len([d for d in res["darts"] if d["close"] != "bust"])
+        n_darts = len([d for d in res["darts"] if d["close"] != "bust"] if res["status"] != "bust" else res["darts"])
+        # A turn ended by hand without a dart counts no dart (#169), though it is stored as three misses.
+        if thrown and all(not t.get("manual") and _thrown_nothing(t) for t in thrown):
+            n_darts = 0
         busted = res["status"] == "bust"
         if not busted:
             self.scores[player] = res["remaining"]
@@ -411,6 +459,8 @@ class X01Game(TurnGame):
             self.legs_won[player] += 1
             if self.legs_won[player] >= self.legs:
                 self.winner, self.state = player, "finished"
+                self.turns_in_leg += 1
+                self.darts_in_leg[player] = self.darts_in_leg.get(player, 0) + n_darts
                 self._turn_start = self._state_of()
                 self._changed()
                 self._notify_end(player)
@@ -422,10 +472,12 @@ class X01Game(TurnGame):
             self.opened = {p: self.in_mode == "straight" for p in self.order}
             self.current = self.order[self.leg_start]
             self.turns_in_leg = 0
+            self.darts_in_leg = {p: 0 for p in self.order}
             new_leg = True
         else:
             self.current = self.order[(self.order.index(player) + 1) % len(self.order)]
             self.turns_in_leg += 1
+            self.darts_in_leg[player] = self.darts_in_leg.get(player, 0) + n_darts
             new_leg = False
         self._turn_start = self._state_of()
         self._emit({**self._common(self.current), "event": "darts-pulled",
@@ -476,6 +528,7 @@ class X01Game(TurnGame):
         self.opened = {p: self.in_mode == "straight" for p in self.order}
         self.current = self.order[self.leg_start]
         self.turns_in_leg = 0
+        self.darts_in_leg = {p: 0 for p in self.order}
         self._turn_start = self._state_of()
         self._emit({**self._common(self.current), "event": "game-started",
                     "game": {"mode": "X01", "pointsStart": str(self.start), "special": None,
@@ -981,7 +1034,10 @@ class X01Game(TurnGame):
             "leg": self.leg,
             "pull_darts": self.phase == "bull_off" and self._one_dart_taken,      # the throw counted, the darts are on the board
             "tiebreak": self.tiebreak,
-            "round": self.turns_in_leg // len(self.order) + 1,
+            "round": self._round(),
+            "turns_in_leg": self.turns_in_leg,
+            # The darts of the leg, each dart once; the card sums this and adds nothing.
+            "darts_in_leg": self._leg_count(),
             "rules": {"start": self.start, "in_mode": self.in_mode, "out_mode": self.out_mode, "legs": self.legs,
                       "bull_off": self.bull_off, "max_rounds": self.max_rounds},
             "setup": {"start": self.start, "in_mode": self.in_mode, "out_mode": self.out_mode, "legs": self.legs,

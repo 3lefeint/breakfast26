@@ -1121,3 +1121,64 @@ class TestOnlineBullOff:
         b.remote_dart("ana", [hit(25, 1, x=0.4, y=0)])                 # the relay passes 0.0 on as 0
         b.remote_turn("ana", [hit(25, 1, x=0.4, y=0)])
         assert a.state_hash() == b.state_hash()
+
+
+class TestRoundAndDarts:
+    """#169: the round and the darts of the leg, one number per player, counted once."""
+
+    def card(self, m):
+        "What the live card sums: the darts of the leg the backend counts."
+        return sum(m.game.snapshot()["darts_in_leg"].values())
+
+    def test_darts_set_in_the_ui_count_once_and_next_moves_the_round_on(self):
+        m = Match(start=501)
+        for i, field in enumerate(("S5", "S1", "D18")):
+            m.game.correct_current_dart(i, field, {"x": 0.1 * i, "y": 0.7})
+            assert self.card(m) == i + 1
+        m.game.next_turn()
+        assert self.card(m) == 3 and m.game.snapshot()["round"] == 1
+        for i, field in enumerate(("S20", "S18", "T5")):
+            m.game.correct_current_dart(i, field, {"x": 0.4, "y": 0.5})
+            assert self.card(m) == 4 + i
+        assert m.game.snapshot()["round"] == 1
+        assert m.state.current_round == 1
+
+    def test_a_pulled_turn_counts_its_darts_and_the_round_follows_the_turns(self):
+        m = Match(start=501)
+        assert m.game.snapshot()["round"] == 1
+        play(m.game, hit(20, 3), hit(20, 3), hit(20, 3))
+        assert self.card(m) == 3
+        play(m.game, hit(19, 3), hit(19, 3), hit(19, 3))
+        assert self.card(m) == 6
+        # The round is the turns of the leg through the players of the leg, plus 1 (the ticket's rule).
+        assert m.game.snapshot()["round"] == 2 and m.state.current_round == 2
+
+    def test_a_turn_ended_by_hand_without_a_dart_counts_nothing(self):
+        m = Match(start=501)
+        m.game.next_turn()
+        assert self.card(m) == 0
+        play(m.game, hit(20, 1))
+        assert self.card(m) == 1
+
+    def test_the_first_dart_of_the_leg_counts(self):
+        m = Match(start=501)
+        m.game.on_board_state(1, [hit(20, 3)])
+        assert self.card(m) == 1
+
+    def test_a_bust_counts_up_to_its_dart(self):
+        m = Match(start=40)
+        play(m.game, hit(20, 3))
+        assert self.card(m) == 1
+
+    def test_a_correction_after_the_pull_does_not_add_a_dart(self):
+        m = Match(start=501)
+        play(m.game, hit(20, 3), hit(20, 3), hit(20, 3))
+        m.game.correct_last_dart(0, "T19")
+        assert self.card(m) == 3
+
+    def test_one_player_throws_a_round_per_turn(self):
+        m = Match(players=("ana",), legs=2)
+        play(m.game, hit(20, 1))
+        assert m.game.snapshot()["round"] == 2     # one turn through one player, plus 1
+        play(m.game, hit(20, 1))
+        assert m.game.snapshot()["round"] == 3 and self.card(m) == 2
