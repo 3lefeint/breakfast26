@@ -195,7 +195,9 @@ class KillerGame(TurnGame):
         self._pre_throw(throws[0])
 
     def _pre_throw(self, throw):
-        """Apply the throw of the player who is up before the game."""
+        """Apply the throw of the player who is up before the game. The next one is up when the darts of the
+        visit are pulled, as in the other games; without a visit open (a dart set by hand, a correction after
+        the pull) the next one is up at once."""
         player = self._current
         before = self._state_of(player)
         recorded = False
@@ -207,6 +209,14 @@ class KillerGame(TurnGame):
         self._last_turn_throws = [throw]
         self._last_turn_events = list(events)
         self._last_turn_player = player
+        open_visit = self._one_dart_taken
+        if not open_visit:
+            events = events + self._pre_next()
+        self._pre_publish(events)
+        if self.audio and not self._silent:
+            self._call_pre_visit(events, next_up=not open_visit)
+
+    def _pre_publish(self, events):
         self.turn_events = events
         self._published_events = set()
         self._turn_start = self._state_of(self._current)
@@ -214,30 +224,36 @@ class KillerGame(TurnGame):
             self._publish_event(event["kind"], **{k: v for k, v in event.items() if k != "kind"})
         self._publish_state()
         self._publish_turn(reset=True)
-        if self.audio and not self._silent:
-            self._call_pre_visit(events)
+
+    def _pre_next(self):
+        """The visit before the game is over: who throws next, or the game starts. Returns its events."""
+        if self.phase == "bull_off":
+            queue = self._pre["queue"]
+            if len(self._pre["dist"]) < len(queue):
+                self._current = self._pre_thrower()
+                return []
+            best = min(self._pre["dist"][p] for p in queue)
+            leaders = [p for p in queue if self._pre["dist"][p] == best]
+            if len(leaders) > 1:
+                self._pre = {"queue": leaders, "dist": {}}
+                self._current = self._pre_thrower()
+                return [self._event("bull_off_tie", 1, leaders[0])]
+            self.start_player = leaders[0]
+            events = [self._event("starts", 1, leaders[0])]
+            self._begin_numbers()
+            return events
+        if len(self.numbers) == len(self.order):
+            self._begin_playing()
+        else:
+            self._current = self._pre_thrower()
+        return []
 
     def _bull_off_throw(self, player, throw):
         distance = self._bull_distance(throw)
         self._pre["dist"][player] = distance
         event = self._event("bull_off", 1, player)
         event["distance"] = round(distance * 170)          # in mm, the double ring is 170 mm out
-        events = [event]
-        queue = self._pre["queue"]
-        if len(self._pre["dist"]) < len(queue):
-            self._current = self._pre_thrower()
-            return events
-        best = min(self._pre["dist"][p] for p in queue)
-        leaders = [p for p in queue if self._pre["dist"][p] == best]
-        if len(leaders) > 1:
-            self._pre = {"queue": leaders, "dist": {}}
-            self._current = self._pre_thrower()
-            events.append(self._event("bull_off_tie", 1, leaders[0]))
-            return events
-        self.start_player = leaders[0]
-        events.append(self._event("starts", 1, leaders[0]))
-        self._begin_numbers()
-        return events
+        return [event]
 
     def _begin_numbers(self):
         if self.throw_numbers:
@@ -275,10 +291,6 @@ class KillerGame(TurnGame):
                 self.stats_db.insert_killer_turn(self.match_id, player, 1, [dict(events[-1], dart=0)],
                                                  positions=dart_positions([throw]))
                 recorded = True
-        if len(self.numbers) == len(self.order):
-            self._begin_playing()
-        else:
-            self._current = self._pre_thrower()
         return events, recorded
 
     # ── the turn in progress ─────────────────────────────────────────────────
@@ -377,9 +389,9 @@ class KillerGame(TurnGame):
             self._announce(player)
             self.audio.play("bull_off" if self.phase == "bull_off" else "throw_number")
 
-    def _call_pre_visit(self, events):
-        """What a throw before the game did, then who is up next. A number that is drawn is told
-        to the player, so they do not hear it again on their first turn."""
+    def _call_pre_visit(self, events, next_up=True):
+        """What a throw before the game did, then who is up next (not while the darts of the visit are still in,
+        see _pre_throw). A number that is drawn is told to the player, so they do not hear it again on their first turn."""
         with self._audio_batch():
             for e in events:
                 if e["kind"] == "again":
@@ -397,7 +409,7 @@ class KillerGame(TurnGame):
                 elif e["kind"] == "starts" and self.phase != "playing":
                     self._announce(e["player"])
                     self.audio.play("starts_game")
-            if self.state == "playing":
+            if next_up and self.state == "playing":
                 self._call_thrower()
 
     def _call_events(self, events):
@@ -454,9 +466,14 @@ class KillerGame(TurnGame):
 
     def _end_turn(self):
         """The darts were pulled: the turn is over."""
-        if self.phase != "playing" or self._one_dart_taken:
-            self._one_dart_taken = False       # the visit before the game is over, nothing to play
-            self._counted_throw = None
+        if self.phase != "playing":
+            if self._one_dart_taken:           # the visit before the game is over: the next one throws now
+                self._one_dart_taken = False
+                self._counted_throw = None
+                events = self._pre_next()
+                self._pre_publish(events)
+                if self.audio and not self._silent:
+                    self._call_pre_visit(events)
             return
         self._replay_turn()
         if self.state == "playing":
@@ -602,7 +619,7 @@ class KillerGame(TurnGame):
 
     def throw_before_game(self, field, point=None):
         """A dart entered by hand before the game for the player who is up, when the board shows no dart: it
-        counts as a dart that landed. The next dart the board reads counts as well."""
+        counts as a dart that landed, and the next one is up at once, since no visit is open to wait for."""
         from .turn_game import parse_field
         if self.phase == "playing" or self.state != "playing" or self._one_dart_taken or self._board_count:
             return False

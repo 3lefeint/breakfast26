@@ -731,10 +731,12 @@ class TestBullOff:
         play(game, BULL)
         assert 0 < game.snapshot()["players"][0]["bull_off_mm"] < 10
 
-    def test_the_first_dart_counts_as_it_lands(self):
+    def test_the_first_dart_counts_as_it_lands_and_the_next_one_is_up_when_it_is_pulled(self):
         game, _ = pre_game(throw_numbers=False)
         game.on_board_state(1, [FAR])
-        assert game.snapshot()["current_player"] == "bo" and game.snapshot()["players"][0]["bull_off_mm"] > 0
+        assert game.snapshot()["current_player"] == "ana" and game.snapshot()["players"][0]["bull_off_mm"] > 0
+        game.on_board_state(0, [])
+        assert game.snapshot()["current_player"] == "bo"
 
     def test_further_darts_of_the_visit_are_ignored_until_they_are_pulled(self):
         game, client = pre_game(throw_numbers=False)
@@ -742,7 +744,7 @@ class TestBullOff:
         game.on_board_state(2, [FAR, NEAR])
         game.on_board_state(3, [FAR, NEAR, NEAR])
         snap = game.snapshot()
-        assert snap["current_player"] == "bo" and snap["darts"] == [] and snap["players"][1]["bull_off_mm"] is None
+        assert snap["current_player"] == "ana" and snap["darts"] == [] and snap["players"][1]["bull_off_mm"] is None
         assert len(client.events("bull_off")) == 1
         game.on_board_state(0, [])
         play(game, MID)
@@ -837,9 +839,9 @@ class TestThrownNumbers:
         game, _ = pre_game(bull_off=False)
         game.on_board_state(1, [hit(7, 1)])
         game.on_board_state(2, [hit(7, 1), hit(12, 1)])
-        assert game.numbers == {"ana": 7} and game.snapshot()["current_player"] == "bo"
+        assert game.numbers == {"ana": 7} and game.snapshot()["current_player"] == "ana"
         game.on_board_state(0, [])
-        assert game.numbers == {"ana": 7}
+        assert game.numbers == {"ana": 7} and game.snapshot()["current_player"] == "bo"
 
     def test_a_tapped_dart_gives_the_number_of_its_field(self):
         game, _ = pre_game(bull_off=False)
