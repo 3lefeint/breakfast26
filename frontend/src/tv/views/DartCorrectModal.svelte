@@ -6,7 +6,7 @@
   import { api } from '../../lib/api.js';
   import DartBoard from '../../lib/components/DartBoard.svelte';
 
-  let { dartIndex, onClose, endpoint = '/api/elimination/correct-dart' } = $props();
+  let { dartIndex, onClose, endpoint = '/api/elimination/correct-dart', title = null } = $props();
 
   async function submit(field, point = null) {
     await api('POST', endpoint, { dart: dartIndex + 1, field, ...(point || {}) });
@@ -17,7 +17,7 @@
 <div class="modal-overlay">
   <button type="button" class="overlay-backdrop" aria-label={t('Close')} onclick={onClose}></button>
   <div class="modal-box">
-    <div class="section-title">{t('Correct D{n}', { n: dartIndex + 1 })}</div>
+    <div class="section-title">{title ?? t('Correct D{n}', { n: dartIndex + 1 })}</div>
 
     <DartBoard onSelect={submit} loupe />
 

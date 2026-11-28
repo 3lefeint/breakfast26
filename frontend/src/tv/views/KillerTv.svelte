@@ -34,6 +34,7 @@
   let livesMax = $derived(killer.lives_max || 3);
   let correctingIndex = $state(null);
   let correctingLast = $state(false);
+  let enteringDart = $state(false);
 
   function ringStyle(p) {
     return p.ring ? `outline: 3px ${p.ring.dash ? 'dashed' : 'solid'} ${p.ring.color}; outline-offset: 1px;` : '';
@@ -82,10 +83,15 @@
     </div>
 
     {#if preGame}
-      <div class="darts-row single">
+      <div class="darts-row pair">
         <button type="button" class="dart-box" disabled={lastThrow == null} onclick={() => (correctingLast = true)}>
           <span class="dlabel">{t('Last throw')}{thrower ? ` · ${shownName(thrower.name)}` : ''}</span>
           <span class="dval">{lastThrow ? dartLabel(lastThrow) : '—'}</span>
+          <span class="dsub"></span>
+        </button>
+        <button type="button" class="dart-box" disabled={!me || killer.state !== 'playing'} onclick={() => (enteringDart = true)}>
+          <span class="dlabel">{t('Set dart')}{me ? ` · ${shownName(me.name)}` : ''}</span>
+          <span class="dval">—</span>
           <span class="dsub"></span>
         </button>
       </div>
@@ -159,6 +165,10 @@
   <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
                     endpoint="/api/killer/correct-dart" />
 {/if}
+{#if enteringDart}
+  <DartCorrectModal dartIndex={0} title={t('Set dart')} onClose={() => (enteringDart = false)}
+                    endpoint="/api/killer/throw-dart" />
+{/if}
 {#if correctingLast}
   <DartCorrectModal dartIndex={0} onClose={() => (correctingLast = false)}
                     endpoint="/api/killer/correct-last-dart" />
@@ -177,7 +187,7 @@
   .turn-hint { font-size: clamp(0.9rem, 1.8vw, 2rem); color: var(--yellow); font-weight: 700; text-align: right; }
 
   .darts-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1vw; align-items: stretch; min-height: 6.7vw; }
-  .darts-row.single { grid-template-columns: 1fr; }
+  .darts-row.pair { grid-template-columns: 1fr 1fr; }
   .dart-box {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); border-radius: 16px;

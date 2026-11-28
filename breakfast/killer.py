@@ -600,6 +600,16 @@ class KillerGame(TurnGame):
         log.info("Last turn corrected: dart %d is %s", dart_index + 1, field)
         return True
 
+    def throw_before_game(self, field, point=None):
+        """A dart entered by hand before the game for the player who is up, when the board shows no dart: it
+        counts as a dart that landed. The next dart the board reads counts as well."""
+        from .turn_game import parse_field
+        if self.phase == "playing" or self.state != "playing" or self._one_dart_taken or self._board_count:
+            return False
+        self._pre_throw(parse_field(field, point))
+        log.info("Dart set by hand before the game: %s", field)
+        return True
+
     def _correct_pre_throw(self, field, point=None):
         """Correct the last throw before the game: back to before it, and the throw again."""
         from .turn_game import parse_field
