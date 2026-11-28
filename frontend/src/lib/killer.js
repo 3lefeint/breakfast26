@@ -76,6 +76,12 @@ export function boardZones(k) {
   return zones;
 }
 
+// The players in the order of the turns, the one who is up first, so the list shows who throws next at the top.
+export function fromCurrentPlayer(players) {
+  const i = players.findIndex((p) => p.current);
+  return i > 0 ? [...players.slice(i), ...players.slice(0, i)] : players;
+}
+
 // The line next to the name of the player who is up before the game, nothing in the game.
 export function phaseLabel(k) {
   if (k?.phase === 'bull_off') return t('Bull-off: one dart at the bull');

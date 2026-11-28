@@ -11,7 +11,7 @@
   import { flip } from 'svelte/animate';
   import { shownName, isBoardStopped } from '../../lib/util.js';
   import { api } from '../../lib/api.js';
-  import { dartLabel, eventText, boardZones, phaseLabel } from '../../lib/killer.js';
+  import { dartLabel, eventText, boardZones, phaseLabel, fromCurrentPlayer } from '../../lib/killer.js';
   import LivesDisplay from '../../lib/components/LivesDisplay.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import { gameState } from '../../lib/stores/gameState.js';
@@ -21,6 +21,7 @@
   let { killer } = $props();
 
   let me = $derived((killer.players || []).find((p) => p.current) || null);
+  let listed = $derived(fromCurrentPlayer(killer.players || []));
   let darts = $derived(killer.darts || []);
   // Before the game one dart counts as it lands, so what is shown is the last throw, not the turn in progress.
   let preGame = $derived(killer.phase !== 'playing');
@@ -120,17 +121,22 @@
     </ul>
 
     <div class="list-fill"><ul class="k-list">
-      {#each killer.players as p (p.name)}
+      {#each listed as p (p.name)}
         <li class:current-row={p.current} class:out={p.out} animate:flip={{ duration: 300 }}>
           <span class="row-name">
             <span class="swatch" style="{ringStyle(p)}"><Avatar name={p.name || ''} color={p.color} size={100} /></span>
             <span class="name">{shownName(p.name)}</span>
           </span>
-          <span class="slot">
+          <span class="tag-slot">
             {#if p.out}
               <span class="tag">{t('OUT')}</span>
             {:else if p.killer}
               <span class="tag killer">{t('KILLER')}</span>
+            {/if}
+          </span>
+          <span class="slot">
+            {#if p.out}
+              <span class="num"></span>
             {:else if killer.phase === 'bull_off'}
               <span class="num">{p.bull_off_mm != null ? `${p.bull_off_mm} mm` : '—'}</span>
             {:else}
@@ -211,7 +217,7 @@
   .list-fill { position: relative; flex: 1; min-height: 0; }
   .k-list { list-style: none; padding: 0; margin: 0; position: absolute; inset: 0; overflow-y: auto; }
   .k-list li {
-    display: grid; grid-template-columns: 1fr 5.5em auto; align-items: center; gap: 1vw;
+    display: grid; grid-template-columns: 1fr auto 5.5em auto; align-items: center; gap: 1vw;
     padding: 0.4vw 1vw; margin-top: 0.4vw; border-radius: 10px; min-height: 3.2vw;
     font-size: clamp(0.85rem, 1.5vw, 1.9rem); border: 1px solid transparent; transition: background 0.2s;
   }
@@ -226,6 +232,7 @@
   .row-name { display: flex; align-items: center; gap: 0.7em; min-width: 0; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .swatch { width: 1.5em; height: 1.5em; border-radius: 50%; flex-shrink: 0; overflow: visible; }
+  .tag-slot { display: flex; justify-content: flex-end; }
   .slot { display: flex; justify-content: center; }
   .num { font-weight: 900; color: var(--muted); }
   .lives { display: flex; justify-content: flex-end; min-width: 3.2em; font-size: 0.8em; }
