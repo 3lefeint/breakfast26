@@ -253,7 +253,8 @@ An action is `{"type": "action", "kind": "<kind>", ...}`.
 
 - The **sound library** holds the files your own sounds are played from (mp3 files in the folder `scenes/` of the sound
   directory). A `sound` step names a file of it. List the files with `GET /api/scenes/sounds`, upload them with
-  `POST /api/scenes/sounds/upload`.
+  `POST /api/scenes/sounds/upload`. The folder also holds `.lengths.json`, the length of every file, which the random sound key
+  uses to pick a file under five seconds; Breakfast keeps it up to date by itself.
 - The **voice pack** holds the sounds of the caller, by key (`life_lost`, `bull`, a number, ...). A `call` step plays a key of
   it; whether there is a sound for it depends on the voice pack that is set up. The keys the standard scenes use are in
   `call_keys` of `GET /api/scenes`.

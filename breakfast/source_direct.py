@@ -9,6 +9,7 @@ import requests
 import websocket
 
 from breakfast import board_status
+from breakfast import scene_sounds
 from breakfast.state import GameState
 
 log = logging.getLogger(__name__)
@@ -278,6 +279,7 @@ def run_direct(email, password, board_id, record_file=None,
         from breakfast.audio_engine import AudioEngine
         audio = AudioEngine(voicepack.search_dirs(audio_dir, audio_profile), broadcast=web.push_sound,
                             library_dirs=[os.path.join(audio_dir, voicepack.SCENES_SUBDIR)])
+        scene_sounds.warm(audio)
         if stats_db_instance:
             audio.player_sounds = lambda name: stats_db_instance.player_sounds().get(name, [])
         caller = caller_mod.from_config(audio, caller_cfg)

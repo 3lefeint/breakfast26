@@ -1,4 +1,6 @@
 import contextlib
+import json
+import threading
 
 import pytest
 from starlette.testclient import TestClient
@@ -905,6 +907,98 @@ class TestLibrary:
         listed = [{"name": "Ton", "graph": graph(trigger("x01.bust"), sound(), edges=[("t", "s")])}]
         assert scene_sounds.overview(engine, listed) == [{"name": "boom.mp3", "size": len(MP3), "used_by": ["Ton"]}]
 
+
+class TestSoundLengths:
+    """The lengths of the files are kept in `.lengths.json` next to them, so a start of Breakfast does not measure the
+    whole library again and the first press of the random sound key does not wait for that (#203)."""
+
+    @pytest.fixture
+    def lengths(self, library, monkeypatch):
+        engine, base, _ = library
+        measured = []
+        seconds = {"a.mp3": 2.0, "b.mp3": 7.5, "c.mp3": 1.0}
+
+        def duration(path):
+            measured.append(path.name)
+            return seconds.get(path.name)
+
+        monkeypatch.setattr(scene_sounds, "duration", duration)
+        return engine, base / "scenes", measured
+
+    def test_an_upload_writes_the_length_of_the_file(self, lengths):
+        engine, folder, measured = lengths
+        assert scene_sounds.save_upload(engine, "a.mp3", MP3) is None
+        assert json.loads((folder / scene_sounds.LENGTHS_FILE).read_text())["a.mp3"]["seconds"] == 2.0
+        assert measured == ["a.mp3"]
+
+    def test_a_new_start_measures_nothing_the_file_knows(self, lengths):
+        engine, folder, measured = lengths
+        for name in ("a.mp3", "b.mp3"):
+            scene_sounds.save_upload(engine, name, MP3)
+        measured.clear()
+        scene_sounds._libraries.clear()                 # a new start of Breakfast: nothing in memory
+        scene_sounds._durations.clear()
+        assert scene_sounds.short_files(engine, 5) == ["a.mp3"]
+        assert measured == []
+
+    def test_a_file_copied_into_the_folder_is_measured_and_a_deleted_one_forgotten(self, lengths):
+        engine, folder, measured = lengths
+        scene_sounds.save_upload(engine, "a.mp3", MP3)
+        (folder / "b.mp3").write_bytes(MP3)              # written behind the lengths file, e.g. by hand
+        (folder / "c.mp3").write_bytes(MP3)
+        assert scene_sounds.delete_file(engine, "a.mp3") is None
+        measured.clear()
+        assert scene_sounds.short_files(engine, 5) == ["c.mp3"]
+        assert sorted(measured) == ["b.mp3", "c.mp3"]
+        assert "a.mp3" not in json.loads((folder / scene_sounds.LENGTHS_FILE).read_text())
+
+    def test_a_changed_file_is_measured_again(self, lengths):
+        engine, folder, measured = lengths
+        scene_sounds.save_upload(engine, "a.mp3", MP3)
+        (folder / "a.mp3").write_bytes(MP3 + b"\x00")    # the same name, another file
+        measured.clear()
+        assert scene_sounds.short_files(engine, 5) == ["a.mp3"]
+        assert measured == ["a.mp3"]
+
+    def test_a_rename_moves_the_length_to_the_new_name(self, lengths):
+        engine, folder, _ = lengths
+        scene_sounds.save_upload(engine, "a.mp3", MP3)
+        assert scene_sounds.rename_file(engine, None, "a.mp3", "c.mp3") is None
+        assert json.loads((folder / scene_sounds.LENGTHS_FILE).read_text()) == {
+            "c.mp3": {"size": len(MP3), "mtime": (folder / "c.mp3").stat().st_mtime_ns, "seconds": 1.0}}
+
+    def test_an_unreadable_lengths_file_is_measured_again(self, lengths):
+        engine, folder, measured = lengths
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "a.mp3").write_bytes(MP3)
+        (folder / scene_sounds.LENGTHS_FILE).write_text("not json")
+        assert scene_sounds.short_files(engine, 5) == ["a.mp3"]
+        assert measured == ["a.mp3"]
+
+    def test_a_press_while_the_library_is_measured_waits_for_the_run(self, library, monkeypatch):
+        engine, base, _ = library
+        folder = base / "scenes"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in ("a.mp3", "b.mp3", "c.mp3"):
+            (folder / name).write_bytes(MP3)
+        gate, started = threading.Event(), threading.Event()
+
+        def duration(path):
+            started.set()
+            gate.wait(5)
+            return 1.0
+
+        monkeypatch.setattr(scene_sounds, "duration", duration)
+        scene_sounds.warm(engine)
+        assert started.wait(5)                           # the measuring run of the start is going
+        answer = []
+        press = threading.Thread(target=lambda: answer.append(scene_sounds.short_files(engine, 5)))
+        press.start()
+        press.join(0.2)
+        assert press.is_alive()                          # the press waits for the run instead of measuring on its own
+        gate.set()
+        press.join(5)
+        assert answer == [["a.mp3", "b.mp3", "c.mp3"]]
 
 
 needs_ffmpeg = pytest.mark.skipif(not sound_edit.available(), reason="ffmpeg is not installed")
