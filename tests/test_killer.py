@@ -858,6 +858,20 @@ class TestThrownNumbers:
         assert game.snapshot()["current_player"] == "bo"
         assert [e["number"] for e in client.events("number")] == [7, 7]
 
+    def test_a_dart_can_be_set_by_hand_before_the_game(self):
+        game, client = pre_game(bull_off=False)
+        assert game.throw_before_game("D7")
+        assert player(game, "ana")["killer"] and game.numbers == {"ana": 7}
+        assert game.snapshot()["current_player"] == "bo"
+        assert game.throw_before_game("S5")
+        assert game.numbers == {"ana": 7, "bo": 5} and game.snapshot()["current_player"] == "cy"
+
+    def test_a_dart_set_by_hand_is_refused_while_darts_are_on_the_board(self):
+        game, _ = pre_game(bull_off=False)
+        game.on_board_state(1, [hit(7, 1)])
+        assert not game.throw_before_game("S5")
+        assert game.numbers == {"ana": 7}
+
     def test_correcting_a_thrown_number_into_a_taken_one_throws_again(self):
         game, _ = pre_game(bull_off=False)
         play(game, hit(7, 1)); play(game, hit(12, 1))

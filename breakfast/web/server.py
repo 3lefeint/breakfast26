@@ -1475,6 +1475,17 @@ async def killer_correct_last_dart(body: CorrectDartBody):
     return {"ok": True}
 
 
+@app.post("/api/killer/throw-dart")
+async def killer_throw_dart(body: CorrectDartBody):
+    """Enter a dart by hand before the game, for the player who is up (see KillerGame.throw_before_game)."""
+    log.debug("Killer throw-dart requested: field=%s", body.field)
+    if not (_killer_ctrl and _killer_ctrl.game):
+        return {"error": "no active game"}
+    if not _killer_ctrl.game.throw_before_game(body.field, body.point):
+        return {"error": "no dart can be set now"}
+    return {"ok": True}
+
+
 # ── REST: X01 played in Breakfast ─────────────────────────────────────────────
 
 class X01StartBody(BaseModel):
