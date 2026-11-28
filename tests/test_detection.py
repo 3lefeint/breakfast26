@@ -23,6 +23,8 @@ def background():
 
 
 BACKGROUNDS = {c: background() for c in range(3)}
+# Sensor noise drawn from a bank built once: drawing it per picture cost about 80 ms per scene.
+NOISE_BANK = RNG.standard_normal((6, H, W, 3), dtype=np.float32)
 
 
 def scene(darts=(), hand=False, noise=2.0):
@@ -35,8 +37,16 @@ def scene(darts=(), hand=False, noise=2.0):
             cv2.line(img, (px, py - 4), (px, py - 120), (15, 15, 15), 7)
         if hand is True or (hand and c in hand):
             cv2.rectangle(img, (200, 50), (500, 300), (60, 90, 200), -1)
-        out[c] = np.clip(img.astype(np.float32) + RNG.normal(0, noise, img.shape), 0, 255).astype(np.uint8)
+        frame = img.astype(np.float32) + NOISE_BANK[RNG.integers(len(NOISE_BANK))] * np.float32(noise)
+        out[c] = np.clip(frame, 0, 255).astype(np.uint8)
     return out
+
+
+@pytest.fixture(autouse=True)
+def _same_noise_draws_for_every_test():
+    """Each test draws its noise from the same seed, so its result does not depend on the tests that ran before it."""
+    global RNG
+    RNG = np.random.default_rng(7)
 
 
 def prepared(frames):
@@ -57,7 +67,8 @@ def test_locate_none_without_a_dart():
 
 
 def test_locate_outside_is_a_miss():
-    result = detector.locate(model(), prepared(scene()), prepared(scene([(0, 200)])))
+    # 195 mm from the center: beyond the 190 mm off-board limit, and the tip is still in the picture (at 200 mm the tip is not found)
+    result = detector.locate(model(), prepared(scene()), prepared(scene([(0, 195)])))
     assert result["field"] == "0"
     assert detector.to_throw(result)["segment"]["multiplier"] == 0
 
@@ -202,7 +213,6 @@ def test_tracker_reset_takes_the_next_picture_as_the_empty_board():
 
 
 def test_clips_are_recorded_during_movement_and_replay_to_the_same_events(tmp_path):
-    import time
     from breakfast.detection.clips import ClipRecorder
     from breakfast.detection.replay import replay_clip
     m = model()
@@ -214,8 +224,7 @@ def test_clips_are_recorded_during_movement_and_replay_to_the_same_events(tmp_pa
         live += ev
         rec.offer(t, frames, tr.moving, {"count": tr.count, "status": tr.status})
         t += 0.05
-    rec.close()
-    time.sleep(1.5)                                                   # the writer thread finishes
+    rec.close()                                                       # waits for the writer thread
     clips = sorted(tmp_path.glob("session-*/clip-*"))
     assert clips and (clips[0] / "clip.json").exists()
     # replay: the clip starts on the empty board, so a fresh tracker finds the same dart
