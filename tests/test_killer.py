@@ -694,6 +694,7 @@ class TestBullOff:
         snap = game.snapshot()
         assert snap["phase"] == "playing" and snap["current_player"] == "bo"
         assert [e["player"] for e in client.events("starts")] == ["bo"]
+        assert snap["last_turn"]["darts"] == [] and [e["kind"] for e in snap["turn_events"]] == ["starts"]
 
     def test_the_players_after_the_starter_follow_the_seating(self):
         game, _ = pre_game(throw_numbers=False)
@@ -757,7 +758,7 @@ class TestBullOff:
         game.on_board_state(2, [MID, hit(3, 1)])
         game.on_board_state(0, [])
         snap = game.snapshot()
-        assert snap["phase"] == "playing" and snap["current_player"] == "bo" and snap["last_turn"]["player"] == "cy"
+        assert snap["phase"] == "playing" and snap["current_player"] == "bo" and snap["last_turn"]["darts"] == []
         assert all(p["lives"] == 3 for p in snap["players"])
 
     def test_the_last_throw_is_shown_and_can_be_corrected(self):

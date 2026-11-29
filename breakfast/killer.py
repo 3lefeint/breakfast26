@@ -240,6 +240,8 @@ class KillerGame(TurnGame):
                 return [self._event("bull_off_tie", 1, leaders[0])]
             self.start_player = leaders[0]
             events = [self._event("starts", 1, leaders[0])]
+            # The bull-off darts are done: they leave the board, only the start is shown.
+            self._last_turn_throws, self._last_turn_events, self._last_turn_player = [], [], None
             self._begin_numbers()
             return events
         if len(self.numbers) == len(self.order):
