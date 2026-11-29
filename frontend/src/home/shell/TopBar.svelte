@@ -17,7 +17,7 @@
     <img class="mark" src={logo} alt="" width="56" height="56">
     <span class="word">{t('Breakfast')}</span>
   </a>
-  <div class="title">{title}{@render titleExtra?.()}</div>
+  <div class="title"><span class="title-text">{title}</span>{@render titleExtra?.()}</div>
   <div class="right">
     <span class="statuses">
       {#if !wsConnected}
@@ -48,14 +48,16 @@
   .topbar {
     position: sticky; top: 0; z-index: 40; height: var(--header-h, 4.1rem); flex-shrink: 0;
     grid-column: 1 / -1; grid-row: 1;
-    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; padding: 0 1.5rem 0 1.5rem;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 1rem; padding: 0 1.5rem 0 1.5rem;
     background: var(--glass-bar); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
     border-bottom: 1px solid var(--glass-border); box-shadow: var(--glass-bar-shadow);
   }
   .topbar.glow-green { box-shadow: 0 2px 0 0 var(--green), 0 10px 28px -6px color-mix(in srgb, var(--green) 65%, transparent); }
   .topbar.glow-yellow { box-shadow: 0 2px 0 0 var(--yellow), 0 10px 28px -6px color-mix(in srgb, var(--yellow) 65%, transparent); }
   .topbar.glow-red { box-shadow: 0 2px 0 0 var(--red), 0 10px 28px -6px color-mix(in srgb, var(--red) 65%, transparent); }
-  .title { justify-self: center; text-align: center; font-weight: 700; font-size: 1.05rem; white-space: nowrap; display: flex; align-items: center; gap: 0.8rem; }
+  /* The title gives way first: a long match name is cut with an ellipsis, the brand, the dots and the buttons stay. */
+  .title { justify-self: center; text-align: center; font-weight: 700; font-size: 1.05rem; white-space: nowrap; display: flex; align-items: center; gap: 0.8rem; min-width: 0; max-width: 100%; }
+  .title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .brand { display: flex; align-items: center; gap: 0.7rem; justify-self: start; color: var(--text); text-decoration: none; }
   .mark { display: block; width: 56px; height: 56px; margin: -6px -4px -6px -8px; }
   .word { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; }
@@ -75,7 +77,18 @@
   .update-dot { position: absolute; top: 0.45rem; right: 0.45rem; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 
   @media (max-width: 800px) {
-    .topbar { padding: 0 1rem; }
+    /* Two lines: the logo, the status dots and the buttons on top, the match title across a row of its own — the
+       long mode line was squeezed between the buttons and the dots before. */
+    .topbar {
+      height: auto; padding: 0.35rem 1rem 0.5rem; row-gap: 0.2rem;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: "brand . right" "title title title";
+    }
+    .brand { grid-area: brand; }
+    .right { grid-area: right; }
+    .title { grid-area: title; justify-self: stretch; text-align: left; }
+    /* The brand keeps its logo, the word goes: the title has a line of its own now. */
+    .word { display: none; }
     .statuses { gap: 0.6rem; margin-right: 0; }
     .status .label { display: none; }
     .btn.tv span { display: none; }

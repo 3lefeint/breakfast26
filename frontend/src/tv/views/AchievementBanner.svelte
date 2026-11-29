@@ -31,7 +31,9 @@
   .banner {
     position: fixed; top: 0.75rem; left: 50%; z-index: 100;
     display: flex; align-items: center; gap: 1.5rem;
-    min-width: 33rem; max-width: calc(100vw - 2rem);
+    /* A phone is narrower than 33rem: the minimum must follow the screen, not push the banner over both
+       edges (left: 50% centers it). */
+    min-width: min(33rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem);
     padding: 1rem 2.1rem 1rem 1.3rem;
     background: var(--surface); border: 1px solid var(--accent); border-radius: 999px;
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5), 0 0 24px color-mix(in srgb, var(--accent) 35%, transparent);
@@ -39,8 +41,8 @@
     animation: unlock 5.2s ease-in-out forwards;
   }
   .kicker { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
-  .name { font-size: 1.95rem; font-weight: 800; line-height: 1.2; }
-  .who { font-size: 1.3rem; color: var(--muted); }
+  .name { font-size: 1.95rem; font-weight: 800; line-height: 1.2; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .who { font-size: 1.3rem; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   @keyframes unlock {
     0%   { transform: translate(-50%, -160%); }

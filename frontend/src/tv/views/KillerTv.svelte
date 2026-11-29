@@ -17,6 +17,7 @@
   import { gameState } from '../../lib/stores/gameState.js';
   import DartBoard from '../../lib/components/DartBoard.svelte';
   import DartCorrectModal from './DartCorrectModal.svelte';
+  import LiveLayout from '../components/LiveLayout.svelte';
 
   let { killer } = $props();
 
@@ -71,8 +72,8 @@
   }
 </script>
 
-<div class="k-main">
-  <div class="player-card">
+<LiveLayout cancelLabel={t('✕ Cancel')} onCancel={stop}>
+  {#snippet card()}
     <div class="name-row">
       <div class="turn">
         <span class="swatch" style="{me ? ringStyle(me) : ''}"><Avatar name={me?.name || ''} color={me?.color} size={100} /></span>
@@ -111,16 +112,16 @@
         <button class="btn-end-game danger" disabled={!$gameState.has_cloud_control} onclick={resetBoard}><Icon name="board" size={20} />{t('Reset')}</button>
       {/if}
     </div>
-  </div>
+  {/snippet}
 
-  <div class="players-section">
+  {#snippet list()}
     <ul class="events">
       {#each events as e}
         <li class={e.kind}>{eventText(e)}</li>
       {/each}
     </ul>
 
-    <div class="list-fill"><ul class="k-list">
+    <div class="list-fill"><ul class="k-list list-scroll">
       {#each listed as p (p.name)}
         <li class:current-row={p.current} class:out={p.out} animate:flip={{ duration: 300 }}>
           <span class="row-name">
@@ -147,13 +148,12 @@
         </li>
       {/each}
     </ul></div>
-  </div>
-</div>
+  {/snippet}
 
-<div class="k-board">
+  {#snippet board()}
   <DartBoard readonly darts={markers} zones={boardZones(killer)} />
-  <button type="button" class="btn-cancel" onclick={stop}>{t('✕ Cancel')}</button>
-</div>
+  {/snippet}
+</LiveLayout>
 
 {#if correctingIndex != null}
   <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
@@ -165,11 +165,6 @@
 {/if}
 
 <style>
-  .k-main { flex: 3 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
-  .player-card {
-    flex: 0 0 21vw; display: flex; flex-direction: column; justify-content: space-between; gap: 1vw; border-radius: 24px; padding: 2vw 2.2vw 1.5vw;
-    background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  }
   .name-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5vw; }
   .turn { display: flex; align-items: center; gap: 1vw; min-width: 0; }
   .turn .swatch { width: 1.5em; height: 1.5em; font-size: clamp(1.4rem, 3vw, 3rem); overflow: visible; }
@@ -211,11 +206,9 @@
   .btn-end-game.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
   .btn-end-game.start { border-color: var(--green); color: var(--green); }
 
-  .players-section { flex: 1 1 0; overflow: hidden; display: flex; flex-direction: column; padding: 1.2vw 1.6vw; min-height: 0; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
   /* Absolutely placed, so the list never makes the card taller: it fills what the player card leaves and
      scrolls when there are more players. */
-  .list-fill { position: relative; flex: 1; min-height: 0; }
-  .k-list { list-style: none; padding: 0; margin: 0; position: absolute; inset: 0; overflow-y: auto; }
+  .k-list { list-style: none; padding: 0; margin: 0; }
   .k-list li {
     display: grid; grid-template-columns: 1fr auto 5.5em auto; align-items: center; gap: 1vw;
     padding: 0.4vw 1vw; margin-top: 0.4vw; border-radius: 10px; min-height: 3.2vw;
@@ -239,16 +232,5 @@
   .tag { font-size: 0.6em; font-weight: 800; letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--glass-border); border-radius: 999px; padding: 0 0.6em; white-space: nowrap; }
   .tag.killer { color: var(--red); border-color: color-mix(in srgb, var(--red) 55%, transparent); background: color-mix(in srgb, var(--red) 18%, rgba(0, 0, 0, 0.3)); }
 
-  .k-board {
-    position: relative; flex: 2 1 0; min-width: 0; display: flex; align-items: center; justify-content: center;
-    padding: 1.5vw; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); --board-max: min(100%, 78vh);
-  }
-  .btn-cancel {
-    position: absolute; bottom: 1.2vw; right: 1.4vw;
-    background: var(--glass); border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    border-radius: 999px; padding: 0.6rem 1.4rem; color: var(--muted); font-family: inherit; font-weight: 600;
-    font-size: clamp(0.9rem, 1.2vw, 1.3rem); cursor: pointer; transition: border-color 0.15s, color 0.15s, background 0.15s;
-  }
-  .btn-cancel:hover { border-color: var(--red); color: var(--red); background: rgba(248, 113, 113, 0.08); }
   .swatch :global(svg) { width: 100%; height: 100%; }
 </style>

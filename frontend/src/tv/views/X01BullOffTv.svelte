@@ -16,6 +16,7 @@
   import DartBoard from '../../lib/components/DartBoard.svelte';
   import { gameState } from '../../lib/stores/gameState.js';
   import DartCorrectModal from './DartCorrectModal.svelte';
+  import LiveLayout from '../components/LiveLayout.svelte';
 
   let { x, tournament = null, online = null } = $props();
   let theirs = $derived(remoteTurn(x));
@@ -53,27 +54,30 @@
   }
 </script>
 
-<div class="stage">
-  {#if online}<OnlineBanner {online} currentPlayer={x.current_player} />{/if}
-  <div class="bar">
-    <div class="turn">
-      <span class="turn-name">{starting ? t('Match starts …') : shownName(x.current_player || '—')}</span>
-      {#if !starting}<span class="turn-hint">{x.pull_darts ? t('Pull the darts') : t('Bull-off: one dart at the bull')}</span>{/if}
-      {#if x.tiebreak}<span class="turn-hint">{t('Max Rounds reached: the Bull-Off decides the leg')}</span>{/if}
-    </div>
-    <div class="rules">
-      {#if inTournament}<span class="rule-chip">{roundName(tournament.current.round, tournament.rounds.length)}</span>{/if}
-      <span class="rule-chip">{x.rules.start}</span>
-      {#each ruleChips(x) as chip}<span class="rule-chip">{chip}</span>{/each}
-    </div>
-  </div>
-
-  <div class="body">
-    <div class="board-col">
-      <DartBoard readonly darts={markers} />
+<LiveLayout cancelLabel={inTournament ? t('Abort tournament') : t('✕ Cancel')} onCancel={stop}>
+  {#snippet card()}
+    {#if online}<OnlineBanner {online} currentPlayer={x.current_player} />{/if}
+    <div class="bar">
+      <div class="turn">
+        <span class="turn-name">{starting ? t('Match starts …') : shownName(x.current_player || '—')}</span>
+        {#if !starting}<span class="turn-hint">{x.pull_darts ? t('Pull the darts') : t('Bull-off: one dart at the bull')}</span>{/if}
+        {#if x.tiebreak}<span class="turn-hint">{t('Max Rounds reached: the Bull-Off decides the leg')}</span>{/if}
+      </div>
+      <div class="rules">
+        {#if inTournament}<span class="rule-chip">{roundName(tournament.current.round, tournament.rounds.length)}</span>{/if}
+        <span class="rule-chip">{x.rules.start}</span>
+        {#each ruleChips(x) as chip}<span class="rule-chip">{chip}</span>{/each}
+      </div>
     </div>
 
-    <div class="side">
+    <div class="endgame-row">
+      <button class="btn-end-game" onclick={undo}>{t('↩ Undo')}</button>
+      {#if x.pull_darts && !theirs}<button class="btn-end-game" onclick={next}>{t('⏭ Next')}</button>{/if}
+    </div>
+  {/snippet}
+
+  {#snippet list()}
+    <div class="list-fill"><div class="list-scroll">
       <ul class="k-list">
         {#each x.players as p, i (p.name)}
           <li class:current-row={p.current && !starting} animate:flip={{ duration: 300 }}>
@@ -100,15 +104,13 @@
           <span class="dlabel">{t('tap a dart to correct it')}</span>
         </div>
       {/if}
+    </div></div>
+  {/snippet}
 
-      <div class="endgame-row">
-        <button class="btn-end-game" onclick={undo}>{t('↩ Undo')}</button>
-        {#if x.pull_darts && !theirs}<button class="btn-end-game" onclick={next}>{t('⏭ Next')}</button>{/if}
-        <button class="btn-end-game" onclick={stop}>{inTournament ? t('Abort tournament') : t('✕ Cancel')}</button>
-      </div>
-    </div>
-  </div>
-</div>
+  {#snippet board()}
+    <DartBoard readonly darts={markers} />
+  {/snippet}
+</LiveLayout>
 
 {#if correcting}
   <DartCorrectModal dartIndex={0} onClose={() => (correcting = false)} endpoint="/api/x01/correct-dart" />
@@ -118,21 +120,15 @@
 {/if}
 
 <style>
-  .stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .bar { display: flex; align-items: center; justify-content: space-between; gap: 2vw; padding: 0 1vw 0.8vw; flex-wrap: wrap; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 2vw; padding: 0; flex-wrap: wrap; }
   .turn { display: flex; align-items: baseline; gap: 1vw; flex-wrap: wrap; min-width: 0; }
   .turn-name { font-size: clamp(1.6rem, 3.6vw, 3.6rem); font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; }
   .turn-hint { font-size: clamp(0.9rem, 1.6vw, 1.6rem); color: var(--muted); font-weight: 600; }
   .rules { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .rule-chip { font-size: clamp(0.65rem, 1vw, 1rem); color: var(--muted); border: 1px solid var(--glass-border); border-radius: 999px; padding: 0.1em 0.7em; }
 
-  .body { flex: 1; min-height: 0; display: flex; gap: 2vw; padding: 0; }
-  .board-col {
-    flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center;
-    padding: 1vw; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); --board-max: min(calc(100vh - 250px), 56vw);
-  }
-  .side { flex: 0 0 clamp(340px, 36vw, 640px); min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1.2vw; padding: 1.4vw; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
 
+  .list-scroll { display: flex; flex-direction: column; gap: 1.2vw; }
   .k-list { list-style: none; padding: 0; margin: 0; }
   .k-list li {
     display: grid; grid-template-columns: 2em 1fr 5.5em; align-items: center; gap: 1vw;

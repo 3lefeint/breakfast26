@@ -18,6 +18,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import DartBoard from '../../lib/components/DartBoard.svelte';
   import DartCorrectModal from './DartCorrectModal.svelte';
+  import LiveLayout from '../components/LiveLayout.svelte';
 
   const ABANDONED_MATCH_THRESHOLD_S = 900;
 
@@ -115,8 +116,8 @@
   });
 </script>
 
-<div class="x01-layout">
-  <div class="x01-main">
+<LiveLayout cancelLabel={ownMatch ? (inTournament ? t('Abort tournament') : t('✕ Cancel')) : null} onCancel={cancelMatch}>
+  {#snippet head()}
     {#if online}<OnlineBanner {online} currentPlayer={own?.current_player} />{/if}
     {#if showAbandonedWarning}
       <div class="abandoned-warning">
@@ -124,8 +125,9 @@
         <button class="btn-ctrl danger" onclick={forceClearMatch}>{t('⚠ Force clear match')}</button>
       </div>
     {/if}
+  {/snippet}
 
-    <div class="player-card">
+  {#snippet card()}
       <div class="name-row">
         <div class="who">
           <span class="swatch"><Avatar name={game.active_player_name || ''} color={$gameState.player_colors?.[game.active_player_name] || null} size={100} /></span>
@@ -188,9 +190,9 @@
           <span class="lbl">{t('Tap a dart to correct it.')}</span>
         </div>
       {/if}
-    </div>
+  {/snippet}
 
-    <div class="players-section">
+  {#snippet list()}
       <div class="list-fill"><div class="list-scroll"><table>
         <thead>
           <tr><th>{t('Player')}</th><th class="num-cell">{t('Remaining')}</th><th class="num-cell">{t('Legs')}</th><th class="num-cell">{t('Darts')}</th><th class="num-cell">{t('Avg')}</th></tr>
@@ -208,25 +210,18 @@
           {/each}
         </tbody>
       </table></div></div>
-    </div>
-  </div>
-  <div class="x01-board">
+  {/snippet}
+
+  {#snippet board()}
     <DartBoard readonly darts={boardDarts} />
-    {#if ownMatch}
-      <button type="button" class="btn-cancel" onclick={cancelMatch}>{inTournament ? t('Abort tournament') : t('✕ Cancel')}</button>
-    {/if}
-  </div>
-</div>
+  {/snippet}
+</LiveLayout>
 
 {#if boardOpen}
   <DartCorrectModal dartIndex={selectedDartNum - 1} endpoint={correctEndpoint} onClose={() => (boardOpen = false)} />
 {/if}
 
 <style>
-  .player-card {
-    flex: 0 0 21vw; display: flex; flex-direction: column; justify-content: space-between; gap: 1vw; padding: 2vw 2.2vw 1.5vw; border-radius: 24px;
-    background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  }
   .name-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5vw; }
   .who { display: flex; align-items: center; gap: 1vw; min-width: 0; }
   .swatch { width: 1.5em; height: 1.5em; font-size: clamp(1.4rem, 3vw, 3rem); border-radius: 50%; flex-shrink: 0; overflow: visible; }
@@ -279,18 +274,17 @@
     text-shadow: 0 0 28px color-mix(in srgb, var(--yellow) 35%, transparent);
   }
   .bust-badge { background: var(--red); color: #fff; border-radius: 999px; padding: 0.1em 0.6em; font-size: clamp(0.7rem, 1.2vw, 1.3rem); font-weight: 700; }
-  .players-section { flex: 1 1 0; overflow: hidden; padding: 1.2vw 1.6vw; display: flex; flex-direction: column; min-height: 0; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
   /* Absolutely placed, so the table never makes the card taller: it fills what the player card and the
      board leave and scrolls when there are more players. */
   .list-fill { position: relative; flex: 1; min-height: 0; }
   .list-scroll { position: absolute; inset: 0; overflow-y: auto; }
-  .players-section table { width: 100%; border-collapse: collapse; }
-  .players-section th { font-size: clamp(0.65rem, 1.1vw, 1.2rem); color: var(--muted); font-weight: 500; text-align: left; padding: 0.4vw 0.6vw; border-bottom: 1px solid var(--glass-border); }
-  .players-section td { font-size: clamp(0.85rem, 1.5vw, 1.9rem); padding: 0.68vw 0.6vw; border-bottom: 1px solid var(--glass-border); transition: background 0.2s; }
+  table { width: 100%; border-collapse: collapse; }
+  th { font-size: clamp(0.65rem, 1.1vw, 1.2rem); color: var(--muted); font-weight: 500; text-align: left; padding: 0.4vw 0.6vw; border-bottom: 1px solid var(--glass-border); }
+  td { font-size: clamp(0.85rem, 1.5vw, 1.9rem); padding: 0.68vw 0.6vw; border-bottom: 1px solid var(--glass-border); transition: background 0.2s; }
   tr.current-row td { color: var(--text); background: color-mix(in srgb, var(--green) 10%, transparent); }
   tr.current-row td:first-child { color: var(--green); font-weight: 700; border-radius: 8px 0 0 8px; }
   tr.current-row td:last-child { border-radius: 0 8px 8px 0; }
-  .num-cell, .players-section th.num-cell { text-align: right; }
+  .num-cell, th.num-cell { text-align: right; }
   .muted { color: var(--muted); }
   .control-bar { display: flex; flex-wrap: wrap; gap: 1vw; }
   .btn-ctrl {
@@ -305,19 +299,6 @@
   .btn-ctrl:disabled { opacity: 0.35; cursor: default; transform: none; }
   .btn-ctrl.danger:hover { border-color: var(--red); color: var(--red); }
   .btn-ctrl.start { border-color: var(--green); color: var(--green); }
-  .x01-layout { flex: 1; display: flex; gap: 1.5vw; padding: 1.3vw 2vw; min-height: 0; }
-  .x01-main { flex: 3 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
-  .x01-board {
-    position: relative; flex: 2 1 0; min-width: 0; display: flex; align-items: center; justify-content: center;
-    padding: 1.5vw; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); --board-max: min(100%, 78vh);
-  }
-  .btn-cancel {
-    position: absolute; bottom: 1.2vw; right: 1.4vw;
-    background: var(--glass); border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    border-radius: 999px; padding: 0.6rem 1.4rem; color: var(--muted); font-family: inherit; font-weight: 600;
-    font-size: clamp(0.9rem, 1.2vw, 1.3rem); cursor: pointer; transition: border-color 0.15s, color 0.15s, background 0.15s;
-  }
-  .btn-cancel:hover { border-color: var(--red); color: var(--red); background: rgba(248, 113, 113, 0.08); }
   .abandoned-warning {
     display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
     background: rgba(248, 113, 113, 0.1); border: 1px solid var(--red);
@@ -326,10 +307,4 @@
   }
   .abandoned-warning .btn-ctrl { flex: none; min-width: 0; }
 
-  @media (max-width: 480px) {
-    .x01-layout { flex-direction: column; }
-    .x01-layout { padding: 3vw; gap: 3vw; }
-    .control-bar { flex-direction: column; }
-    .btn-ctrl { min-width: 0; }
-  }
 </style>
