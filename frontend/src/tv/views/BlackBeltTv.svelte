@@ -14,6 +14,7 @@
   import DartBoard from '../../lib/components/DartBoard.svelte';
   import BlackBeltLadder from '../../lib/components/BlackBeltLadder.svelte';
   import DartCorrectModal from './DartCorrectModal.svelte';
+  import LiveLayout from '../components/LiveLayout.svelte';
 
   let { bb } = $props();
 
@@ -63,8 +64,8 @@
   }
 </script>
 
-<div class="tv-main">
-  <div class="player-card">
+<LiveLayout cancelLabel={t('✕ Cancel')} onCancel={stop}>
+  {#snippet card()}
     <div class="name-row">
       <div class="who">
         <span class="swatch"><Avatar name={bb.player || ''} color={bb.color} size={100} /></span>
@@ -97,10 +98,10 @@
         {/if}
         <button class="btn-end-game" onclick={finish}>{t('⏹ Finish')}</button>
       </div>
-  </div>
+  {/snippet}
 
-  <div class="players-section">
-    <div class="fill"><div class="scroll">
+  {#snippet list()}
+    <div class="list-fill"><div class="list-scroll">
       <div class="hand">
         {#if bb.bonus_darts > 0}
           <span class="bonus">{bb.bonus_darts === 1 ? t('{n} bonus dart in hand', { n: bb.bonus_darts }) : t('{n} bonus darts in hand', { n: bb.bonus_darts })}</span>
@@ -117,13 +118,12 @@
         <div class="stat"><span class="value">{bb.thrown}</span><span class="label">{t('Darts')}</span></div>
       </div>
     </div></div>
-  </div>
-</div>
+  {/snippet}
 
-<div class="tv-board">
+  {#snippet board()}
   <DartBoard readonly darts={markers} {zones} />
-  <button type="button" class="btn-cancel" onclick={stop}>{t('✕ Cancel')}</button>
-</div>
+  {/snippet}
+</LiveLayout>
 
 {#if correctingIndex != null}
   <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
@@ -131,11 +131,6 @@
 {/if}
 
 <style>
-  .tv-main { flex: 3 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
-  .player-card {
-    flex: 0 0 21vw; display: flex; flex-direction: column; justify-content: space-between; gap: 1vw; border-radius: 24px; padding: 2vw 2.2vw 1.5vw;
-    background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  }
   .name-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5vw; }
   .who { display: flex; align-items: center; gap: 1vw; min-width: 0; flex-wrap: wrap; }
   .swatch { width: 1.5em; height: 1.5em; font-size: clamp(1.4rem, 3vw, 3rem); border-radius: 50%; flex-shrink: 0; overflow: visible; }
@@ -179,23 +174,10 @@
   .btn-end-game.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
   .btn-end-game.start { border-color: var(--green); color: var(--green); }
 
-  .players-section { flex: 1 1 0; overflow: hidden; display: flex; flex-direction: column; padding: 1.2vw 1.6vw; min-height: 0; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
   /* Absolutely placed, so the content never makes the card taller: it fills what the player card leaves and
      scrolls when it is longer. */
-  .fill { position: relative; flex: 1; min-height: 0; }
-  .scroll { position: absolute; inset: 0; overflow-y: auto; display: flex; flex-direction: column; justify-content: center; gap: 1.4vw; }
+  .list-scroll { display: flex; flex-direction: column; justify-content: center; gap: 1.4vw; }
 
-  .tv-board {
-    position: relative; flex: 2 1 0; min-width: 0; display: flex; align-items: center; justify-content: center;
-    padding: 1.5vw; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); --board-max: min(100%, 78vh);
-  }
-  .btn-cancel {
-    position: absolute; bottom: 1.2vw; right: 1.4vw;
-    background: var(--glass); border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    border-radius: 999px; padding: 0.6rem 1.4rem; color: var(--muted); font-family: inherit; font-weight: 600;
-    font-size: clamp(0.9rem, 1.2vw, 1.3rem); cursor: pointer; transition: border-color 0.15s, color 0.15s, background 0.15s;
-  }
-  .btn-cancel:hover { border-color: var(--red); color: var(--red); background: rgba(248, 113, 113, 0.08); }
 
   .hand { display: flex; flex-direction: column; gap: 0.2em; color: var(--muted); }
   .bonus { color: var(--accent); font-weight: 700; }

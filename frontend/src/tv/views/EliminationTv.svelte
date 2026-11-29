@@ -20,6 +20,7 @@
   import { beatZones } from '../../lib/dartboard.js';
   import DartCorrectModal from './DartCorrectModal.svelte';
   import OnlineBanner from '../../lib/components/OnlineBanner.svelte';
+  import LiveLayout from '../components/LiveLayout.svelte';
 
   let { elimination, winsFor, boardDarts = [], online = null } = $props();
 
@@ -88,8 +89,8 @@
   }
 </script>
 
-<div class="elim-main">
-<div class="player-card">
+<LiveLayout cancelLabel={t('✕ Cancel')} onCancel={stop}>
+  {#snippet card()}
   <OnlineBanner {online} currentPlayer={elimination.current_player} />
   <div class="name-row">
     <div class="who">
@@ -128,10 +129,10 @@
       <button class="btn-end-game danger" disabled={!$gameState.has_cloud_control} onclick={resetBoard}><Icon name="board" size={20} />{t('Reset')}</button>
     {/if}
   </div>
-</div>
+  {/snippet}
 
-<div class="players-section">
-  <div class="list-fill"><ul class="tv-elim-list">
+  {#snippet list()}
+  <div class="list-fill"><ul class="tv-elim-list list-scroll">
     {#each turnOrder as p (p.name)}
       <li class:elim-current-row={p.current} animate:flip={{ duration: 300 }}>
         <span class="row-avatar"><Avatar name={p.name || ''} color={$gameState.player_colors?.[p.name] || null} size={100} /></span>
@@ -144,23 +145,19 @@
       </li>
     {/each}
   </ul></div>
-</div>
-</div>
-<div class="elim-board">
+  {/snippet}
+
+  {#snippet board()}
   <button class="btn-end-game btn-hint" class:on={beatHint} aria-pressed={beatHint} onclick={toggleHint}>{t('◎ Hint')}</button>
   <DartBoard readonly darts={boardDarts} zones={hintZones} />
-  <button type="button" class="btn-cancel" onclick={stop}>{t('✕ Cancel')}</button>
-</div>
+  {/snippet}
+</LiveLayout>
 
 {#if correctingIndex != null}
   <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)} />
 {/if}
 
 <style>
-  .player-card {
-    flex: 0 0 21vw; display: flex; flex-direction: column; justify-content: space-between; gap: 1vw; border-radius: 24px; padding: 2vw 2.2vw 1.5vw;
-    background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  }
   .name-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5vw; }
   .who { display: flex; align-items: center; gap: 1vw; min-width: 0; }
   .swatch { width: 1.5em; height: 1.5em; font-size: clamp(1.4rem, 3vw, 3rem); border-radius: 50%; flex-shrink: 0; overflow: visible; }
@@ -187,11 +184,6 @@
   .dart-box .dval { font-size: clamp(1.2rem, 2.5vw, 3rem); font-weight: 800; }
   .dart-box .dsub { font-size: clamp(0.6rem, 0.9vw, 1rem); color: var(--muted); min-height: 1.2em; }
   .dart-box.miss .dval { color: var(--red); }
-  .elim-main { flex: 3 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1.2vw; min-height: 0; }
-  .elim-board {
-    position: relative; flex: 2 1 0; min-width: 0; display: flex; align-items: center; justify-content: center;
-    padding: 1.5vw; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); --board-max: min(100%, 78vh);
-  }
   .elim-target-row { display: flex; align-items: baseline; gap: 0.6em; flex-shrink: 0; }
   .elim-target-label { font-size: clamp(0.75rem, 1.3vw, 1.1rem); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
   .elim-target-value {
@@ -211,23 +203,16 @@
     font-size: clamp(1rem, 1.5vw, 1.6rem); font-weight: 600; cursor: pointer;
     transition: border-color 0.15s, color 0.15s, background 0.15s;
   }
-  .btn-cancel {
-    position: absolute; bottom: 1.2vw; right: 1.4vw;
-    background: var(--glass); border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    border-radius: 999px; padding: 0.6rem 1.4rem; color: var(--muted); font-family: inherit; font-weight: 600;
-    font-size: clamp(0.9rem, 1.2vw, 1.3rem); cursor: pointer; transition: border-color 0.15s, color 0.15s, background 0.15s;
-  }
-  .btn-cancel:hover { border-color: var(--red); color: var(--red); background: rgba(248, 113, 113, 0.08); }
-  .btn-hint { position: absolute; top: 1.2vw; right: 1.2vw; flex: none; padding: 0.75rem 1.4rem; }
+  .btn-hint { position: absolute; top: 1.2vw; right: 1.2vw; flex: none; padding: 0.75rem 1.4rem;
+    pointer-events: auto; z-index: 3; }
   .btn-end-game:disabled { opacity: 0.35; cursor: default; }
-  .btn-end-game.on { border-color: var(--accent); color: var(--accent); }
+  .btn-end-game.on { border-color: var(--accent); color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .btn-end-game:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
   .btn-end-game.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
   .btn-end-game.start { border-color: var(--green); color: var(--green); }
-  .players-section { flex: 1 1 0; overflow: hidden; display: flex; flex-direction: column; padding: 1.2vw 1.6vw; min-height: 0; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
   /* The rows share the height of the card, up to a limit, and sit in the middle of it: a few players
      get big rows, many players fill it. */
-  .list-fill { position: relative; flex: 1; min-height: 0; }
   /* Absolutely placed, so the list never makes the card taller: it fills what the player card and the
      board leave and scrolls when there are more players. */
   .tv-elim-list { list-style: none; position: absolute; inset: 0; overflow-y: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 0.5vh; }
@@ -251,4 +236,14 @@
   }
   .elim-current-row .name-crown-wrap { color: var(--green); font-weight: 700; }
   .name-crown-wrap { position: relative; display: inline-block; }
+
+  @media (max-width: 800px) {
+    /* A vw is tiny on a phone and the rows are as high as their content now: size them from the font, so the
+       avatar sits inside its row and the highlight is a clean bar. */
+    .tv-elim-list { gap: 0.35em; }
+    .tv-elim-list li {
+      flex: 0 0 auto; min-height: 2.6em; max-height: none;
+      column-gap: 0.8em; padding: 0 0.8em; border-radius: 12px;
+    }
+  }
 </style>

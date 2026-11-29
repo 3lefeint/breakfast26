@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- Phones: the header, the achievement banner and the nine live game views fit the screen; the game views share one
+  layout, stack on a phone, and Cancel stays reachable by scrolling. (#168)
+
 ## [1.17.0] - 2026-11-29
 
 ### Added

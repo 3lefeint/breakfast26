@@ -191,7 +191,7 @@
     <div id="idle">{t('Waiting for match…')}</div>
   {/if}
 {:else if view === 'x01'}
-  <div id="active">
+  <div id="activeLive">
     <X01View {game} {sessionStats} hasCloudControl={!!$gameState.has_cloud_control} boardDarts={$gameState.board_view ?? []} own={$x01Own} tournament={$tournament} online={$online} />
   </div>
 {:else if view === 'tournament'}
@@ -199,49 +199,49 @@
     <TournamentTv snap={$tournament} />
   </div>
 {:else if view === 'x01own-bulloff'}
-  <div id="activeElim">
+  <div id="activeLive">
     <X01BullOffTv x={$x01Own} tournament={$tournament} online={$online} />
   </div>
 {:else if view === 'x01own-finished'}
   <X01FinishedTv x={$x01Own} {sessionStats} online={$online} />
 {:else if view === 'elim-live'}
-  <div id="activeElim">
+  <div id="activeLive">
     <EliminationTv elimination={$elimination} winsFor={$players.winsFor} boardDarts={$gameState.board_view ?? []} online={$online} />
   </div>
 {:else if view === 'elim-finished'}
   <EliminationFinishedTv elimination={$elimination} online={$online} />
 {:else if view === 'tb-live'}
-  <div id="activeElim">
+  <div id="activeLive">
     <TargetBattleTv tb={$targetBattle} />
   </div>
 {:else if view === 'tb-finished'}
   <TargetBattleFinishedTv tb={$targetBattle} />
 {:else if view === 'killer-live'}
-  <div id="activeElim">
+  <div id="activeLive">
     <KillerTv killer={$killer} />
   </div>
 {:else if view === 'killer-finished'}
   <KillerFinishedTv killer={$killer} />
 {:else if view === 'ft-live'}
-  <div id="activeElim">
+  <div id="activeLive">
     <FieldTrainingTv ft={$fieldTraining} />
   </div>
 {:else if view === 'ft-finished'}
   <FieldTrainingFinishedTv ft={$fieldTraining} />
 {:else if view === 'bb-live'}
-  <div id="activeElim">
+  <div id="activeLive">
     <BlackBeltTv bb={$blackBelt} />
   </div>
 {:else if view === 'bb-finished'}
   <BlackBeltFinishedTv bb={$blackBelt} />
 {:else if view === 'wu-live'}
-  <div id="activeElim">
+  <div id="activeLive">
     <WarmUpTv wu={$warmUp} />
   </div>
 {:else if view === 'wu-finished'}
   <WarmUpFinishedTv wu={$warmUp} />
 {:else if view === 'co-live'}
-  <div id="activeElim">
+  <div id="activeLive">
     <CheckoutTrainingTv co={$checkoutTraining} />
   </div>
 {:else if view === 'co-finished'}
@@ -256,14 +256,20 @@
      so the flex-column page layout has to target #app instead of body,
      otherwise flex:1 on #idle/#active/etc. has no effect and the footer
      ends up sitting right after the content instead of at the bottom. */
-  :global(html.tv-mode), :global(body.tv-mode) { overflow: hidden; }
-  /* On phone-width viewports, clipping (overflow: hidden) loses
-     content that doesn't fit a wide-TV layout — allow vertical scrolling
-     instead so nothing is simply unreachable. */
-  @media (max-width: 480px) {
+  :global(html.tv-mode), :global(body.tv-mode) { overflow-x: hidden; overflow-y: hidden; }
+  /* A TV fits the screen; a phone does not always - portrait stacks the boxes, a phone held sideways is shorter
+     than the desktop layout needs. Where the page can be taller than the visible area the browser must scroll: the
+     content stays reachable, and scrolling is what hides the address bar of a phone in the first place (it stays
+     as long as there is nothing to scroll and then covers the bottom of the view). */
+  @media (max-width: 800px), (max-height: 560px) {
     :global(html.tv-mode), :global(body.tv-mode) { overflow-y: auto; }
   }
+  /* The visible height, also while the address bar of a phone is shown: `100vh` is the tallest viewport and made
+     the page taller than the screen, which the absolutely placed Cancel used to fall out of. */
   :global(body.tv-mode #app) { min-height: 100vh; display: flex; flex-direction: column; }
+  @supports (height: 100dvh) {
+    :global(body.tv-mode #app) { min-height: 100dvh; }
+  }
   .dots { display: flex; gap: 0.3rem; }
   .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
   .dot.done { background: var(--accent); }
@@ -271,11 +277,14 @@
   .sound-btn { cursor: pointer; user-select: none; font-size: 1.1rem; background: none; border: none; color: inherit; font-family: inherit; padding: 0; }
   .tap-note { cursor: pointer; font-family: inherit; font-size: 0.8rem; color: var(--muted); background: var(--glass); border: 1px solid var(--glass-border); border-radius: 999px; padding: 0.15rem 0.7rem; margin-right: 0.6rem; }
   .tap-note:hover { color: var(--accent); border-color: var(--accent); }
+  /* The sound button stays the touch target on a phone; the note only eats the little width the header has. */
+  @media (max-width: 800px) {
+    .tap-note { display: none; }
+  }
   #idle {
     flex: 1; display: flex; align-items: center; justify-content: center;
     font-size: 2rem; color: var(--muted); font-weight: 300; letter-spacing: 0.05em;
   }
-  #active, #activeElim { flex: 1; display: flex; min-height: 0; }
-  #active { flex-direction: column; }
+  #activeLive, #activeElim { flex: 1; display: flex; min-height: 0; }
   #activeElim { flex-direction: row; gap: 1.5vw; padding: 1.3vw 2vw; }
 </style>
