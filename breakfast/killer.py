@@ -210,9 +210,14 @@ class KillerGame(TurnGame):
         self._last_turn_events = list(events)
         self._last_turn_player = player
         open_visit = self._one_dart_taken
-        if not open_visit:
+        if open_visit:
+            self._pre_publish(events)
+        else:
+            # No visit is open, so the dart is pulled at once: it leaves the screen with its lines, as the darts
+            # of a visit do when they are pulled (see _end_turn). The calls still go out.
             events = events + self._pre_next()
-        self._pre_publish(events)
+            self._last_turn_throws, self._last_turn_events, self._last_turn_player = [], [], None
+            self._pre_publish(events, shown=[])
         if self.audio and not self._silent:
             self._call_pre_visit(events, next_up=not open_visit)
 

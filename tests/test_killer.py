@@ -858,6 +858,8 @@ class TestThrownNumbers:
         assert game.snapshot()["current_player"] == "bo"
         assert game.throw_before_game("S5")
         assert game.numbers == {"ana": 7, "bo": 5} and game.snapshot()["current_player"] == "cy"
+        snap = game.snapshot()
+        assert snap["last_turn"]["darts"] == [] and snap["turn_events"] == []     # pulled at once, the screen is clear
 
     def test_a_dart_set_by_hand_corrects_the_dart_of_the_visit_on_the_board(self):
         game, client = pre_game(bull_off=False)
