@@ -216,8 +216,9 @@ class KillerGame(TurnGame):
         if self.audio and not self._silent:
             self._call_pre_visit(events, next_up=not open_visit)
 
-    def _pre_publish(self, events):
-        self.turn_events = events
+    def _pre_publish(self, events, shown=None):
+        """Publish *events*; the screen shows *shown* (the same events unless given)."""
+        self.turn_events = events if shown is None else shown
         self._published_events = set()
         self._turn_start = self._state_of(self._current)
         for event in events:
@@ -473,7 +474,10 @@ class KillerGame(TurnGame):
                 self._one_dart_taken = False
                 self._counted_throw = None
                 events = self._pre_next()
-                self._pre_publish(events)
+                # The darts are pulled, so the visit leaves the screen: its darts and its lines. The calls of
+                # the next one stay (they are heard, not shown).
+                self._last_turn_throws, self._last_turn_events, self._last_turn_player = [], [], None
+                self._pre_publish(events, shown=[])
                 if self.audio and not self._silent:
                     self._call_pre_visit(events)
             return
