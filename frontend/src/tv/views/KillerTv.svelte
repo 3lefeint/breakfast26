@@ -84,7 +84,7 @@
     {#if preGame}
       <div class="darts-row single">
         <button type="button" class="dart-box" disabled={!me || killer.state !== 'playing'} onclick={() => (enteringDart = true)}>
-          <span class="dlabel">{t('Set dart')}{me ? ` · ${shownName(me.name)}` : ''}</span>
+          <span class="dlabel">{t('Enter a dart')}{me ? ` · ${shownName(me.name)}` : ''}</span>
           <span class="dval">—</span>
           <span class="dsub"></span>
         </button>
@@ -160,7 +160,7 @@
                     endpoint="/api/killer/correct-dart" />
 {/if}
 {#if enteringDart}
-  <DartCorrectModal dartIndex={0} title={t('Set dart')} onClose={() => (enteringDart = false)}
+  <DartCorrectModal dartIndex={0} title={t('Enter a dart')} onClose={() => (enteringDart = false)}
                     endpoint="/api/killer/throw-dart" />
 {/if}
 
