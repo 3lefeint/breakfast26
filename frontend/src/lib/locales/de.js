@@ -610,7 +610,6 @@ export default {
   'Turn {n}': 'Zug {n}',
   'of {total} darts · {left} left': 'von {total} Darts · {left} übrig',
   'Last throw': 'Letzter Wurf',
-  'Set dart': 'Dart setzen',
   'Board connected': 'Board verbunden',
   'Board offline': 'Board offline',
   'Unreleased': 'Unveröffentlicht',

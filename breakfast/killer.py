@@ -618,12 +618,17 @@ class KillerGame(TurnGame):
         return True
 
     def throw_before_game(self, field, point=None):
-        """A dart entered by hand before the game for the player who is up, when the board shows no dart: it
-        counts as a dart that landed, and the next one is up at once, since no visit is open to wait for."""
+        """A dart set by hand before the game, for the player who is up. With the dart of their visit on the board
+        it corrects that dart (the visit goes on until the darts are pulled); with no visit open it is their
+        throw and the next one is up at once."""
         from .turn_game import parse_field
-        if self.phase == "playing" or self.state != "playing" or self._one_dart_taken or self._board_count:
+        if self.phase == "playing" or self.state != "playing":
             return False
-        self._pre_throw(parse_field(field, point))
+        throw = parse_field(field, point)
+        if self._one_dart_taken:
+            self._redo_pre_throw(throw)
+        else:
+            self._pre_throw(throw)
         log.info("Dart set by hand before the game: %s", field)
         return True
 
