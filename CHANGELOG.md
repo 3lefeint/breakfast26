@@ -2,25 +2,27 @@
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-11-29
+
 ### Added
-- Killer: before the game the box *Enter a dart* sets a dart by hand for the player who is up, or corrects the dart of their visit that is on the board; a dart set by hand leaves the screen at once, as a pulled one does.
+- Killer: before the game the box *Enter a dart* sets a dart by hand for the player who is up, or corrects the dart of their visit that is on the board; a dart set by hand leaves the screen at once, as a pulled one does. (#211)
 - Ulanzi D200H support next to the Elgato Stream Deck: the same Settings tab, layouts, status colors, holds, folders and actions work with its 13 keys and the wide key (shown double width in the grid); `tools/99-ulanzi.rules` is the udev rule for it. (#201)
 - The cameras of the dart detection are named by USB port in `[cameras] ports` instead of `/dev/videoN`; `GET /api/detection/cameras` lists the three cameras and the ones plugged in, with a picture of each. The settings page lets you choose which camera is camera 1 to 3, and a pop-up on opening Breakfast with the detection on tells when a camera is missing. (#197)
 - X01: the live view shows the dart that busts in its dart box, marks only that box red and shows the turn total as 0. (#182)
 - X01: the live view shows the round above the turn total and the darts of the leg, each dart once, in a Darts column of the player table too; the Avg column is no longer hidden on a phone. (#169)
 
 ### Changed
-- Killer: a dart before the game is corrected by setting it again with the entry box; the last-throw correction before the game is removed.
-- Killer: before the game the next player throws when the darts of the visit are pulled, as in the X01 bull-off; a dart that landed counts at once.
-- Killer: the live view lists the player who is up first, the others follow in turn order; a killer's number stays visible, the KILLER tag sits beside it.
+- Killer: a dart before the game is corrected by setting it again with the entry box; the last-throw correction before the game is removed. (#211)
+- Killer: before the game the next player throws when the darts of the visit are pulled, as in the X01 bull-off; a dart that landed counts at once. (#211)
+- Killer: the live view lists the player who is up first, the others follow in turn order; a killer's number stays visible, the KILLER tag sits beside it. (#211)
 - Linux installer: the cameras reach the container through the folder `/dev/breakfast-video/`, which the udev rule fills with one node per camera, named after its USB port without the bus number. The container starts with or without cameras and sees one that is plugged in later; the installer no longer asks to unplug them. (#197)
 
 ### Fixed
 - Dart detection: with the own detection on, Breakfast no longer asks the board manager address for its status about every two seconds; the status is asked once per new connection to a board manager. (#202)
 - Stream Deck: the first press of *Play Random Sound* after a start plays at once; the lengths of the library are kept in `.lengths.json` in the sound folder, and only new or changed files are measured, in the background. (#203)
-- Killer: before the game, the darts of a visit and its lines (bull-off distances, start, numbers) leave the screen when the darts are pulled; the calls and events still go out.
-- Killer: when the bull-off is decided its darts leave the board, so the start shows no dart of the bull-off any more.
-- Killer: before the game, when the board reads the dart thrown for a number again while it is still in and finds another field, the corrected dart counts, as a correction by tapping already did.
+- Killer: before the game, the darts of a visit and its lines (bull-off distances, start, numbers) leave the screen when the darts are pulled; the calls and events still go out. (#211)
+- Killer: when the bull-off is decided its darts leave the board, so the start shows no dart of the bull-off any more. (#211)
+- Killer: before the game, when the board reads the dart thrown for a number again while it is still in and finds another field, the corrected dart counts, as a correction by tapping already did. (#211)
 - Linux installer: switching to the own dart detection also disables the board manager service and switching back enables it again, so the mode chosen last is the mode after a reboot; `breakfast-mode.sh status` shows whether it starts at boot. Run `install.sh` again to update the polkit rule. (#198)
 
 ## [1.16.0] - 2026-11-27
