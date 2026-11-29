@@ -17,6 +17,7 @@
 ### Fixed
 - Dart detection: with the own detection on, Breakfast no longer asks the board manager address for its status about every two seconds; the status is asked once per new connection to a board manager. (#202)
 - Stream Deck: the first press of *Play Random Sound* after a start plays at once; the lengths of the library are kept in `.lengths.json` in the sound folder, and only new or changed files are measured, in the background. (#203)
+- Killer: before the game, the darts of a visit and its lines (bull-off distances, start, numbers) leave the screen when the darts are pulled; the calls and events still go out.
 - Killer: when the bull-off is decided its darts leave the board, so the start shows no dart of the bull-off any more.
 - Killer: before the game, when the board reads the dart thrown for a number again while it is still in and finds another field, the corrected dart counts, as a correction by tapping already did.
 - Linux installer: switching to the own dart detection also disables the board manager service and switching back enables it again, so the mode chosen last is the mode after a reboot; `breakfast-mode.sh status` shows whether it starts at boot. Run `install.sh` again to update the polkit rule. (#198)

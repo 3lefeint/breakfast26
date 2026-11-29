@@ -694,7 +694,7 @@ class TestBullOff:
         snap = game.snapshot()
         assert snap["phase"] == "playing" and snap["current_player"] == "bo"
         assert [e["player"] for e in client.events("starts")] == ["bo"]
-        assert snap["last_turn"]["darts"] == [] and [e["kind"] for e in snap["turn_events"]] == ["starts"]
+        assert snap["last_turn"]["darts"] == [] and snap["turn_events"] == []
 
     def test_the_players_after_the_starter_follow_the_seating(self):
         game, _ = pre_game(throw_numbers=False)
@@ -761,16 +761,13 @@ class TestBullOff:
         assert snap["phase"] == "playing" and snap["current_player"] == "bo" and snap["last_turn"]["darts"] == []
         assert all(p["lives"] == 3 for p in snap["players"])
 
-    def test_the_last_throw_is_shown_and_can_be_corrected(self):
+    def test_the_darts_of_a_visit_leave_the_screen_when_they_are_pulled(self):
         game, _ = pre_game(throw_numbers=False)
-        play(game, FAR)
+        game.on_board_state(1, [FAR])
         assert game.snapshot()["last_turn"]["player"] == "ana" and len(game.snapshot()["last_turn"]["darts"]) == 1
-        play(game, MID)                                  # bo
-        assert game.correct_last_dart(0, "50")           # bo's dart was in the bull after all
-        assert game.snapshot()["current_player"] == "cy"
-        play(game, MID)
+        game.on_board_state(0, [])
         snap = game.snapshot()
-        assert snap["phase"] == "playing" and snap["current_player"] == "bo"
+        assert snap["current_player"] == "bo" and snap["last_turn"]["darts"] == [] and snap["turn_events"] == []
 
 
 class TestThrownNumbers:
@@ -844,13 +841,6 @@ class TestThrownNumbers:
         game.on_board_state(0, [])
         assert game.numbers == {"ana": 7} and game.snapshot()["current_player"] == "bo"
 
-    def test_a_tapped_dart_gives_the_number_of_its_field(self):
-        game, _ = pre_game(bull_off=False)
-        play(game, hit(7, 1))
-        assert game.correct_last_dart(0, "D12")
-        assert game.numbers == {"ana": 12} and player(game, "ana")["killer"]
-        assert game.snapshot()["current_player"] == "bo"
-
     def test_the_board_reading_the_thrown_dart_again_corrects_it(self):
         game, client = pre_game(bull_off=False)
         game.on_board_state(1, [hit(7, 1)])
@@ -879,10 +869,12 @@ class TestThrownNumbers:
         assert game.snapshot()["current_player"] == "bo"
         assert [e["number"] for e in client.events("number")] == [7, 12]
 
-    def test_correcting_a_thrown_number_into_a_taken_one_throws_again(self):
+    def test_setting_a_dart_by_hand_into_a_taken_number_throws_again(self):
         game, _ = pre_game(bull_off=False)
-        play(game, hit(7, 1)); play(game, hit(12, 1))
-        assert game.correct_last_dart(0, "S7")
+        play(game, hit(7, 1))                              # ana
+        game.on_board_state(1, [hit(12, 1)])               # bo's dart is on the board, counted
+        assert game.throw_before_game("S7")                # corrected into a taken number
+        game.on_board_state(0, [])
         assert game.numbers == {"ana": 7} and game.snapshot()["current_player"] == "bo"
 
     def test_undo_takes_a_number_back_and_the_killer_status_with_it(self):
