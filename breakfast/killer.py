@@ -448,7 +448,7 @@ class KillerGame(TurnGame):
 
     def correct_current_dart(self, dart_index, field, point=None):
         if self.phase != "playing":
-            return          # before the game a dart counts as it lands, see correct_last_dart()
+            return          # before the game a dart is set by hand, see throw_before_game()
         before = self.state
         super().correct_current_dart(dart_index, field, point)
         if before == "playing":
@@ -601,7 +601,7 @@ class KillerGame(TurnGame):
             log.warning("No turn to correct")
             return False
         if self._history[-1]["phase"] != "playing":
-            return self._correct_pre_throw(field, point)
+            return False            # a dart before the game is not a turn: it is set with throw_before_game()
         snap = self._history.pop()
         was_finished = self.state == "finished"
         throws = list(self._last_turn_throws)
@@ -636,13 +636,6 @@ class KillerGame(TurnGame):
         else:
             self._pre_throw(throw)
         log.info("Dart set by hand before the game: %s", field)
-        return True
-
-    def _correct_pre_throw(self, field, point=None):
-        """Correct the last throw before the game: back to before it, and the throw again."""
-        from .turn_game import parse_field
-        self._redo_pre_throw(parse_field(field, point))
-        log.info("Last throw corrected: %s", field)
         return True
 
     def _redo_pre_throw(self, throw):
