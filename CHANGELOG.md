@@ -20,6 +20,12 @@
 - Killer: before the game the next player throws when the darts of the visit are pulled, as in the X01 bull-off; a dart that landed counts at once. (#211)
 - Killer: the live view lists the player who is up first, the others follow in turn order; a killer's number stays visible, the KILLER tag sits beside it. (#211)
 - Linux installer: the cameras reach the container through the folder `/dev/breakfast-video/`, which the udev rule fills with one node per camera, named after its USB port without the bus number. The container starts with or without cameras and sees one that is plugged in later; the installer no longer asks to unplug them. (#197)
+- Undo in Killer takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the game; what a dart did is announced again when a new dart does it (a bot's turn goes as a whole) (#158).
+- Undo in Target Battle takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the game (#159).
+- Undo in Field Training takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the run (#160).
+- Undo in Black Belt takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the run (#161).
+- Undo in Warm-up takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the run (#162).
+- Undo in Checkout Training takes back one dart at a time like in X01: the last dart of the attempt in progress, or with no dart in the attempt the last attempt goes on without its last dart, also the one that ended the run (#163).
 
 ### Fixed
 - Dart detection: with the own detection on, Breakfast no longer asks the board manager address for its status about every two seconds; the status is asked once per new connection to a board manager. (#202)
@@ -74,12 +80,6 @@
 ### Changed
 - Undo in X01 takes back one dart at a time: the last dart of the turn in progress, a dart still on the board is not counted again; with no dart in the turn, the last turn goes on without its last dart, also the one that won the match (a bot's turn goes as a whole); in an online match the other sites follow (#156).
 - Undo in Elimination takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the match; the outcome that the third dart announced is announced again with the new third dart (#157).
-- Undo in Killer takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the game; what a dart did is announced again when a new dart does it (a bot's turn goes as a whole) (#158).
-- Undo in Target Battle takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the game (#159).
-- Undo in Field Training takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the run (#160).
-- Undo in Black Belt takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the run (#161).
-- Undo in Warm-up takes back one dart at a time like in X01: the last dart of the turn in progress, or with no dart in the turn the last turn goes on without its last dart, also the one that ended the run (#162).
-- Undo in Checkout Training takes back one dart at a time like in X01: the last dart of the attempt in progress, or with no dart in the attempt the last attempt goes on without its last dart, also the one that ended the run (#163).
 - Undo on the TV view no longer asks for a confirmation in Elimination, Killer, Target Battle, Field Training, Black Belt, Warm-up, the tournament and the X01 bull-off, like in X01.
 - The diagnostics page of the dart detection has the tabs Live, Darts and Problem: Live marks a change in the camera pictures, Darts marks every dart of the turn in its own color on one picture per camera, Problem shows the last blocked or unclear change.
 - The texts of the Board page, the dart detection setup and its settings use one term per function: Auto calibrate, Manual calibration, Reset board, Darts detected, Reload camera, Restore defaults.
