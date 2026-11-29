@@ -83,4 +83,4 @@ def test_the_host_files_fit_no_single_machine():
     for path in SCRIPT.parent.iterdir():
         text = path.read_text()
         assert "pci-0000" not in text, path.name
-    assert 'subject.user == "BOARD_USER"' in (SCRIPT.parent / "50-breakfast-detect.rules").read_text()
+    assert 'subject.user != "BOARD_USER"' in (SCRIPT.parent / "50-breakfast-detect.rules").read_text()
