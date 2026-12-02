@@ -193,7 +193,10 @@ class TestImages:
         finally:
             d.close()
 
-    def test_a_picture_that_the_key_shows_already_is_not_sent_again(self, deck):
+    def test_a_picture_that_the_key_shows_already_is_not_sent_again(self, deck, monkeypatch):
+        # Both first pictures have to go out in the first upload: without a window to collect them the thread can send
+        # the first one alone, and the second one then follows in a partial update of its own.
+        monkeypatch.setattr(ulanzi, "FLUSH_AFTER_SECONDS", 0.05)
         d, dev = deck
         d.set_key_image(0, _png())
         d.set_key_image(1, _png())
