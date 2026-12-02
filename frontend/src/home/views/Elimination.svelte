@@ -38,7 +38,7 @@
     <ul>
       <li><strong>{t('Lives per player')}:</strong> {t('Number of lives every player starts with.')}</li>
       <li><strong>{t('Random order')}:</strong> {t('The order of play is drawn at random instead of following the list.')}</li>
-      <li><strong>{t('Computer opponent')}:</strong> {t('Adds a computer player with a level, its three-dart average, so one person can play a full match.')}</li>
+      <li><strong>{t('Computer opponent')}:</strong> {t('Adds a computer player at one of five stages, from beginner to pro, so one person can play a full match.')}</li>
     </ul>
   {/snippet}
 </PageHeader>

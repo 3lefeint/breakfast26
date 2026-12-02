@@ -12,6 +12,8 @@
   the facts that are names. (#149)
 - Elimination: players who are out stay in the list, dimmed below an *Eliminated* line, first out first; the crown
   stays with the player(s) with the most wins until the match ends. (#170)
+- Elimination: the computer opponent uses the five stages of X01 and aims at the field with the best chance to beat the
+  total when that chance is clearly higher; once the total is beaten it aims at the triple 20. (#151)
 
 ### Fixed
 - Scenes: *Tidy up* puts the follow-ups of a switch to its right, in the order of its outputs, so no connection runs

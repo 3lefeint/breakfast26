@@ -64,12 +64,55 @@ class FakeElimGame:
         self.target, self.freipass, self._current_darts = target, freipass, darts
 
 
-def test_elimination_aims_at_the_triple_20_unless_one_safe_dart_will_do():
+def test_elimination_without_a_thrower_follows_the_fixed_rule():
     rng = random.Random(1)
     assert bot.aim_elimination(FakeElimGame(90, False, []), "x", rng) == "T20"
     assert bot.aim_elimination(FakeElimGame(90, False, [60, 15]), "x", rng) == "S20"
-    assert bot.aim_elimination(FakeElimGame(90, False, [60, 40]), "x", rng) == "S20"
     assert bot.aim_elimination(FakeElimGame(0, True, []), "x", rng) == "S20"
+
+
+def test_elimination_aims_at_the_triple_20_once_the_total_is_beaten():
+    thrower = bot.Thrower(3, scatter=bot.X01_SCATTER_MM)
+    assert bot.aim_elimination(FakeElimGame(90, False, [60, 40]), "x", None, thrower) == "T20"
+    assert bot.aim_elimination(FakeElimGame(0, True, [5]), "x", None, thrower) == "T20"
+
+
+def test_elimination_keeps_the_rule_when_no_field_is_clearly_better():
+    thrower = bot.Thrower(5, scatter=bot.X01_SCATTER_MM)
+    assert bot.aim_elimination(FakeElimGame(0, True, []), "x", None, thrower) == "S20"       # free pass
+    assert bot.aim_elimination(FakeElimGame(150, False, []), "x", None, thrower) == "T20"
+
+
+def test_elimination_takes_a_field_that_passes_clearly_more_often():
+    """A rest of 8 with one dart: a beginner gets past it more often at another field than at the single 20."""
+    sigma = bot.X01_SCATTER_MM[1]
+    thrower = bot.Thrower(1, scatter=bot.X01_SCATTER_MM)
+    field = bot.aim_elimination(FakeElimGame(7, False, [0, 0]), "x", None, thrower)
+    assert field != "S20"
+    chance = bot._pass_chance_at(sigma, field, 1, 8)
+    rule = bot._pass_chance_at(sigma, "S20", 1, 8)
+    assert chance - rule >= 0.05
+    # The estimated chances agree with darts thrown with another seed.
+    check = bot.Thrower(1, random.Random(99), bot.X01_SCATTER_MM)
+    for aim, expected in ((field, chance), ("S20", rule)):
+        passed = sum(bot.dart_value(check.throw(aim)) >= 8 for _ in range(20000)) / 20000
+        assert passed == pytest.approx(expected, abs=0.02)
+
+
+def test_two_darts_combine_their_chances():
+    sigma = bot.X01_SCATTER_MM[3]
+    one = bot._pass_chance(sigma, 1, 40)
+    two = bot._pass_chance(sigma, 2, 40)
+    assert 0 < one < two < 1
+    assert bot._pass_chance(sigma, 0, 1) == 0.0 and bot._pass_chance(sigma, 2, 0) == 1.0
+
+
+@pytest.mark.parametrize("level, stage", [
+    (10, 1), (20, 1), (30, 1), (40, 2), (50, 3), (60, 3), (70, 4), (80, 4), (90, 5), (100, 5), (110, 5),
+    (1, 1), (3, 3), (5, 5),
+])
+def test_an_old_level_maps_to_the_stage_with_the_nearest_scatter(level, stage):
+    assert bot.stage_for_level(level) == stage
 
 
 class FakeKillerGame:
@@ -109,7 +152,7 @@ def test_a_killer_bot_aims_at_the_most_dangerous_opponent():
 
 def test_a_bot_that_is_up_plays_its_turn_and_hands_over(db):
     ctrl = sync_bots(EliminationController(FakeMqttPub(), "autodarts", stats_db=db))
-    ctrl.start(["bot", "ana"], 3, bots={"bot": 110})
+    ctrl.start(["bot", "ana"], 3, bots={"bot": 5})
     game = ctrl.game
     assert game.current_player == "ana"          # the bot threw its three darts and the turn moved on
     assert game.target > 0 and not game.freipass
@@ -118,7 +161,7 @@ def test_a_bot_that_is_up_plays_its_turn_and_hands_over(db):
 
 def test_a_bot_waits_for_the_board_to_be_clear(db):
     ctrl = sync_bots(EliminationController(FakeMqttPub(), "autodarts", stats_db=db))
-    ctrl.start(["ana", "bot"], 3, bots={"bot": 110})
+    ctrl.start(["ana", "bot"], 3, bots={"bot": 5})
     ctrl.on_board_state(1, [hit(20, 3)])          # ana throws, the darts stay on the board
     ctrl.on_board_state(2, [hit(20, 3), hit(5, 1)])
     assert ctrl.game.current_player == "ana"
@@ -140,14 +183,14 @@ def test_the_real_board_is_ignored_while_a_bot_throws(db):
 
 def test_a_bot_does_not_play_in_another_game_after_a_stop(db):
     ctrl = sync_bots(EliminationController(FakeMqttPub(), "autodarts", stats_db=db))
-    ctrl.start(["ana", "bot"], 3, bots={"bot": 60})
+    ctrl.start(["ana", "bot"], 3, bots={"bot": 3})
     ctrl.stop()
     assert ctrl.bots.levels == {} and ctrl.game is None
 
 
 def test_a_bot_plays_a_whole_elimination_match_against_a_human(db):
     ctrl = sync_bots(EliminationController(FakeMqttPub(), "autodarts", stats_db=db))
-    ctrl.start(["ana", "bot"], 1, bots={"bot": 60})
+    ctrl.start(["ana", "bot"], 1, bots={"bot": 3})
     for _ in range(60):
         if ctrl.game.state == "finished":
             break
@@ -200,6 +243,16 @@ def test_a_killer_match_with_a_bot_keeps_the_bot_out_of_the_stats(db):
     assert [r["name"] for r in db._conn.execute("SELECT name FROM players")] == ["ana"]
 
 
+def test_a_saved_elimination_match_resumes_old_levels_as_stages(db):
+    ctrl = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
+    ctrl.bots._spawn = lambda fn: None
+    ctrl.start(["ana", "bot"], 3, bots={"bot": 3})
+    saved = {**ctrl._dump(ctrl.game), "bots": {"bot": 80}}         # saved before Elimination moved to the stages
+    ctrl.stop()
+    ctrl.resume(saved)
+    assert ctrl.bots.levels == {"bot": 4}
+
+
 def test_a_match_without_bots_is_not_marked(db):
     ctrl = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
     ctrl.start(["ana", "bo"], 3)
@@ -223,7 +276,7 @@ def test_a_database_without_the_column_is_migrated(tmp_path):
 
 def _elim_with_bot(db, players=("ana", "bot")):
     ctrl = sync_bots(EliminationController(FakeMqttPub(), "autodarts", stats_db=db))
-    ctrl.start(list(players), 3, bots={"bot": 110})
+    ctrl.start(list(players), 3, bots={"bot": 5})
     return ctrl
 
 

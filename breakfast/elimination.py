@@ -3,7 +3,7 @@ import json
 import logging
 import threading
 
-from .bot import StatsWithoutBots, aim_elimination, darts_elimination
+from .bot import X01_SCATTER_MM, StatsWithoutBots, aim_elimination, darts_elimination, stage_for_level
 from .achievements import open_elimination_turn
 from .scenes import SceneEngine
 from .turn_game import TurnGame, TurnGameController, dart_positions, parse_field, throw_fields
@@ -737,7 +737,7 @@ class EliminationController(TurnGameController):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.scenes = None                 # the SceneEngine, set after construction
-        self._init_bots(aim_elimination, darts_elimination)
+        self._init_bots(aim_elimination, darts_elimination, scatter=X01_SCATTER_MM)
         self.on_remote_darts = None        # called with the darts of the remote player's turn in progress, [] when it ends
 
     def remote_turn_active(self):
@@ -756,7 +756,7 @@ class EliminationController(TurnGameController):
 
     def resume(self, saved):
         """Play on a match that `_dump()` saved. Nothing is announced."""
-        bots = saved.get("bots") or {}
+        bots = {name: stage_for_level(level) for name, level in (saved.get("bots") or {}).items()}
         with self._lock:
             self.bots.set_bots(bots)
             game = EliminationGame(
