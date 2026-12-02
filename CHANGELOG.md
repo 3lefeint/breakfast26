@@ -4,6 +4,8 @@
 
 ### Changed
 - Texts and messages say "Breakfast Cloud" instead of "relay". (#180)
+- Scenes: a switch on the achievement picks its achievements by name for each output; the compare node no longer offers
+  the facts that are names. (#149)
 
 ### Fixed
 - Phones: the header, the achievement banner and the nine live game views fit the screen; the game views share one

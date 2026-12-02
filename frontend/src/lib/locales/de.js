@@ -1491,6 +1491,7 @@ export default {
   'also earned by a run that is only practice': 'wird auch von einem reinen Übungslauf verdient',
   'Badge text': 'Text auf dem Abzeichen',
   '+ Achievement': '+ Achievement',
+  'Add achievement': 'Achievement hinzufügen',
   'Achievement': 'Achievement',
   '(none)': '(keins)',
   'From tier': 'Ab Stufe',
