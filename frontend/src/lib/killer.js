@@ -12,6 +12,9 @@ export async function rematch(k) {
     singles: k.setup.singles,
     bull_off: k.setup.bull_off,
     throw_numbers: k.setup.throw_numbers,
+    killer_by: k.setup.killer_by,
+    triple_swap: k.setup.triple_swap,
+    triple_life: k.setup.triple_life,
   });
   if (res.error) alertDialog(t(res.error));
   return !res.error;
@@ -22,11 +25,20 @@ export function stopGame() {
   return api('POST', '/api/killer/stop');
 }
 
-// The rules that are on, for the chips on the screens: which darts take a life, and the own goal.
+const KILLER_BY_CHIP = {
+  two_singles: () => t('Killer with 2 singles in one round'),
+  three_singles: () => t('Killer with 3 singles'),
+};
+
+// The rules that are on, for the chips on the screens: which darts take a life, how singles make a killer, the
+// own goal and the triple rules.
 export function ruleChips(k) {
   const rules = k?.rules || {};
   return [rules.singles ? t('Singles and doubles take lives') : t('Only doubles take lives'),
+          ...(KILLER_BY_CHIP[rules.killer_by] ? [KILLER_BY_CHIP[rules.killer_by]()] : []),
           ...(rules.own_goal ? [t('Own goals cost a life')] : []),
+          ...(rules.triple_swap ? [t('Triples swap the killer status')] : []),
+          ...(rules.triple_life ? [t('Triples give a life')] : []),
           ...(rules.bull_off ? [t('Bull-off')] : []),
           ...(rules.throw_numbers ? [t('Numbers thrown')] : [])];
 }
@@ -42,7 +54,12 @@ export function eventText(e) {
   const who = shownName(e.player);
   const victim = e.victim ? shownName(e.victim) : '';
   switch (e.kind) {
-    case 'killer': return t('{who} is a killer', { who });
+    case 'killer':
+    case 'killer_singles': return t('{who} is a killer', { who });
+    case 'killer_gained': return t('{who} is a killer', { who: victim });
+    case 'killer_lost': return t('{victim} is no longer a killer', { victim });
+    case 'life_gained': return t('{victim} gets a life, {lives} now', { victim, lives: e.lives });
+    case 'single_counted': return t('{who}: single {count} of {need}', { who, count: e.count, need: e.need });
     case 'hit': return t('{who} hits {victim}, {lives} left', { who, victim, lives: e.lives });
     case 'own_goal': return t('{who} own goal, {lives} left', { who, lives: e.lives });
     case 'out': return t('{victim} is out', { victim });
@@ -57,7 +74,8 @@ export function eventText(e) {
 
 // What the board shows. The field of every number that belongs to a player is colored in the
 // player's color for the whole game, darkened once the player is out. On top of that, what is open
-// for the player who is up. Not a killer yet: the double of the own number. A killer: the fields that
+// for the player who is up. Not a killer yet: the double of the own number, the singles too when they make a
+// killer. A killer: the fields that
 // take a life from each opponent still in (doubles, singles too with that option), and with own goals
 // on a warning on the own number.
 export function boardZones(k) {
@@ -67,7 +85,10 @@ export function boardZones(k) {
     : { n: p.number, color: p.color, parts: 'all', level: 'owned' }));
   const me = players.find((p) => p.current);
   if (!me || k.state !== 'playing' || k.phase !== 'playing' || me.out) return zones;
-  if (!me.killer) return [...zones, { n: me.number, color: me.color, parts: ['double'], level: 'strong' }];
+  if (!me.killer) {
+    const own = k.singles_needed ? ['double', 'outerSingle', 'innerSingle'] : ['double'];
+    return [...zones, { n: me.number, color: me.color, parts: own, level: 'strong' }];
+  }
   const parts = k.rules?.singles ? ['double', 'outerSingle', 'innerSingle'] : ['double'];
   for (const p of players) {
     if (p !== me && !p.out) zones.push({ n: p.number, color: p.color, parts, level: 'strong' });

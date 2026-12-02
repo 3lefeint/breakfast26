@@ -48,7 +48,8 @@ class TestSetup:
         snap = game.snapshot()
         assert all(p["lives"] == 3 and not p["killer"] and not p["out"] for p in snap["players"])
         assert snap["current_player"] == "ana" and snap["state"] == "playing"
-        assert snap["rules"] == {"own_goal": False, "singles": False, "bull_off": False, "throw_numbers": False}
+        assert snap["rules"] == {"own_goal": False, "singles": False, "bull_off": False, "throw_numbers": False,
+                                 "killer_by": "double", "triple_swap": False, "triple_life": False}
         assert snap["phase"] == "playing"
 
 
@@ -78,6 +79,142 @@ class TestBecomingAKiller:
     def test_a_dart_before_the_double_does_not_attack(self):
         game, _ = new_game()
         play(game, hit(5, 2), hit(20, 2))
+        assert lives(game)["bo"] == 3
+
+
+class TestKillerBySingles:
+    def test_two_singles_in_one_turn(self):
+        game, client = new_game(killer_by="two_singles")
+        play(game, hit(20, 1), hit(20, 1), hit(5, 2))
+        assert player(game, "ana")["killer"] and lives(game)["bo"] == 2          # a killer at once
+        assert [e["player"] for e in client.events("killer_singles")] == ["ana"]
+
+    def test_two_singles_across_turns_do_not_count(self):
+        game, _ = new_game(killer_by="two_singles")
+        play(game, hit(20, 1))
+        play(game, MISS)
+        game.on_board_state(1, [hit(20, 1)])
+        assert not player(game, "ana")["killer"] and player(game, "ana")["single_hits"] == 1
+
+    def test_one_single_of_two_is_cleared_when_the_turn_ends(self):
+        game, _ = new_game(killer_by="two_singles")
+        game.on_board_state(1, [hit(20, 1)])
+        assert player(game, "ana")["single_hits"] == 1
+        game.on_board_state(0, [])
+        assert player(game, "ana")["single_hits"] == 0
+
+    def test_three_singles_across_turns(self):
+        game, _ = new_game(killer_by="three_singles")
+        play(game, hit(20, 1), hit(20, 1))
+        play(game, MISS)
+        assert player(game, "ana")["single_hits"] == 2 and not player(game, "ana")["killer"]
+        play(game, hit(20, 1))
+        assert player(game, "ana")["killer"] and player(game, "ana")["single_hits"] == 0
+
+    @pytest.mark.parametrize("dart", [hit(20, 3), BULL, hit(5, 1), MISS])
+    def test_triples_the_bull_and_other_numbers_do_not_count(self, dart):
+        game, _ = new_game(killer_by="three_singles")
+        play(game, dart)
+        assert player(game, "ana")["single_hits"] == 0
+
+    @pytest.mark.parametrize("way", ["two_singles", "three_singles"])
+    def test_a_double_still_makes_a_killer_at_once(self, way):
+        game, client = new_game(killer_by=way)
+        play(game, hit(20, 2))
+        assert player(game, "ana")["killer"] and client.events("killer")
+
+    def test_with_the_double_only_a_single_does_not_count(self):
+        game, _ = new_game()
+        play(game, hit(20, 1), hit(20, 1), hit(20, 1))
+        assert not player(game, "ana")["killer"] and player(game, "ana")["single_hits"] == 0
+        assert game.snapshot()["singles_needed"] is None
+
+    def test_an_unknown_way_is_refused(self):
+        with pytest.raises(ValueError):
+            new_game(killer_by="bull")
+
+    def test_undo_takes_a_counted_single_back(self):
+        game, _ = new_game(killer_by="three_singles")
+        play(game, hit(20, 1), hit(20, 1))
+        play(game, MISS)
+        game.on_board_state(1, [hit(20, 1)])
+        assert player(game, "ana")["killer"]
+        assert game.undo()
+        assert not player(game, "ana")["killer"] and player(game, "ana")["single_hits"] == 2
+
+    def test_a_corrected_dart_counts_again(self):
+        game, _ = new_game(killer_by="two_singles")
+        game.on_board_state(1, [hit(20, 1)])
+        game.on_board_state(2, [hit(20, 1), hit(1, 1)])
+        game.correct_current_dart(1, "S20")
+        assert player(game, "ana")["killer"]
+
+
+class TestTripleRules:
+    def test_both_triple_rules_at_once_are_refused(self):
+        with pytest.raises(ValueError):
+            new_game(triple_swap=True, triple_life=True)
+
+    def test_without_a_triple_rule_a_triple_does_nothing(self):
+        game, client = new_game()
+        play(game, hit(5, 3))
+        assert lives(game)["bo"] == 3 and not player(game, "bo")["killer"] and not client.events("killer_gained")
+
+    def test_swap_makes_a_player_who_is_not_a_killer_one(self):
+        game, client = new_game(triple_swap=True)
+        play(game, hit(5, 3), hit(5, 2))
+        assert player(game, "bo")["killer"] and lives(game)["bo"] == 3          # no life taken
+        assert client.events("killer_gained")[0]["victim"] == "bo"
+
+    def test_swap_takes_the_status_of_a_killer(self):
+        game, client = new_game(triple_swap=True, killer_by="three_singles")
+        play(game, hit(20, 2))                         # ana is a killer
+        play(game, hit(5, 1), hit(20, 3))               # bo: one single counted, then a triple on ana
+        assert not player(game, "ana")["killer"] and lives(game)["ana"] == 3
+        assert client.events("killer_lost")[0]["victim"] == "ana"
+
+    def test_swap_resets_the_count_of_singles(self):
+        game, _ = new_game(("ana", "bo", "cy"), triple_swap=True, killer_by="three_singles")
+        play(game, hit(20, 1), hit(20, 1))              # ana: 2 singles
+        play(game, hit(20, 3))                           # bo: ana becomes a killer
+        assert player(game, "ana")["killer"] and player(game, "ana")["single_hits"] == 0
+        play(game, hit(20, 3))                           # cy: ana loses it
+        assert not player(game, "ana")["killer"] and player(game, "ana")["single_hits"] == 0
+
+    def test_a_killer_can_trigger_it_too_and_the_triple_takes_no_life(self):
+        game, _ = new_game(triple_swap=True, singles=True)
+        play(game, hit(20, 2))
+        play(game, MISS)
+        play(game, hit(5, 3))
+        assert lives(game)["bo"] == 3 and player(game, "bo")["killer"]
+
+    def test_a_triple_on_the_own_number_does_nothing(self):
+        game, _ = new_game(triple_swap=True)
+        play(game, hit(20, 3))
+        assert not player(game, "ana")["killer"]
+
+    def test_life_gives_the_owner_a_life_without_a_limit(self):
+        game, client = new_game(triple_life=True)
+        play(game, hit(5, 3), hit(5, 3))
+        assert lives(game)["bo"] == 5
+        assert [e["lives"] for e in client.events("life_gained")] == [4, 5]
+
+    def test_a_player_who_is_out_stays_out(self):
+        game, client = new_game(("ana", "bo", "cy"), triple_life=True)
+        play(game, hit(20, 2), hit(5, 2), hit(5, 2))
+        play(game, MISS)                                 # bo
+        play(game, MISS)                                 # cy
+        play(game, hit(5, 2))                            # ana: bo is out
+        assert lives(game)["bo"] == 0
+        play(game, MISS)                                 # cy
+        play(game, hit(5, 3))                            # ana
+        assert lives(game)["bo"] == 0 and not client.events("life_gained")
+
+    def test_undo_takes_a_given_life_back(self):
+        game, _ = new_game(triple_life=True)
+        game.on_board_state(1, [hit(5, 3)])
+        assert lives(game)["bo"] == 4
+        assert game.undo()
         assert lives(game)["bo"] == 3
 
 
@@ -416,6 +553,34 @@ class TestStats:
         assert [tuple(r) for r in results] == [("ana", 1, 3, 20), ("bo", 2, None, 5)]
         assert db._conn.execute("SELECT own_goal, singles FROM killer_games").fetchone()["own_goal"] == 1
 
+    def test_the_way_and_the_triple_rules_are_stored(self, db):
+        game, _ = new_game(db=db, killer_by="two_singles", triple_life=True)
+        assert db.killer_rules(game.match_id) == {"own_goal": False, "singles": False, "killer_by": "two_singles",
+                                                  "triple_swap": False, "triple_life": True}
+
+    def test_a_killer_by_singles_counts_as_the_turn_it_became_one(self, db):
+        game, _ = new_game(db=db, killer_by="three_singles")
+        play(game, hit(20, 1), hit(20, 1))
+        play(game, MISS)
+        play(game, hit(20, 1), hit(5, 2), hit(5, 2))
+        play(game, MISS)
+        play(game, hit(5, 2))
+        stats = {p["player"]: p for p in db.match_killer_stats(game.match_id)["players"]}
+        assert stats["ana"]["killer_turn"] == 2
+
+    def test_a_database_from_before_the_new_rules_is_migrated(self, tmp_path):
+        import sqlite3
+        path = tmp_path / "old.db"
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE killer_games (match_id TEXT PRIMARY KEY, own_goal INTEGER NOT NULL DEFAULT 0,"
+                     " singles INTEGER NOT NULL DEFAULT 0)")
+        conn.execute("INSERT INTO killer_games VALUES ('m1', 1, 0)")
+        conn.commit()
+        conn.close()
+        db = StatsDB(str(path))
+        assert db.killer_rules("m1") == {"own_goal": True, "singles": False, "killer_by": "double",
+                                         "triple_swap": False, "triple_life": False}
+
     def test_the_dart_positions_are_stored(self, db):
         game, _ = new_game(db=db)
         play(game, hit(20, 2), MISS, hit(5, 1))
@@ -531,6 +696,9 @@ class FakeAudio:
 
     def play(self, name, **kwargs):
         self.played.append(name)
+        return name not in self.missing
+
+    def has_audio(self, name):
         return name not in self.missing
 
     def batch(self):
@@ -677,6 +845,27 @@ def pre_game(players=("ana", "bo", "cy"), db=None, **kw):
 NEAR = hit(20, 1, x=0.02, y=0.01)       # next to the center
 MID = hit(20, 1, x=0.15, y=0.1)
 FAR = hit(20, 1, x=0.5, y=0.5)
+
+
+class TestNewRuleCalls:
+    def test_the_new_events_are_called(self, timers):
+        game, audio = with_audio(triple_swap=True, killer_by="two_singles")
+        play(game, hit(20, 1), hit(20, 1))
+        assert heard(audio)[:2] == ["ana", "is_killer"]
+        play(game, hit(20, 3))
+        assert heard(audio)[:2] == ["ana", "killer_lost"]
+        play(game, hit(5, 3))
+        assert heard(audio)[:2] == ["bo", "is_killer"]
+
+    def test_a_life_gained_is_called(self, timers):
+        game, audio = with_audio(triple_life=True)
+        play(game, hit(5, 3))
+        assert heard(audio)[:2] == ["bo", "life_gained"]
+
+    def test_a_missing_key_is_not_called_with_the_name_alone(self, timers):
+        game, audio = with_audio(audio=FakeAudio(missing={"life_gained"}), triple_life=True)
+        play(game, hit(5, 3))
+        assert "life_gained" not in heard(audio)[:2]
 
 
 class TestBullOff:

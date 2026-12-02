@@ -16,6 +16,10 @@
   total when that chance is clearly higher; once the total is beaten it aims at the triple 20. (#151)
 - Killer: the computer opponent uses the five stages of X01, throws anywhere on the board for its number and, as a
   killer, goes for the other killers first, then for the most lives, drawing among equal rivals once per turn. (#164)
+- Killer: the setup is grouped into order, number, becoming a killer and special rules; a player can also become a
+  killer with 2 singles in one round or 3 singles across rounds, and a triple on another player's number can swap
+  that player's killer status or give them a life. The rules are stored with the game; the TV header shows only
+  the game name. (#213)
 
 ### Fixed
 - Scenes: *Tidy up* puts the follow-ups of a switch to its right, in the order of its outputs, so no connection runs

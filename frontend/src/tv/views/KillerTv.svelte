@@ -135,6 +135,8 @@
               <span class="tag">{t('OUT')}</span>
             {:else if p.killer}
               <span class="tag killer">{t('KILLER')}</span>
+            {:else if killer.singles_needed && p.single_hits}
+              <span class="tag">{p.single_hits}/{killer.singles_needed}</span>
             {/if}
           </span>
           <span class="slot">
@@ -193,8 +195,8 @@
 
   .events { list-style: none; padding: 0; margin: 0; min-height: 3.2em; font-size: clamp(0.85rem, 1.4vw, 1.5rem); }
   .events li { padding: 0.12em 0; color: var(--muted); }
-  .events li.killer, .events li.out { color: var(--red); font-weight: 700; }
-  .events li.hit, .events li.own_goal { color: var(--yellow); font-weight: 700; }
+  .events li.killer, .events li.killer_singles, .events li.killer_gained, .events li.out { color: var(--red); font-weight: 700; }
+  .events li.hit, .events li.own_goal, .events li.killer_lost, .events li.life_gained { color: var(--yellow); font-weight: 700; }
 
   .endgame-row { display: flex; gap: 1vw; }
   .btn-end-game {

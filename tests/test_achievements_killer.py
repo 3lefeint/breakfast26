@@ -92,6 +92,23 @@ class TestEasyOnes:
         assert {"first_blood", "finisher"} <= earned(db, "bo")
 
 
+class TestNewWays:
+    @pytest.mark.parametrize("way", ["two_singles", "three_singles"])
+    def test_a_killer_by_singles_earns_neither_licence_nor_armed(self, db, engine, way):
+        game = new_game(db, players=("ana", "bo"), killer_by=way)
+        play(game, hit(20, 1), hit(20, 1), hit(20, 1))
+        assert "ana" in game.killers
+        play(game, MISS)
+        play(game, hit(5, 2), hit(5, 2), hit(5, 2))
+        assert not earned(db) & {"licence_to_breakfast", "armed_immediately"}
+
+    def test_a_status_given_by_a_triple_earns_no_licence(self, db, engine):
+        game = new_game(db, players=("ana", "bo"), triple_swap=True)
+        play(game, NOTHING)
+        play(game, hit(20, 3))                                # bo makes ana a killer
+        assert "licence_to_breakfast" not in earned(db)
+
+
 class TestThreePlayers:
     def test_a_win_without_losing_a_life(self, db, engine):
         game = new_game(db, players=("ana", "bo", "cy"))
@@ -112,6 +129,21 @@ class TestThreePlayers:
         play(game, NOTHING)                                   # cy
         play(game, NOTHING)                                   # ana
         play(game, hit(20, 2))                                # bo: takes one of ana's lives
+        play(game, NOTHING)
+        finish(game, "ana")
+        assert "unscathed" not in earned(db)
+
+    def test_a_life_given_by_a_triple_does_not_spoil_unscathed(self, db, engine):
+        game = new_game(db, players=("ana", "bo", "cy"), triple_life=True)
+        play(game, NOTHING)                                   # ana
+        play(game, hit(20, 3))                                # bo gives ana a fourth life
+        finish(game, "ana")
+        assert "unscathed" in earned(db)
+
+    def test_a_lost_life_spoils_unscathed_also_with_lives_above_the_start(self, db, engine):
+        game = new_game(db, players=("ana", "bo", "cy"), triple_life=True)
+        play(game, NOTHING)                                   # ana
+        play(game, hit(5, 2), hit(20, 3), hit(20, 2))         # bo: killer, gives ana a life, takes one
         play(game, NOTHING)
         finish(game, "ana")
         assert "unscathed" not in earned(db)

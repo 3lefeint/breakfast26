@@ -150,6 +150,12 @@ def test_killer_aims_at_the_own_double_until_it_is_a_killer():
     assert bot.aim_killer(FakeKillerGame(), "bot", random.Random(1)) == "D7"
 
 
+def test_killer_aims_at_the_own_single_when_singles_make_a_killer():
+    game = FakeKillerGame()
+    game.killer_by = "three_singles"
+    assert bot.aim_killer(game, "bot", random.Random(1)) == "S7"
+
+
 def test_a_killer_bot_goes_for_killers_first_then_the_most_lives():
     game = FakeKillerGame(killers={"bot", "bo"}, lives={"bot": 3, "ana": 3, "bo": 2})
     assert bot.aim_killer(game, "bot", random.Random(1)) == "D3"        # a killer beats more lives

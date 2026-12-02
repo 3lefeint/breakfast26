@@ -11,7 +11,7 @@ import threading
 import time
 import tomllib
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import requests
 import uvicorn
@@ -1393,6 +1393,9 @@ class KillerStartBody(BaseModel):
     singles: bool = False      # singles take lives too, not only doubles
     bull_off: bool = True      # the closest dart at the bull starts
     throw_numbers: bool = True # everybody throws a dart for their number, else they are drawn
+    killer_by: Literal["double", "two_singles", "three_singles"] = "double"  # besides the double: singles on the own number
+    triple_swap: bool = False  # a triple on another player's number swaps their killer status
+    triple_life: bool = False  # a triple on another player's number gives them a life
     bots: dict[PlayerName, int] = {}  # name -> stage 1 to 5 of the players the computer plays, see bot.X01_LEVELS
 
 
@@ -1424,7 +1427,8 @@ async def killer_start(body: KillerStartBody):
         return {"error": error}
     try:
         _killer_ctrl.start(players, own_goal=body.own_goal, singles=body.singles,
-                           bull_off=body.bull_off, throw_numbers=body.throw_numbers, bots=bots)
+                           bull_off=body.bull_off, throw_numbers=body.throw_numbers, bots=bots,
+                           killer_by=body.killer_by, triple_swap=body.triple_swap, triple_life=body.triple_life)
     except ValueError as e:
         return {"error": str(e)}
     return {"ok": True}

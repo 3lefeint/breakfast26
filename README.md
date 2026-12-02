@@ -182,7 +182,10 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   triple score 1, 2 and 3 points, or you practice with only one of them counting.
 - **Killer**: every player gets a number. Hitting the double of your own number makes you a killer, and a
   killer takes a life from an opponent by hitting the double of that opponent's number. The last player left
-  wins.
+  wins. The setup picks the order (bull-off or random), the numbers (thrown with the weak hand or random) and
+  whether singles on your own number make a killer too (two in one round or three across rounds). Special
+  rules: singles take lives, own goals, and a triple on another player's number either swaps that player's
+  killer status or gives them a life.
 - **Computer opponent**: Elimination, Killer, X01 and X01 tournaments can be played against the computer, so one
   person can play a full match on the board. It plays at one of five stages from beginner to pro (about 90 % of a
   beginner's darts land on the board, all of a pro's, and the pro hits the triple 20 about every third dart).

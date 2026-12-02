@@ -175,7 +175,8 @@ def throw_anywhere(rng):
 
 def aim_killer(game, player, rng, thrower=None):
     """Before the game: the bull for the bull-off; for the numbers `None`, a dart thrown anywhere on the board
-    (`throw_anywhere`). In the game: the double of the own number until it is a killer, then an active rival,
+    (`throw_anywhere`). In the game: the own number until it is a killer (the double, or the single when the game
+    makes killers with singles), then an active rival,
     killers first, then the most lives; among rivals equal in both one is drawn once per turn (kept on the
     *thrower*, which lives for one turn)."""
     if game.phase == "bull_off":
@@ -184,7 +185,7 @@ def aim_killer(game, player, rng, thrower=None):
         return None
     own = f"D{game.numbers[player]}"
     if player not in game.killers:
-        return own
+        return own if getattr(game, "killer_by", "double") == "double" else f"S{game.numbers[player]}"
     rivals = [p for p in game.active if p != player]
     if not rivals:
         return own

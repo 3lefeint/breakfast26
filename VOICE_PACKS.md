@@ -200,7 +200,9 @@ There is no call per dart. Undo and a corrected total make no calls.
 | `<player name>` + `throw_again` | The throw gave no number (taken, the bull, a miss), the player throws again | Recommended |
 | `<player name>` + `your_number` + `{n}` | A number was thrown: the player is told it. With the numbers drawn at random it is told when the player is up for the first time instead of that it is their turn | Recommended |
 | `<player name>` + `filler_after_name` | A player is up: from the first turn on when the numbers were thrown, else from the second | Recommended |
-| `<player name>` + `is_killer` | A double on the own number makes a killer | Recommended |
+| `<player name>` + `is_killer` | A player becomes a killer: a double on the own number, the singles of the chosen way, or a triple of another player with the swap rule | Recommended |
+| `<player name>` + `killer_lost` | A triple of another player took this player's killer status (swap rule) | Optional |
+| `<player name>` + `life_gained` | A triple of another player gave this player a life (life rule) | Optional |
 | `<player name>` + `life_lost` | A killer took a life from this player (the victim is named, a hit that puts a player out is only called as `eliminated`) | Recommended |
 | `<player name>` + `own_goal` | A killer hit their own number, with the own goal option on | Recommended |
 | `<player name>` + `eliminated` | A player is out | Recommended |
