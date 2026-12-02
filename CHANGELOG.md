@@ -14,6 +14,8 @@
   stays with the player(s) with the most wins until the match ends. (#170)
 - Elimination: the computer opponent uses the five stages of X01 and aims at the field with the best chance to beat the
   total when that chance is clearly higher; once the total is beaten it aims at the triple 20. (#151)
+- Killer: the computer opponent uses the five stages of X01, throws anywhere on the board for its number and, as a
+  killer, goes for the other killers first, then for the most lives, drawing among equal rivals once per turn. (#164)
 
 ### Fixed
 - Scenes: *Tidy up* puts the follow-ups of a switch to its right, in the order of its outputs, so no connection runs

@@ -22,7 +22,7 @@ def client(tmp_path):
 
 
 ELIM = {"players": ["ana", "bot 60"], "bots": {"bot 60": 3}}
-KILLER = {"players": ["ana", "bot 60"], "bots": {"bot 60": 60}, "bull_off": False, "throw_numbers": False}
+KILLER = {"players": ["ana", "bot 60"], "bots": {"bot 60": 3}, "bull_off": False, "throw_numbers": False}
 
 
 def test_a_bot_can_be_added_to_an_elimination_game(client):
@@ -34,7 +34,7 @@ def test_a_bot_can_be_added_to_an_elimination_game(client):
 def test_a_bot_can_be_added_to_a_killer_game(client):
     c, _, killer = client
     assert c.post("/api/killer/start", json=KILLER).json() == {"ok": True}
-    assert killer.bots.levels == {"bot 60": 60}
+    assert killer.bots.levels == {"bot 60": 3}
 
 
 def test_a_game_without_bots_has_none(client):
@@ -43,7 +43,7 @@ def test_a_game_without_bots_has_none(client):
     assert elim.bots.levels == {}
 
 
-@pytest.mark.parametrize("path, body, level", [("/api/elimination/start", ELIM, 3), ("/api/killer/start", KILLER, 60)])
+@pytest.mark.parametrize("path, body, level", [("/api/elimination/start", ELIM, 3), ("/api/killer/start", KILLER, 3)])
 @pytest.mark.parametrize("bots, error", [
     ({"bot 60": 65}, "unknown bot level"),
     ({"Somebody": None}, "a bot has to be one of the players"),
@@ -56,10 +56,11 @@ def test_a_bot_that_does_not_fit_is_refused(client, path, body, level, bots, err
     assert c.post(path, json={**body, "bots": bots}).json() == {"error": error}
 
 
+@pytest.mark.parametrize("path, body", [("/api/elimination/start", ELIM), ("/api/killer/start", KILLER)])
 @pytest.mark.parametrize("level", [10, 60, 110])
-def test_a_new_elimination_game_refuses_the_old_levels(client, level):
+def test_a_new_game_refuses_the_old_levels(client, path, body, level):
     c, *_ = client
-    assert c.post("/api/elimination/start", json={**ELIM, "bots": {"bot 60": level}}).json() == {"error": "unknown bot level"}
+    assert c.post(path, json={**body, "bots": {"bot 60": level}}).json() == {"error": "unknown bot level"}
 
 
 def test_the_computer_cannot_play_alone(client):

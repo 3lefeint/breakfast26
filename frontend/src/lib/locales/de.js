@@ -937,7 +937,6 @@ export default {
   'Number of scores to throw in a run.': 'Anzahl der Punktzahlen, die in einem Durchgang geworfen werden.',
   'The standard route to the finish is shown while you throw.': 'Die Standardroute zum Checkout wird beim Werfen angezeigt.',
   'The order of play is drawn at random instead of following the list.': 'Die Spielreihenfolge wird ausgelost, statt der Liste zu folgen.',
-  'Adds a computer player with a level, its three-dart average, so one person can play a full match.': 'Fügt einen Computerspieler mit einem Level hinzu, seinem Drei-Dart-Schnitt, damit auch eine Person ein volles Match spielen kann.',
   'Adds a computer player at one of five stages, from beginner to pro, so one person can play a full match.': 'Fügt einen Computerspieler in einer von fünf Stufen hinzu, vom Anfänger bis zum Profi, damit auch eine Person ein volles Match spielen kann.',
   'Elimination is a game for any number of players. Every player starts with a number of lives. In every turn you have to score more than the turn before; if you do not, you lose a life. The last player with lives left wins.': 'Elimination ist ein Spiel für beliebig viele Spieler. Jeder Spieler startet mit einer bestimmten Anzahl Leben. In jedem Zug musst du mehr Punkte erzielen als im Zug davor, sonst verlierst du ein Leben. Wer als Letzter noch Leben hat, gewinnt.',
   'Number of lives every player starts with.': 'Anzahl Leben, mit der jeder Spieler startet.',

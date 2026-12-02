@@ -127,25 +127,62 @@ class FakeKillerGame:
         return [p for p in self.numbers if self.lives[p] > 0]
 
 
-def test_killer_aims_at_the_bull_then_at_a_free_number():
-    rng = random.Random(1)
-    assert bot.aim_killer(FakeKillerGame("bull_off"), "bot", rng) == "50"
-    taken = {"ana": 20, "bo": 19}
-    aims = {bot.aim_killer(FakeKillerGame("numbers", taken), "bot", random.Random(s)) for s in range(40)}
-    assert aims and all(a[0] == "D" and int(a[1:]) not in (20, 19) for a in aims)
+@pytest.mark.parametrize("stage", bot.X01_LEVELS)
+def test_killer_aims_at_the_bull_in_the_bull_off(stage):
+    thrower = bot.Thrower(stage, scatter=bot.X01_SCATTER_MM)
+    assert bot.aim_killer(FakeKillerGame("bull_off"), "bot", random.Random(1), thrower) == "50"
+
+
+def test_killer_throws_anywhere_for_its_number():
+    assert bot.aim_killer(FakeKillerGame("numbers", {"ana": 20}), "bot", random.Random(1)) is None
+    rng = random.Random(3)
+    names = [bot.throw_anywhere(rng)["segment"]["name"] for _ in range(4000)]
+    assert all(n != "M0" for n in names)                                 # never off the board
+    kinds = {n[0] if n[0] in "SDT" else n for n in names}
+    assert kinds == {"S", "D", "T", "25", "50"}
+    assert len({n[1:] for n in names if n[0] == "S"}) == 20
+    # Uniform over the area: the share of the doubles is the share of the double ring.
+    ring = (DOUBLE_OUT_MM ** 2 - 162 ** 2) / DOUBLE_OUT_MM ** 2
+    assert sum(n[0] == "D" for n in names) / len(names) == pytest.approx(ring, abs=0.02)
 
 
 def test_killer_aims_at_the_own_double_until_it_is_a_killer():
     assert bot.aim_killer(FakeKillerGame(), "bot", random.Random(1)) == "D7"
 
 
-def test_a_killer_bot_aims_at_the_most_dangerous_opponent():
+def test_a_killer_bot_goes_for_killers_first_then_the_most_lives():
     game = FakeKillerGame(killers={"bot", "bo"}, lives={"bot": 3, "ana": 3, "bo": 2})
     assert bot.aim_killer(game, "bot", random.Random(1)) == "D3"        # a killer beats more lives
     game = FakeKillerGame(killers={"bot"}, lives={"bot": 3, "ana": 1, "bo": 3})
     assert bot.aim_killer(game, "bot", random.Random(1)) == "D3"        # nobody is a killer: most lives
-    game = FakeKillerGame(killers={"bot", "ana", "bo"}, lives={"bot": 3, "ana": 2, "bo": 2}, singles=True)
-    assert bot.aim_killer(game, "bot", random.Random(1)) in ("S12", "S3")
+    game = FakeKillerGame(killers={"bot", "ana", "bo"}, lives={"bot": 3, "ana": 2, "bo": 1}, singles=True)
+    assert bot.aim_killer(game, "bot", random.Random(1)) == "S12"
+
+
+def test_rivals_equal_in_both_are_drawn_once_per_turn():
+    game = FakeKillerGame(killers={"bot"}, lives={"bot": 3, "ana": 2, "bo": 2})
+    chosen = set()
+    for seed in range(40):
+        rng = random.Random(seed)
+        thrower = bot.Thrower(3, rng, bot.X01_SCATTER_MM)
+        turn = {bot.aim_killer(game, "bot", rng, thrower) for _ in range(3)}
+        assert len(turn) == 1                                            # the same rival for the whole turn
+        chosen |= turn
+    assert chosen == {"D12", "D3"}
+
+
+def test_a_drawn_rival_is_left_when_it_is_no_longer_among_the_top():
+    game = FakeKillerGame(killers={"bot"}, lives={"bot": 3, "ana": 2, "bo": 2})
+    thrower = bot.Thrower(3, random.Random(1), bot.X01_SCATTER_MM)
+    first = bot.aim_killer(game, "bot", thrower.rng, thrower)
+    hit = "ana" if first == "D12" else "bo"
+    game.lives[hit] -= 1
+    assert bot.aim_killer(game, "bot", thrower.rng, thrower) == ("D3" if hit == "ana" else "D12")
+
+
+def test_a_killer_bot_without_rivals_asks_for_no_rival():
+    game = FakeKillerGame(killers={"bot"}, lives={"bot": 3, "ana": 0, "bo": 0})
+    assert bot.aim_killer(game, "bot", random.Random(1)) == "D7"
 
 
 # ── playing a turn ───────────────────────────────────────────────────────────
@@ -208,7 +245,7 @@ def test_a_bot_plays_a_whole_elimination_match_against_a_human(db):
 
 def test_a_bot_plays_the_bull_off_and_the_numbers_in_killer(db):
     ctrl = sync_bots(KillerController(FakeMqttPub(), "autodarts", stats_db=db))
-    ctrl.start(["bot", "ana"], bots={"bot": 110})
+    ctrl.start(["bot", "ana"], bots={"bot": 5})
     game = ctrl.game
     assert game.phase == "bull_off" and game.current_player == "ana"      # the bot's bull-off dart counted
     ctrl.on_board_state(1, [hit(25, 2, 0.5, 0.5)])
@@ -227,7 +264,7 @@ def test_a_bot_plays_the_bull_off_and_the_numbers_in_killer(db):
 
 def test_a_killer_match_with_a_bot_keeps_the_bot_out_of_the_stats(db):
     ctrl = sync_bots(KillerController(FakeMqttPub(), "autodarts", stats_db=db))
-    ctrl.start(["ana", "bot"], bull_off=False, throw_numbers=False, bots={"bot": 100})
+    ctrl.start(["ana", "bot"], bull_off=False, throw_numbers=False, bots={"bot": 5})
     game = ctrl.game
     for _ in range(300):
         if game.state == "finished":
@@ -243,6 +280,16 @@ def test_a_killer_match_with_a_bot_keeps_the_bot_out_of_the_stats(db):
     assert [r["name"] for r in db._conn.execute("SELECT name FROM players")] == ["ana"]
 
 
+def test_a_saved_killer_match_resumes_old_levels_as_stages(db):
+    ctrl = KillerController(FakeMqttPub(), "autodarts", stats_db=db)
+    ctrl.bots._spawn = lambda fn: None
+    ctrl.start(["ana", "bot"], bull_off=False, throw_numbers=False, bots={"bot": 3})
+    saved = {**ctrl._dump(ctrl.game), "bots": {"bot": 80}}         # saved before Killer moved to the stages
+    ctrl.stop()
+    ctrl.resume(saved)
+    assert ctrl.bots.levels == {"bot": 4}
+
+
 def test_a_saved_elimination_match_resumes_old_levels_as_stages(db):
     ctrl = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
     ctrl.bots._spawn = lambda fn: None
@@ -255,7 +302,7 @@ def test_a_saved_elimination_match_resumes_old_levels_as_stages(db):
 
 @pytest.mark.parametrize("make, start", [
     (EliminationController, lambda ctrl: ctrl.start(["bot", "ana"], 3, bots={"bot": 3})),
-    (KillerController, lambda ctrl: ctrl.start(["bot", "ana"], bull_off=False, throw_numbers=False, bots={"bot": 60})),
+    (KillerController, lambda ctrl: ctrl.start(["bot", "ana"], bull_off=False, throw_numbers=False, bots={"bot": 3})),
 ])
 def test_the_darts_of_a_bot_are_shown_while_it_throws(db, make, start):
     ctrl = sync_bots(make(FakeMqttPub(), "autodarts", stats_db=db))
@@ -403,7 +450,7 @@ def test_an_x01_undo_of_the_bot_turn_holds_it():
 
 def test_a_killer_undo_of_the_bot_turn_holds_it(db):
     ctrl = sync_bots(KillerController(FakeMqttPub(), "autodarts", stats_db=db))
-    ctrl.start(["ana", "bot"], bull_off=False, throw_numbers=False, bots={"bot": 110})
+    ctrl.start(["ana", "bot"], bull_off=False, throw_numbers=False, bots={"bot": 5})
     game = ctrl.game
     turns = len(game._history)
     ctrl.next_turn()
