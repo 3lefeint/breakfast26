@@ -23,7 +23,17 @@
   let { killer } = $props();
 
   let me = $derived((killer.players || []).find((p) => p.current) || null);
-  let listed = $derived(fromCurrentPlayer(killer.players || []));
+  // One keyed list: the players still in from the one who is up, a divider, then the players who are out, first out
+  // first, so a player who goes out slides below the divider (as in Elimination).
+  let listed = $derived.by(() => {
+    const players = killer.players || [];
+    const out = (killer.elimination_order || []).map((name) => players.find((p) => p.name === name)).filter(Boolean);
+    return [
+      ...fromCurrentPlayer(players.filter((p) => !p.out)).map((p) => ({ key: `p:${p.name}`, ...p })),
+      ...(out.length ? [{ key: 'divider', divider: true }] : []),
+      ...out.map((p) => ({ key: `p:${p.name}`, ...p })),
+    ];
+  });
   let darts = $derived(killer.darts || []);
   // Before the game one dart counts as it lands, so what is shown is the last throw, not the turn in progress.
   let preGame = $derived(killer.phase !== 'playing');
@@ -124,8 +134,12 @@
     </ul>
 
     <div class="list-fill"><ul class="k-list list-scroll">
-      {#each listed as p (p.name)}
-        <li class:current-row={p.current} class:out={p.out} animate:flip={{ duration: 300 }}>
+      {#each listed as p (p.key)}
+        <li class:k-divider={p.divider} class:current-row={p.current} class:out={p.out}
+            role={p.divider ? 'separator' : undefined} animate:flip={{ duration: 300 }}>
+          {#if p.divider}
+          <span>{t('Eliminated')}</span>
+          {:else}
           <span class="row-name">
             <span class="swatch" style="{ringStyle(p)}"><Avatar name={p.name || ''} color={p.color} size={100} /></span>
             <span class="name">{shownName(p.name)}</span>
@@ -149,6 +163,7 @@
             {/if}
           </span>
           <span class="lives">{#if !p.out}<LivesDisplay lives={p.lives} {livesMax} />{/if}</span>
+          {/if}
         </li>
       {/each}
     </ul></div>
@@ -226,6 +241,13 @@
   .current-row .name { color: var(--green); font-weight: 700; }
   .k-list li.out { opacity: 0.45; }
   .k-list li.out .name { text-decoration: line-through; }
+  /* A labelled line between the players still in and the players who are out. */
+  .k-list li.k-divider {
+    display: flex; align-items: center; gap: 1em; min-height: 0;
+    padding: 0.2em 1vw; font-size: clamp(0.7rem, 1vw, 1.2rem); font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.1em;
+  }
+  .k-divider::before, .k-divider::after { content: ''; flex: 1; height: 1px; background: var(--glass-border); }
   .row-name { display: flex; align-items: center; gap: 0.7em; min-width: 0; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .swatch { width: 1.5em; height: 1.5em; border-radius: 50%; flex-shrink: 0; overflow: visible; }
