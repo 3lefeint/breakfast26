@@ -59,7 +59,7 @@ def test_register_signs_with_the_key_it_sends_and_stores_the_identity(loc, relay
 
 
 def test_register_refuses_twice_a_bad_name_a_bad_pin_and_no_relay(loc):
-    with pytest.raises(LocationError, match="relay address"):
+    with pytest.raises(LocationError, match="Breakfast Cloud address"):
         loc.register("", "Home", "1234")
     with pytest.raises(LocationError, match="name"):
         loc.register("wss://r.example", "  ", "1234")
