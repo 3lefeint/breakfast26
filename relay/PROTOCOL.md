@@ -10,7 +10,9 @@ Design decisions: `DESIGN.md`. Both sides are tested against the examples in
   `{"code": "K7M2QX", "expires_in_s": 600}`. The code has 6 characters from
   `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` and is valid 10 minutes, or until the match starts. A registered location
   signs the request (headers as under "Locations") and may add `site` (its name in the match): the match is then
-  listed for the locations linked to it.
+  listed for the locations linked to it. The request may name the game the lobby starts with, as in `lobby_set_rules`:
+  `"game": "x01", "rules": {...}` or `"game": "elimination", "lives": 3` (invalid: 400). Without `game` the lobby
+  starts with `elimination`.
 - `GET /ws/<code>` upgrades to a WebSocket (one Durable Object per code). Every frame is one
   JSON object with a string field `type`. The first frame from the client must be `hello`
   within 10 seconds.

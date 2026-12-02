@@ -5,7 +5,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { Deps, MatchCore, MatchState, Out } from "./core";
-import { CLOSE, LIMITS, PROTOCOL_VERSION, validName } from "./protocol";
+import { CLOSE, LIMITS, PROTOCOL_VERSION, validGameRules, validName } from "./protocol";
 import { authenticate, handleLocations, Rooms } from "./locations";
 import { handleAdmin } from "./admin";
 import { handleCircle } from "./circle";
@@ -93,11 +93,15 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/api/matches") {
       const raw = await request.text();
-      let body: { protocol_version?: unknown; site?: unknown } = {};
+      let body: { protocol_version?: unknown; site?: unknown; game?: unknown; lives?: unknown; rules?: unknown } = {};
       try { body = JSON.parse(raw); } catch { /* handled below */ }
       if (body.protocol_version !== PROTOCOL_VERSION) {
         return json({ error: `protocol version ${String(body.protocol_version)} is not supported, please upgrade Breakfast` }, 426);
       }
+      // The game the lobby starts with; a request without one (an older client) starts with elimination.
+      const rules = body.game === undefined ? null : { game: body.game, lives: body.lives, rules: body.rules };
+      const invalid = rules ? validGameRules(rules) : null;
+      if (invalid) return json({ error: invalid }, 400);
       if (await limited(env, request, "create", CREATE_LIMIT)) return json({ error: "too many requests" }, 429);
       // A registered location signs the request; its linked locations can then list and join the match.
       let hostLocation: string | null = null;
@@ -110,7 +114,7 @@ export default {
       for (let attempt = 0; attempt < 8; attempt++) {
         const code = randomCode();
         const room = env.MATCH.get(env.MATCH.idFromName(code));
-        const res = await room.fetch(`https://room/reserve?code=${code}`, { method: "POST" });
+        const res = await room.fetch(`https://room/reserve?code=${code}`, { method: "POST", body: JSON.stringify(rules) });
         if (res.status !== 200) continue;
         if (hostLocation && env.DB) {
           const now = Date.now();
@@ -224,7 +228,9 @@ export class MatchRoom extends DurableObject<Env> {
     const url = new URL(request.url);
     if (url.pathname === "/reserve") {
       if (this.core) return new Response("exists", { status: 409 });
-      this.core = MatchCore.reserve(url.searchParams.get("code") ?? "", deps);
+      let rules: Record<string, unknown> | null = null;
+      try { rules = await request.json(); } catch { /* no game: elimination */ }
+      this.core = MatchCore.reserve(url.searchParams.get("code") ?? "", deps, rules);
       await this.save();
       return new Response("ok");
     }

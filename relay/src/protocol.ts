@@ -91,7 +91,7 @@ export function validX01Rules(r: unknown): string | null {
 }
 
 /** The game of a lobby frame and the rules that belong to it (lives for Elimination, the rules of an X01 match), or why not. */
-function validGameRules(m: Record<string, unknown>): string | null {
+export function validGameRules(m: Record<string, unknown>): string | null {
   const game = m.game ?? "elimination";
   if (!GAMES.includes(game as never)) return "game must be elimination or x01";
   if (game === "elimination") {

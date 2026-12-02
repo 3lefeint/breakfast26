@@ -110,15 +110,19 @@ export class MatchCore {
     for (const x of Object.values(s.sites)) x.ready ??= false;
   }
 
-  static reserve(code: string, deps: Deps): MatchCore {
+  /** A new room for `code`. `rules`: the game and its rules from the create request (checked by validGameRules); without
+   *  them the lobby starts with elimination, as for an older client. */
+  static reserve(code: string, deps: Deps, rules?: Record<string, unknown> | null): MatchCore {
     const now = deps.now();
-    return new MatchCore({
+    const core = new MatchCore({
       code, phase: "reserved", createdAt: now, expiresAt: now + LIMITS.CODE_TTL_MS, endedAt: null,
       passwordSalt: null, passwordHash: null, host: null, sites: {}, pending: {}, conns: {},
       game: "elimination", rules: null, lives: 0, order: [], active: [], eliminated: [], current: null, owners: {},
       seq: 0, log: [], snaps: [], epoch: 0, droppedAtSeq: null, acks: {}, matchId: null, rejoinDeadline: null, decisionSent: false,
       failedHellos: 0, lockedUntil: 0, tickets: {}, voice: {},
     }, deps);
+    if (rules?.game !== undefined) core.takeRules(rules as Frame);
+    return core;
   }
 
   get phase(): Phase { return this.s.phase; }
