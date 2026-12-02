@@ -11,13 +11,13 @@ class Room {
   logs: string[] = [];
   private seen = new Set<string>();
 
-  constructor() {
+  constructor(rules?: Record<string, unknown>) {
     this.core = MatchCore.reserve("K7M2QX", {
       now: () => this.now,
       randomHex: (bytes) => (++this.n).toString(16).padStart(bytes * 2, "0"),
       uuid: () => "00000000-0000-4000-8000-000000000001",
       log: (message) => this.logs.push(message),
-    });
+    }, rules);
   }
 
   apply(outs: Out[]): Out[] {
@@ -555,6 +555,19 @@ describe("an X01 match", () => {
     await r.send("h", { type: "lobby_set_players", players: ["anna", "ben"] });
     await r.send("c", { type: "lobby_set_players", players: ["carl"] });
   }
+  it("starts the lobby with the game of the create request", async () => {
+    r = new Room({ game: "x01", rules });
+    await r.hello("h", "create", "Home");
+    expect(r.last("h", "lobby")).toMatchObject({ game: "x01", rules });
+    expect(r.logs.join("\n")).not.toContain("elimination");
+  });
+
+  it("starts the lobby with elimination when the create request names no game", async () => {
+    r = new Room(null as never);
+    await r.hello("h", "create", "Home");
+    expect(r.last("h", "lobby")).toMatchObject({ game: "elimination" });
+  });
+
   async function started() {
     await lobby();
     await r.send("h", { type: "lobby_start", game: "x01", rules, order: ["anna", "carl", "ben"] });

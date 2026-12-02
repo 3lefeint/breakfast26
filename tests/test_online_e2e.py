@@ -83,6 +83,11 @@ def test_a_wrong_protocol_version_is_refused_at_the_door(relay_url):
     assert res.status_code == 426 and "upgrade" in res.json()["error"]
 
 
+def test_an_invalid_game_on_create_is_refused(relay_url):
+    res = requests.post(relay_url.replace("ws://", "http://") + "/api/matches", json={"protocol_version": 4, "game": "golf"})
+    assert res.status_code == 400 and "game" in res.json()["error"]
+
+
 def test_the_wrong_password_does_not_get_in(relay_url):
     host, guest = _site(["anna"]), _site(["carl"])
     code = host.session.create(relay_url, "Home", "right")
@@ -398,11 +403,12 @@ def test_an_x01_turn_can_be_taken_back_and_corrected_at_the_site_that_threw_it(r
     rules = {**X01_RULES, "start": 100, "bull_off": False}
     home, club = _x01_site(["anna"]), _x01_site(["carl"])
     sites = {"Home": home, "Club": club}
-    code = home.session.create(relay_url, "Home", "pw")
+    code = home.session.create(relay_url, "Home", "pw", game="x01", rules=rules)     # the lobby starts as X01
     club.session.join(relay_url, code, "Club", "pw")
     home.session.set_players(home.players)
     club.session.set_players(club.players)
     assert _wait(lambda: sum(len(s["players"]) for s in home.session.status()["lobby"]["sites"]) == 2)
+    assert club.session.status()["lobby"]["game"] == "x01" and club.session.status()["lobby"]["rules"] == rules
     home.session.start(3, ["anna", "carl"], "x01", rules)
     assert _wait(lambda: home.ctrl.game and club.ctrl.game)
     assert home.ctrl.game.phase == "playing" and home.ctrl.game.order == ["anna", "carl"]

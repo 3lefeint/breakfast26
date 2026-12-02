@@ -133,6 +133,15 @@ class TestLobby:
         assert h.conns[0].sent[0] == {"type": "hello", "protocol_version": 4, "mode": "create", "site": "Home", "password": "pw"}
         assert h.session.status()["phase"] == "lobby" and h.session.status()["host"] is True
 
+    def test_create_names_the_game_so_the_lobby_starts_with_it(self, h):
+        rules = {"start": 501, "in_mode": "straight", "out_mode": "double", "legs": 1, "bull_off": True, "max_rounds": None}
+        h.session.create("ws://relay", "Home", "pw", game="x01", rules=rules)
+        assert h.posts[0][1] == {"protocol_version": 4, "game": "x01", "rules": rules}
+
+    def test_create_for_elimination_sends_the_lives(self, h):
+        h.session.create("ws://relay", "Home", "pw", game="elimination", lives=5)
+        assert h.posts[0][1] == {"protocol_version": 4, "game": "elimination", "lives": 5}
+
     def test_a_host_without_a_password_gets_a_random_one(self, h):
         h.session.create("ws://relay", "Home")
         password = h.conns[0].sent[0]["password"]

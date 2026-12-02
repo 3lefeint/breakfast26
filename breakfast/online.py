@@ -384,12 +384,18 @@ class OnlineSession:
 
     # ── commands ─────────────────────────────────────────────────────────────────
 
-    def create(self, relay_url, site, password="", sign=None):
+    def create(self, relay_url, site, password="", sign=None, game=None, lives=3, rules=None):
         """Reserve a code, open the lobby as its host. Returns the code. Without a password only linked locations
-        can join; with `sign` (see Locations.signer_for) the match is announced to the linked locations."""
+        can join; with `sign` (see Locations.signer_for) the match is announced to the linked locations. With
+        `game` the lobby starts with that game and its rules (a server that does not know them starts with
+        elimination, and the rules follow with set_rules)."""
         password = password or secrets.token_urlsafe(18)
         self._begin(relay_url, site, password)
         body = {"protocol_version": PROTOCOL_VERSION}
+        if game:
+            frame = self._rules_frame("create", game, lives, rules)
+            del frame["type"]
+            body.update({"game": game, **frame})
         try:
             if sign:
                 body["site"] = site

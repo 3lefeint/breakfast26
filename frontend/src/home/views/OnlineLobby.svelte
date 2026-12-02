@@ -68,7 +68,8 @@
     return res;
   }
 
-  const create = () => run('/api/online/create', { site, password });
+  // The lobby starts with the game and rules of this page; the effect below keeps them up to date.
+  const create = () => run('/api/online/create', { site, password, ...(game === 'x01' ? { game: 'x01', rules: { ...rules } } : { game: 'elimination', lives }) });
   const join = () => run('/api/online/join', { code, site, password: joinPassword, game });
   const joinLinked = (match) => run('/api/online/join-linked', { code: match.code, site, game });
   // A match of the other game is joined on the page of that game.

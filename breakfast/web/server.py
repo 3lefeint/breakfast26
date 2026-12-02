@@ -1952,6 +1952,12 @@ class OnlineCreateBody(BaseModel):
     site: str | None = None
 
 
+class OnlineOpenBody(OnlineCreateBody):
+    game: str | None = None            # the game the lobby starts with; None: elimination
+    lives: int = 3
+    rules: dict | None = None
+
+
 class OnlineJoinBody(OnlineCreateBody):
     code: str
     game: str | None = None   # the game of the page the user joins from: a match of the other game is refused
@@ -2037,15 +2043,19 @@ def _online_blocked():
 
 
 @app.post("/api/online/create")
-async def online_create(body: OnlineCreateBody):
+async def online_create(body: OnlineOpenBody):
     relay_url, blocked = _online_blocked()
     if blocked:
         return blocked
+    if body.game is not None:
+        problem = _online_rules_error(body)
+        if problem:
+            return {"error": problem}
     site = _online_site(body.site)
     if not site:
         return {"error": "give this site a name"}
     sign = _locations.signer_for(relay_url) if _locations else None
-    return await _online_call(_online.create, relay_url, site, body.password, sign)
+    return await _online_call(_online.create, relay_url, site, body.password, sign, body.game, body.lives, body.rules)
 
 
 @app.post("/api/online/join")

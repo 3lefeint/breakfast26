@@ -5,6 +5,7 @@
 ### Fixed
 - Phones: the header, the achievement banner and the nine live game views fit the screen; the game views share one
   layout, stack on a phone, and Cancel stays reachable by scrolling. (#168)
+- Online: an X01 lobby starts as X01; the request that opens the lobby names the game and its rules. (#181)
 
 ## [1.17.0] - 2026-11-29
 
