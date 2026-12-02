@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-02
+
 ### Added
 - Scenes: Ctrl+C copies the selected nodes with the connections between them, Ctrl+V pastes them at the pointer, also
   into another scene. (#152)
