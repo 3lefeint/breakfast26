@@ -462,6 +462,7 @@ export default {
   'Hits': 'Treffer',
   'Points of every turn': 'Punkte jedes Zuges',
   'Freipass': 'Freipass',
+  'Eliminated': 'Ausgeschieden',
   'Play on': 'Weiterspielen',
   'End the match': 'Spiel beenden',
   'The connection to Breakfast Cloud is lost, reconnecting…': 'Die Verbindung zur Breakfast Cloud ist verloren, verbinde neu…',

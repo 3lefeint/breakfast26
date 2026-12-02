@@ -217,6 +217,25 @@ def test_snapshot_turn_order_rotates_current_first_and_hides_eliminated():
     assert all(p["name"] != "bob" for p in snap["turn_order"])
     # but is still present (dimmed) in the full roster used elsewhere
     assert any(p["name"] == "bob" for p in snap["players"])
+    assert snap["eliminated"] == [{"name": "bob", "lives": 0}]
+
+
+def test_snapshot_eliminated_lists_first_out_first():
+    game = EliminationGame(["alice", "bob", "carol", "dave", "eve"], 1, FakeMqttClient(), "autodarts")
+
+    game._apply_turn(game.current_player, 10, silent=True)  # alice passes (freipass)
+    game._apply_turn(game.current_player, 5, silent=True)   # bob fails -> out
+    game._apply_turn(game.current_player, 20, silent=True)  # carol passes
+    game._apply_turn(game.current_player, 3, silent=True)   # dave fails -> out
+    assert [p["name"] for p in game.snapshot()["eliminated"]] == ["bob", "dave"]
+
+    game.drop_players(["eve"], "alice")                     # a site drops out of an online match
+    assert [p["name"] for p in game.snapshot()["eliminated"]] == ["bob", "dave", "eve"]
+
+
+def test_snapshot_eliminated_empty_at_start():
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    assert game.snapshot()["eliminated"] == []
 
 
 def testparse_field():
