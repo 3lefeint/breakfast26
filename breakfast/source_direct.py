@@ -67,7 +67,7 @@ def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, t
 
     # While a bot throws, or a player at another site of an online match, the board shows their darts and the real,
     # empty board must not wipe them.
-    foreign = (getattr(getattr(x01_ctrl, "bots", None), "playing", False)
+    foreign = (any(getattr(getattr(ctrl, "bots", None), "playing", False) for ctrl in (x01_ctrl, elim_ctrl, killer_ctrl))
                or getattr(elim_ctrl, "remote_turn_active", lambda: False)()
                or getattr(x01_ctrl, "remote_turn_active", lambda: False)())
     if not foreign and state.board_darts.update(throws if count else []):
@@ -345,7 +345,8 @@ def run_direct(email, password, board_id, record_file=None,
     def show_bot_darts(throws):
         if state.board_darts.update(throws, bot=True):
             web.push()
-    x01_ctrl.bots.on_darts = show_bot_darts
+    for ctrl in (x01_ctrl, elim_ctrl, killer_ctrl):
+        ctrl.bots.on_darts = show_bot_darts
 
     def show_remote_darts(throws):
         if state.board_darts.update(throws, remote=True):
