@@ -23,6 +23,7 @@
 - Online: an X01 lobby starts as X01; the request that opens the lobby names the game and its rules. (#181)
 - Computer opponent: after an undo or a correction while it is up, the bot waits until *Next player* or *Continue bot*
   releases it; an undo during its throw stops it and takes back its darts. (#165)
+- Elimination and Killer: the darts of the computer opponent show on the board while it throws.
 
 ## [1.17.0] - 2026-11-29
 

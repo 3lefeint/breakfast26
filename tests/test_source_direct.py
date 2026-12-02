@@ -345,3 +345,28 @@ class TestRemoteDartsStayOnTheBoard:
 
     def test_the_empty_board_clears_them_otherwise(self):
         assert self._run(remote_turn=False) == []
+
+
+class TestBotDarts:
+    """The darts of a bot stay while it throws: the empty real board does not wipe them."""
+
+    def _run(self, game, playing):
+        from types import SimpleNamespace
+        state = GameState()
+        state.board_darts.set_connected(True)
+        state.board_darts.update([{"segment": {"name": "T20", "number": 20, "multiplier": 3}, "coords": {"x": 0, "y": 0.6}}], bot=True)
+        ctrl = FakeElimCtrl(active=True)
+        ctrl.bots = SimpleNamespace(playing=playing)
+        kwargs = {"killer_ctrl": ctrl} if game == "killer" else {}
+        _handle_board_message({"numThrows": 0, "throws": []}, state, FakeMqttPub(), ctrl if game == "elimination" else None,
+                              FakeAudio(), 0, **kwargs)
+        return state.board_darts.snapshot()
+
+    def test_the_darts_of_an_elimination_bot_stay_while_it_throws(self):
+        assert [d["field"] for d in self._run("elimination", playing=True)] == ["T20"]
+
+    def test_the_darts_of_a_killer_bot_stay_while_it_throws(self):
+        assert [d["field"] for d in self._run("killer", playing=True)] == ["T20"]
+
+    def test_the_empty_board_clears_them_once_the_bot_is_done(self):
+        assert self._run("elimination", playing=False) == []

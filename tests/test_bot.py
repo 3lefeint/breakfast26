@@ -253,6 +253,18 @@ def test_a_saved_elimination_match_resumes_old_levels_as_stages(db):
     assert ctrl.bots.levels == {"bot": 4}
 
 
+@pytest.mark.parametrize("make, start", [
+    (EliminationController, lambda ctrl: ctrl.start(["bot", "ana"], 3, bots={"bot": 3})),
+    (KillerController, lambda ctrl: ctrl.start(["bot", "ana"], bull_off=False, throw_numbers=False, bots={"bot": 60})),
+])
+def test_the_darts_of_a_bot_are_shown_while_it_throws(db, make, start):
+    ctrl = sync_bots(make(FakeMqttPub(), "autodarts", stats_db=db))
+    shown = []
+    ctrl.bots.on_darts = shown.append
+    start(ctrl)
+    assert [len(d) for d in shown] == [1, 2, 3, 0]
+
+
 def test_a_match_without_bots_is_not_marked(db):
     ctrl = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
     ctrl.start(["ana", "bo"], 3)
