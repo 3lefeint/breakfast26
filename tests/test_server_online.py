@@ -23,7 +23,7 @@ class FakeSession:
     def status(self):
         return {"phase": "lobby", "code": "K7M2QX"}
 
-    def create(self, relay_url, site, password="", sign=None):
+    def create(self, relay_url, site, password="", sign=None, game=None, lives=3, rules=None):
         self.calls.append(("create", relay_url, site, password) if sign is None else ("create", relay_url, site, password, "signed"))
         self._active = True
         return "K7M2QX"
@@ -83,7 +83,7 @@ def test_status_says_whether_a_relay_is_configured(wired):
 
 
 def test_create_uses_the_configured_relay_and_site_name(wired):
-    res = run(server.online_create(server.OnlineCreateBody(password="pw")))
+    res = run(server.online_create(server.OnlineOpenBody(password="pw")))
     assert res == {"ok": True, "code": "K7M2QX"}
     assert server._online.calls == [("create", "ws://relay", "Home", "pw")]
 
@@ -94,8 +94,8 @@ def test_create_without_a_relay_says_so(tmp_path):
     server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
     server._online = FakeSession()
     try:
-        res = run(server.online_create(server.OnlineCreateBody(password="pw")))
-        assert "relay address" in res["error"]
+        res = run(server.online_create(server.OnlineOpenBody(password="pw")))
+        assert "Breakfast Cloud address" in res["error"]
     finally:
         server.wire(None, None)
 
@@ -168,7 +168,7 @@ def test_a_host_needs_no_password_and_a_registered_location_signs_and_names_the_
     server._online = FakeSession()
     server._locations = FakeLocations()
     try:
-        res = run(server.online_create(server.OnlineCreateBody()))
+        res = run(server.online_create(server.OnlineOpenBody()))
         assert res == {"ok": True, "code": "K7M2QX"}
         assert server._online.calls == [("create", "ws://relay", "Garage", "", "signed")]
         assert run(server.online_status())["location_name"] == "Garage"
