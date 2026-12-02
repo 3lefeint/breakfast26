@@ -33,7 +33,7 @@ import random
 import threading
 
 from .achievements import open_killer_turn
-from .bot import StatsWithoutBots, aim_killer, darts_killer
+from .bot import X01_SCATTER_MM, StatsWithoutBots, aim_killer, darts_killer, stage_for_level
 from .player_colors import assign_colors
 from .turn_game import TurnGame, TurnGameController, dart_positions
 
@@ -731,7 +731,7 @@ class KillerController(TurnGameController):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._init_bots(aim_killer, darts_killer)
+        self._init_bots(aim_killer, darts_killer, scatter=X01_SCATTER_MM)
 
     def _dump(self, game):
         """The turn in progress is not kept."""
@@ -742,8 +742,9 @@ class KillerController(TurnGameController):
                 "match_id": game.match_id, "bots": dict(self.bots.levels), "state": game._turn_start}
 
     def resume(self, saved):
-        """Play on a match that `_dump()` saved. Nothing is announced."""
-        bots = saved.get("bots") or {}
+        """Play on a match that `_dump()` saved. Nothing is announced. Bots saved with a level of the old scale
+        get the nearest stage."""
+        bots = {name: stage_for_level(level) for name, level in (saved.get("bots") or {}).items()}
         game = KillerGame(
             saved["players"], self.mqtt_pub.client, self.base_topic, own_goal=saved["own_goal"],
             singles=saved["singles"], bull_off=saved["bull_off"], throw_numbers=saved["throw_numbers"],
@@ -758,8 +759,8 @@ class KillerController(TurnGameController):
         return game
 
     def start(self, players, own_goal=False, singles=False, bull_off=True, throw_numbers=True, bots=None):
-        """Start a game. Raises ValueError for a setup that cannot be played. *bots*: {name: level} of
-        the players the computer plays; they are among *players*."""
+        """Start a game. Raises ValueError for a setup that cannot be played. *bots*: {name: stage} of
+        the players the computer plays (`bot.X01_LEVELS`); they are among *players*."""
         chosen = self.stats_db.player_colors() if self.stats_db else {}
         bots = {p: lv for p, lv in (bots or {}).items() if p in players}
         game = KillerGame(

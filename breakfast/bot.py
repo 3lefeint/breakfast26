@@ -15,7 +15,7 @@ import threading
 import time
 
 from . import checkout_routes as cr
-from .dartboard import DOUBLE_OUT_MM, SEGMENT_ORDER, field_at, field_centers
+from .dartboard import DOUBLE_OUT_MM, field_at, field_centers
 from .turn_game import dart_value, parse_field
 
 log = logging.getLogger(__name__)
@@ -166,20 +166,38 @@ def aim_elimination(game, player, rng, thrower=None):
 aim_elimination.prepare = _prepare_elimination
 
 
+def throw_anywhere(rng):
+    """A dart that lands on a point drawn uniformly over the board inside the outer edge of the double ring."""
+    r = DOUBLE_OUT_MM * math.sqrt(rng.random())
+    angle = rng.uniform(0, 2 * math.pi)
+    return _throw_at(r * math.cos(angle), r * math.sin(angle))
+
+
 def aim_killer(game, player, rng, thrower=None):
-    """Before the game: the bull, then the double of a number nobody has. In the game: the
-    double of the own number until it is a killer, then the number of the most dangerous opponent."""
+    """Before the game: the bull for the bull-off; for the numbers `None`, a dart thrown anywhere on the board
+    (`throw_anywhere`). In the game: the double of the own number until it is a killer, then an active rival,
+    killers first, then the most lives; among rivals equal in both one is drawn once per turn (kept on the
+    *thrower*, which lives for one turn)."""
     if game.phase == "bull_off":
         return "50"
     if game.phase == "numbers":
-        free = [n for n in SEGMENT_ORDER if n not in game.numbers.values()]
-        return f"D{rng.choice(free)}"
-    kind = "S" if game.singles else "D"
+        return None
+    own = f"D{game.numbers[player]}"
     if player not in game.killers:
-        return f"D{game.numbers[player]}"
+        return own
     rivals = [p for p in game.active if p != player]
-    rivals.sort(key=lambda p: (p in game.killers, game.lives[p]), reverse=True)
-    return f"{kind}{game.numbers[rivals[0]]}"
+    if not rivals:
+        return own
+    rank = lambda p: (p in game.killers, game.lives[p])
+    best = max(map(rank, rivals))
+    top = [p for p in rivals if rank(p) == best]
+    target = getattr(thrower, "killer_target", None)
+    if target not in top:
+        target = rng.choice(top)
+        if thrower is not None:
+            thrower.killer_target = target
+    kind = "S" if game.singles else "D"
+    return f"{kind}{game.numbers[target]}"
 
 
 _BY_VALUE = {}
@@ -463,7 +481,8 @@ class BotRunner:
                     if self.hold or self._ctrl.game is not game or game.state != "playing" \
                             or game.current_player != player or (self._over and self._over(game)):
                         break
-                    throws.append(thrower.throw(self._aim(game, player, self._rng, thrower)))
+                    aim = self._aim(game, player, self._rng, thrower)
+                    throws.append(throw_anywhere(self._rng) if aim is None else thrower.throw(aim))
                     game.on_board_state(i + 1, list(throws))
                     self._show(throws)
             if not throws and count:

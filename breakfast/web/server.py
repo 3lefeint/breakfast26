@@ -1393,7 +1393,7 @@ class KillerStartBody(BaseModel):
     singles: bool = False      # singles take lives too, not only doubles
     bull_off: bool = True      # the closest dart at the bull starts
     throw_numbers: bool = True # everybody throws a dart for their number, else they are drawn
-    bots: dict[PlayerName, int] = {}  # name -> level of the players the computer plays, see bot.LEVELS
+    bots: dict[PlayerName, int] = {}  # name -> stage 1 to 5 of the players the computer plays, see bot.X01_LEVELS
 
 
 @app.post("/api/killer/start")
@@ -1419,7 +1419,7 @@ async def killer_start(body: KillerStartBody):
     if _co_ctrl and _co_ctrl.active:
         return {"error": "a Checkout Training run is open, cancel it first"}
     players = [p.strip() for p in body.players if p.strip()]
-    bots, error = _check_bots(players, body.bots)
+    bots, error = _check_bots(players, body.bots, X01_LEVELS)
     if error:
         return {"error": error}
     try:
