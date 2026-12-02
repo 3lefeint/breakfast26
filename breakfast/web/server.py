@@ -1145,7 +1145,7 @@ PlayerName = Annotated[str, AfterValidator(names_mod.normalize)]
 class StartBody(BaseModel):
     players: list[PlayerName]
     lives: int = 3
-    bots: dict[PlayerName, int] = {}   # name -> level of the players the computer plays, see bot.LEVELS
+    bots: dict[PlayerName, int] = {}   # name -> stage 1 to 5 of the players the computer plays, see bot.X01_LEVELS
 
 
 def _check_bots(players, bots, levels=None):
@@ -1211,7 +1211,7 @@ async def elim_start(body: StartBody):
     players = [p.strip() for p in body.players if p.strip()]
     if len(players) < 2:
         return {"error": "need at least 2 players"}
-    bots, error = _check_bots(players, body.bots)
+    bots, error = _check_bots(players, body.bots, X01_LEVELS)
     if error:
         return {"error": error}
     _elim_ctrl.start(players, max(1, body.lives), bots=bots)

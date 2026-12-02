@@ -184,13 +184,14 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   killer takes a life from an opponent by hitting the double of that opponent's number. The last player left
   wins.
 - **Computer opponent**: Elimination, Killer, X01 and X01 tournaments can be played against the computer, so one
-  person can play a full match on the board. Add it on the setup page with a level from 10+ to 110+ (its
-  three-dart average when it aims at the triple 20); X01 and the tournaments use five stages from beginner to
-  pro instead (about 90 % of a beginner's darts land on the board, all of a pro's, and the pro hits the triple
-  20 about every third dart). It throws its three darts with short pauses, and the TV view,
-  voice calls, undo and corrections work as for a player. After an undo or a correction while it is up, it
-  waits until *Next player* or *Continue bot* lets it play on. In X01 it aims at the triple 20 until it can finish,
-  then follows the checkout chart for the chosen out mode. The match is stored, but the computer has no stats,
+  person can play a full match on the board. Elimination, X01 and the tournaments use five stages from beginner
+  to pro (about 90 % of a beginner's darts land on the board, all of a pro's, and the pro hits the triple 20 about
+  every third dart); Killer uses a level from 10+ to 110+ (its three-dart average when it aims at the triple 20).
+  It throws its three darts with short pauses, and the TV view, voice calls, undo and corrections work as for a
+  player. After an undo or a correction while it is up, it waits until *Next player* or *Continue bot* lets it
+  play on. In X01 it aims at the triple 20 until it can finish, then follows the checkout chart for the chosen out
+  mode. In Elimination it aims at the field that gives it the best chance to beat the total when that chance is
+  clearly higher than at the triple or single 20. The match is stored, but the computer has no stats,
   leaderboard entries or achievements.
 - **Field Training**: one player throws a fixed number of darts at a single field, a number or the bull. The
   result shows the points, the hit rate and a rating.

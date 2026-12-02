@@ -35,6 +35,14 @@ SCATTER_MM = {
 X01_SCATTER_MM = {1: 45.0, 2: 28.0, 3: 20.0, 4: 13.0, 5: 9.0}
 X01_LEVELS = tuple(X01_SCATTER_MM)
 
+
+def stage_for_level(level):
+    """The X01 stage whose scatter is nearest to an old level of 10 to 110 (Elimination saved before it moved to the
+    stages); a stage stays as it is."""
+    if level in X01_SCATTER_MM or level not in SCATTER_MM:
+        return level
+    return min(X01_SCATTER_MM, key=lambda stage: abs(X01_SCATTER_MM[stage] - SCATTER_MM[level]))
+
 # A dart that lands far outside the board is drawn at most this far out (units of the double ring).
 _MAX_RADIUS = 1.3
 
@@ -91,14 +99,74 @@ def calibrate(level, darts=20000, seed=1):
 
 # ── what a bot aims at ───────────────────────────────────────────────────────
 
-def aim_elimination(game, player, rng):
-    """Triple 20, the single 20 once the total to beat is within reach of one safe dart."""
+# Elimination aims by the chance to pass: the fields a dart can be aimed at, how many darts estimate what one dart at
+# a field scores, and how much higher the chance at another field has to be before it replaces the fixed rule.
+_ELIM_FIELDS = tuple(f for f in _CENTERS if f != "0")
+_ELIM_SAMPLES = 5000
+_ELIM_MARGIN = 0.05
+# The highest total a turn has to reach (three triple 20 beat 179).
+_ELIM_MAX_NEED = 181
+
+
+@functools.lru_cache(maxsize=None)
+def _field_scores(sigma):
+    """What one dart aimed at each field scores with this scatter: {field: ((points, chance), ...)}, estimated once
+    from a fixed seed."""
+    thrower = Thrower(1, random.Random(1), {1: sigma})
+    scores = {}
+    for field in _ELIM_FIELDS:
+        counts = {}
+        for _ in range(_ELIM_SAMPLES):
+            points = dart_value(thrower.throw(field))
+            counts[points] = counts.get(points, 0) + 1
+        scores[field] = tuple((points, n / _ELIM_SAMPLES) for points, n in sorted(counts.items()))
+    return scores
+
+
+@functools.lru_cache(maxsize=None)
+def _pass_chance(sigma, darts, need):
+    """The chance to score at least *need* points with *darts* darts, each aimed at its best field."""
+    if need <= 0:
+        return 1.0
+    if darts <= 0:
+        return 0.0
+    return max(_pass_chance_at(sigma, field, darts, need) for field in _ELIM_FIELDS)
+
+
+def _pass_chance_at(sigma, field, darts, need):
+    """The chance to score at least *need* points with *darts* darts when the first one is aimed at *field*."""
+    return sum(chance * (1.0 if points >= need else _pass_chance(sigma, darts - 1, need - points))
+               for points, chance in _field_scores(sigma)[field])
+
+
+def _prepare_elimination(sigma):
+    """Work out the chances of a scatter before its first dart, outside the lock of the game."""
+    for darts in range(1, darts_elimination(None) + 1):
+        for need in range(1, _ELIM_MAX_NEED + 1):
+            _pass_chance(sigma, darts, need)
+
+
+def aim_elimination(game, player, rng, thrower=None):
+    """The fixed rule is the triple 20, the single 20 once the total to beat is within reach of one dart. Another field
+    is taken when its chance to pass is at least 5 points higher. Once the total is beaten, the triple 20, so the next
+    player faces a higher total."""
     to_beat = 0 if game.freipass else game.target
-    needed = to_beat + 1 - sum(game._current_darts)
-    return "S20" if needed <= 20 else "T20"
+    need = to_beat + 1 - sum(game._current_darts)
+    if need <= 0:
+        return "T20"
+    rule = "S20" if need <= 20 else "T20"
+    if thrower is None:
+        return rule
+    darts = darts_elimination(game) - len(game._current_darts)
+    chances = {field: _pass_chance_at(thrower.sigma, field, darts, need) for field in _ELIM_FIELDS}
+    best = max(chances, key=chances.get)
+    return best if chances[best] - chances[rule] >= _ELIM_MARGIN else rule
 
 
-def aim_killer(game, player, rng):
+aim_elimination.prepare = _prepare_elimination
+
+
+def aim_killer(game, player, rng, thrower=None):
     """Before the game: the bull, then the double of a number nobody has. In the game: the
     double of the own number until it is a killer, then the number of the most dangerous opponent."""
     if game.phase == "bull_off":
@@ -229,7 +297,7 @@ def x01_target(rem, darts, opened, in_mode, out_mode):
     return route[0] if route else _setup_target(rem, darts, out_mode)
 
 
-def aim_x01(game, player, rng):
+def aim_x01(game, player, rng, thrower=None):
     """The bull in a bull-off; in the leg the triple 20 until the rest can be finished, then the route of the
     checkout chart."""
     if game.phase == "bull_off":
@@ -379,6 +447,9 @@ class BotRunner:
         try:
             self._pause(self.FIRST_DART_PAUSE)
             thrower = Thrower(self.levels[player], self._rng, self._scatter)
+            prepare = getattr(self._aim, "prepare", None)
+            if prepare:
+                prepare(thrower.sigma)
             with self._ctrl._lock:
                 due = self._due(game) and game.current_player == player
                 # Darts entered by hand for the bot while it was held count, it throws the rest.
@@ -392,7 +463,7 @@ class BotRunner:
                     if self.hold or self._ctrl.game is not game or game.state != "playing" \
                             or game.current_player != player or (self._over and self._over(game)):
                         break
-                    throws.append(thrower.throw(self._aim(game, player, self._rng)))
+                    throws.append(thrower.throw(self._aim(game, player, self._rng, thrower)))
                     game.on_board_state(i + 1, list(throws))
                     self._show(throws)
             if not throws and count:
