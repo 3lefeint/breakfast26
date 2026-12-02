@@ -67,3 +67,19 @@ def test_in_dev_mode_the_computer_can_play_alone(client, monkeypatch):
     body = {"players": ["bot 30", "bot 60"], "bots": {"bot 30": 30, "bot 60": 60}}
     assert c.post("/api/elimination/start", json=body).json() == {"ok": True}
     assert elim.bots.levels == {"bot 30": 30, "bot 60": 60}
+
+
+def test_an_undo_holds_the_bot_and_continue_bot_releases_it(client):
+    c, elim, _ = client
+    elim.bots._spawn = lambda fn: fn()          # the bot plays at once, without pauses
+    elim.bots._sleep = lambda seconds: None
+    assert c.post("/api/elimination/start", json={**ELIM, "players": ["ana", "bot 60"]}).json() == {"ok": True}
+    assert c.post("/api/elimination/next").json() == {"ok": True}
+    assert len(elim.game._history) == 2
+    assert c.post("/api/elimination/undo").json() == {"ok": True}
+    assert elim.game.current_player == "bot 60"
+    assert server._build_payload()["elimination"]["bot_paused"] is True
+    assert c.post("/api/elimination/continue-bot").json() == {"ok": True}
+    assert elim.game.current_player == "ana" and len(elim.game._history) == 2
+    assert server._build_payload()["elimination"]["bot_paused"] is False
+    assert c.post("/api/elimination/continue-bot").json() == {"error": "no bot is paused"}

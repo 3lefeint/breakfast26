@@ -12,6 +12,7 @@
   import { dartLabel } from '../../lib/killer.js';
   import { ruleChips, remoteTurn } from '../../lib/x01.js';
   import OnlineBanner from '../../lib/components/OnlineBanner.svelte';
+  import BotPausedBanner from '../../lib/components/BotPausedBanner.svelte';
   import { abortTournament, roundName } from '../../lib/tournament.js';
   import DartBoard from '../../lib/components/DartBoard.svelte';
   import { gameState } from '../../lib/stores/gameState.js';
@@ -57,6 +58,7 @@
 <LiveLayout cancelLabel={inTournament ? t('Abort tournament') : t('✕ Cancel')} onCancel={stop}>
   {#snippet card()}
     {#if online}<OnlineBanner {online} currentPlayer={x.current_player} />{/if}
+    <BotPausedBanner paused={x.bot_paused} game="x01" />
     <div class="bar">
       <div class="turn">
         <span class="turn-name">{starting ? t('Match starts …') : shownName(x.current_player || '—')}</span>

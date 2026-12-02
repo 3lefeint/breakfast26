@@ -13,6 +13,7 @@
   import { abortTournament } from '../../lib/tournament.js';
   import { remoteTurn } from '../../lib/x01.js';
   import OnlineBanner from '../../lib/components/OnlineBanner.svelte';
+  import BotPausedBanner from '../../lib/components/BotPausedBanner.svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
   import { gameState } from '../../lib/stores/gameState.js';
   import Icon from '../../lib/components/Icon.svelte';
@@ -119,6 +120,7 @@
 <LiveLayout cancelLabel={ownMatch ? (inTournament ? t('Abort tournament') : t('✕ Cancel')) : null} onCancel={cancelMatch}>
   {#snippet head()}
     {#if online}<OnlineBanner {online} currentPlayer={own?.current_player} />{/if}
+    <BotPausedBanner paused={ownMatch && own.bot_paused} game="x01" />
     {#if showAbandonedWarning}
       <div class="abandoned-warning">
         <span>{abandonedText}</span>
