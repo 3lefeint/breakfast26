@@ -337,12 +337,15 @@ class BotRunner:
         self._spawn = spawn or self._spawn_thread
         self.levels = {}
         self.playing = False        # a bot turn is in progress: the real board is ignored
+        self.hold = False           # after an undo or a correction no bot turn starts until the player releases it
 
     def set_bots(self, levels):
         self.levels = dict(levels)
+        self.hold = False
 
     def clear(self):
         self.levels = {}
+        self.hold = False
 
     @staticmethod
     def _spawn_thread(fn):
@@ -356,8 +359,8 @@ class BotRunner:
         self._sleep(self._rng.uniform(*span))
 
     def _due(self, game):
-        """Is a bot up in this game, with the board clear."""
-        if not self.levels or self._ctrl.game is not game or game.state != "playing":
+        """Is a bot up in this game, with the board clear and not held."""
+        if self.hold or not self.levels or self._ctrl.game is not game or game.state != "playing":
             return False
         if game.current_player not in self.levels:
             return False
@@ -377,17 +380,26 @@ class BotRunner:
             self._pause(self.FIRST_DART_PAUSE)
             thrower = Thrower(self.levels[player], self._rng, self._scatter)
             with self._ctrl._lock:
-                count = self._darts(game) if self._due(game) and game.current_player == player else 0
+                due = self._due(game) and game.current_player == player
+                # Darts entered by hand for the bot while it was held count, it throws the rest.
+                count = max(0, self._darts(game) - len(game._current_darts)) if due else 0
+                if due and not count:
+                    game.next_turn()
             for i in range(count):
                 if i:
                     self._pause(self.DART_PAUSE)
                 with self._ctrl._lock:
-                    if self._ctrl.game is not game or game.state != "playing" \
+                    if self.hold or self._ctrl.game is not game or game.state != "playing" \
                             or game.current_player != player or (self._over and self._over(game)):
                         break
                     throws.append(thrower.throw(self._aim(game, player, self._rng)))
                     game.on_board_state(i + 1, list(throws))
                     self._show(throws)
+            if not throws and count:
+                with self._ctrl._lock:
+                    if not self.hold and self._ctrl.game is game and game.state == "playing" \
+                            and game.current_player == player and game._current_darts:
+                        game.next_turn()        # the darts entered by hand already ended the turn (a bust, a finish)
             if throws:
                 self._pause(self.TAKEOUT_PAUSE)
                 with self._ctrl._lock:

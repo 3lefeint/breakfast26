@@ -200,7 +200,7 @@ def _lowercase_voicepack_names():
 def _build_payload() -> dict:
     game_snap = _game_state.snapshot() if _game_state else {}
     if _elim_ctrl and _elim_ctrl.game:
-        elim_snap = _elim_ctrl.game.snapshot()
+        elim_snap = {**_elim_ctrl.game.snapshot(), "bot_paused": _elim_ctrl.bot_paused}
     elif _elim_ctrl:
         elim_snap = {"active": False}
     else:
@@ -212,13 +212,13 @@ def _build_payload() -> dict:
     else:
         tb_snap = None
     if _killer_ctrl and _killer_ctrl.game:
-        killer_snap = _killer_ctrl.game.snapshot()
+        killer_snap = {**_killer_ctrl.game.snapshot(), "bot_paused": _killer_ctrl.bot_paused}
     elif _killer_ctrl:
         killer_snap = {"active": False}
     else:
         killer_snap = None
     if _x01_ctrl and _x01_ctrl.game:
-        x01_snap = _x01_ctrl.game.snapshot()
+        x01_snap = {**_x01_ctrl.game.snapshot(), "bot_paused": _x01_ctrl.bot_paused}
     elif _x01_ctrl:
         x01_snap = {"active": False}
     else:
@@ -1232,7 +1232,7 @@ async def elim_stop():
 async def elim_correct(body: CorrectBody):
     log.debug("Elimination correct requested: total=%s", body.total)
     if _elim_ctrl and _elim_ctrl.game:
-        _elim_ctrl.game.correct_turn(body.total)
+        _elim_ctrl._correct(lambda game: game.correct_turn(body.total))
     return {"ok": True}
 
 
@@ -1247,7 +1247,7 @@ async def elim_undo():
         except online_mod.RelayError as e:
             return {"error": str(e)}
         return {"ok": True}
-    if not _elim_ctrl.game.undo():
+    if not _elim_ctrl.undo():
         return {"error": "nothing to undo"}
     return {"ok": True}
 
@@ -1262,13 +1262,21 @@ async def elim_next():
     return {"ok": True}
 
 
+@app.post("/api/elimination/continue-bot")
+async def elim_continue_bot():
+    """Let the bot that is held after an undo or a correction play on."""
+    if not (_elim_ctrl and _elim_ctrl.release_bots()):
+        return {"error": "no bot is paused"}
+    return {"ok": True}
+
+
 @app.post("/api/elimination/correct-dart")
 async def elim_correct_dart(body: CorrectDartBody):
     log.debug("Elimination correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
     if _elim_ctrl and _elim_ctrl.game:
-        _elim_ctrl.game.correct_current_dart(body.dart - 1, body.field, body.point)
+        _elim_ctrl._correct(lambda game: game.correct_current_dart(body.dart - 1, body.field, body.point))
     _move_board_dart(_board_index(_elim_ctrl, body.dart - 1), body.field, body.point)
     return {"ok": True}
 
@@ -1283,7 +1291,7 @@ async def elim_correct_last_dart(body: CorrectDartBody):
         return {"error": "no active or finished game"}
     if _elim_ctrl.game.online:
         return {"error": "correcting a finished turn is not available in an online match yet"}
-    if not _elim_ctrl.game.correct_last_dart(body.dart - 1, body.field, body.point):
+    if not _elim_ctrl._correct(lambda game: game.correct_last_dart(body.dart - 1, body.field, body.point)):
         return {"error": "no turn to correct"}
     _move_board_dart(body.dart - 1, body.field, body.point)
     return {"ok": True}
@@ -1435,7 +1443,7 @@ async def killer_undo():
     log.debug("Killer undo requested")
     if not (_killer_ctrl and _killer_ctrl.game):
         return {"error": "no active or finished game"}
-    if not _killer_ctrl.game.undo():
+    if not _killer_ctrl.undo():
         return {"error": "nothing to undo"}
     return {"ok": True}
 
@@ -1450,6 +1458,14 @@ async def killer_next():
     return {"ok": True}
 
 
+@app.post("/api/killer/continue-bot")
+async def killer_continue_bot():
+    """Let the bot that is held after an undo or a correction play on."""
+    if not (_killer_ctrl and _killer_ctrl.release_bots()):
+        return {"error": "no bot is paused"}
+    return {"ok": True}
+
+
 @app.post("/api/killer/correct-dart")
 async def killer_correct_dart(body: CorrectDartBody):
     """Correct a dart of the turn in progress."""
@@ -1457,7 +1473,7 @@ async def killer_correct_dart(body: CorrectDartBody):
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
     if _killer_ctrl and _killer_ctrl.game:
-        _killer_ctrl.game.correct_current_dart(body.dart - 1, body.field, body.point)
+        _killer_ctrl._correct(lambda game: game.correct_current_dart(body.dart - 1, body.field, body.point))
     _move_board_dart(_board_index(_killer_ctrl, body.dart - 1), body.field, body.point)
     return {"ok": True}
 
@@ -1470,7 +1486,7 @@ async def killer_correct_last_dart(body: CorrectDartBody):
         return {"error": "dart must be 1, 2, or 3"}
     if not (_killer_ctrl and _killer_ctrl.game):
         return {"error": "no active or finished game"}
-    if not _killer_ctrl.game.correct_last_dart(body.dart - 1, body.field, body.point):
+    if not _killer_ctrl._correct(lambda game: game.correct_last_dart(body.dart - 1, body.field, body.point)):
         return {"error": "no turn to correct"}
     return {"ok": True}
 
@@ -1555,7 +1571,7 @@ async def x01_undo():
         except online_mod.RelayError as e:
             return {"error": str(e)}
         return {"ok": True}
-    if not _x01_ctrl.game.undo():
+    if not _x01_ctrl.undo():
         return {"error": "nothing to undo"}
     return {"ok": True}
 
@@ -1570,6 +1586,14 @@ async def x01_next():
     return {"ok": True}
 
 
+@app.post("/api/x01/continue-bot")
+async def x01_continue_bot():
+    """Let the bot that is held after an undo or a correction play on."""
+    if not (_x01_ctrl and _x01_ctrl.release_bots()):
+        return {"error": "no bot is paused"}
+    return {"ok": True}
+
+
 @app.post("/api/x01/correct-dart")
 async def x01_correct_dart(body: CorrectDartBody):
     """Correct a dart of the turn in progress."""
@@ -1577,7 +1601,7 @@ async def x01_correct_dart(body: CorrectDartBody):
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
     if _x01_ctrl and _x01_ctrl.game:
-        _x01_ctrl.game.correct_current_dart(body.dart - 1, body.field, body.point)
+        _x01_ctrl._correct(lambda game: game.correct_current_dart(body.dart - 1, body.field, body.point))
     _move_board_dart(_board_index(_x01_ctrl, body.dart - 1), body.field, body.point)
     return {"ok": True}
 
@@ -1590,7 +1614,7 @@ async def x01_correct_last_dart(body: CorrectDartBody):
         return {"error": "dart must be 1, 2, or 3"}
     if not (_x01_ctrl and _x01_ctrl.game):
         return {"error": "no active or finished match"}
-    if not _x01_ctrl.game.correct_last_dart(body.dart - 1, body.field, body.point):
+    if not _x01_ctrl._correct(lambda game: game.correct_last_dart(body.dart - 1, body.field, body.point)):
         return {"error": "no turn to correct"}
     return {"ok": True}
 

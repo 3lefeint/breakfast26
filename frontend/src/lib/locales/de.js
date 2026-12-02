@@ -92,6 +92,8 @@ export default {
   'Casual': 'Gelegenheitsspieler',
   'Club player': 'Vereinsspieler',
   'Bot': 'Bot',
+  'Bot paused': 'Bot pausiert',
+  'Continue bot': 'Bot weiterspielen',
   'Computer': 'Computer',
   'unknown bot level': 'Unbekannte Stufe',
   'a bot has to be one of the players': 'Der Computer muss einer der Spieler sein',

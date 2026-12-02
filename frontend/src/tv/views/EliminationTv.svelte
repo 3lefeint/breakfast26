@@ -21,6 +21,7 @@
   import DartCorrectModal from './DartCorrectModal.svelte';
   import OnlineBanner from '../../lib/components/OnlineBanner.svelte';
   import LiveLayout from '../components/LiveLayout.svelte';
+  import BotPausedBanner from '../../lib/components/BotPausedBanner.svelte';
 
   let { elimination, winsFor, boardDarts = [], online = null } = $props();
 
@@ -92,6 +93,7 @@
 <LiveLayout cancelLabel={t('✕ Cancel')} onCancel={stop}>
   {#snippet card()}
   <OnlineBanner {online} currentPlayer={elimination.current_player} />
+  <BotPausedBanner paused={elimination.bot_paused} game="elimination" />
   <div class="name-row">
     <div class="who">
       <span class="swatch"><Avatar name={elimination.current_player || ''} color={$gameState.player_colors?.[elimination.current_player] || null} size={100} /></span>

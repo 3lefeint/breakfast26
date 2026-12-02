@@ -748,8 +748,9 @@ class TestLocalGameControls:
         from types import SimpleNamespace
         from breakfast.web import server
         calls = []
-        game = SimpleNamespace(state="playing", online=None, undo=lambda: calls.append("undo") or True)
-        ctrl = SimpleNamespace(game=game, next_turn=lambda: calls.append("next") or True, stop=lambda: calls.append("stop"))
+        game = SimpleNamespace(state="playing", online=None)
+        ctrl = SimpleNamespace(game=game, undo=lambda: calls.append("undo") or True,
+                               next_turn=lambda: calls.append("next") or True, stop=lambda: calls.append("stop"))
         server.wire(GameState(), None, config_path=str(tmp_path / "config.toml"), x01_ctrl=ctrl)
         yield server, calls
         server.wire(None, None)
@@ -1071,7 +1072,7 @@ class TestDartCorrection:
         from breakfast.web import server
         corrected = []
         game = SimpleNamespace(state="playing", online=None, board_index=lambda i: i, correct_current_dart=lambda i, f, p: corrected.append((i, f, p)))
-        ctrl = SimpleNamespace(game=game)
+        ctrl = SimpleNamespace(game=game, _correct=lambda action: action(game))
         server.wire(GameState(), None, config_path=str(tmp_path / "config.toml"), x01_ctrl=ctrl)
         try:
             assert server.run_control("correct_dart:3:T20") == {"ok": True}

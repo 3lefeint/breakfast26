@@ -773,8 +773,7 @@ class EliminationController(TurnGameController):
             if game.online and game.state == "playing" and (
                     not game.is_local(game.current_player) or not game.online.can_play()):
                 return      # online: only the board of the site whose player is up counts
-            game.on_board_state(count, throws)
-            self._poll_bots()
+        super().on_board_state(count, throws)
 
     def start_online(self, order, lives, match_id, local_players, online):
         """The host started an online match: every player in `order` plays, the ones in

@@ -217,3 +217,131 @@ def test_a_database_without_the_column_is_migrated(tmp_path):
     conn.close()
     migrated = StatsDB(path)
     assert migrated._conn.execute("SELECT has_bot FROM matches").fetchone()["has_bot"] == 0
+
+
+# ── holding the bot after an undo or a correction ───────────────────────────
+
+def _elim_with_bot(db, players=("ana", "bot")):
+    ctrl = sync_bots(EliminationController(FakeMqttPub(), "autodarts", stats_db=db))
+    ctrl.start(list(players), 3, bots={"bot": 110})
+    return ctrl
+
+
+def test_an_undo_with_the_bot_up_holds_it(db):
+    ctrl = _elim_with_bot(db)
+    ctrl.next_turn()                              # ana ends her turn by hand, the bot plays at once
+    assert len(ctrl.game._history) == 2 and ctrl.game.current_player == "ana"
+    assert ctrl.undo()                            # the bot's turn goes as a whole
+    assert ctrl.game.current_player == "bot"
+    assert ctrl.bots.hold and ctrl.bot_paused
+    assert len(ctrl.game._history) == 1           # the bot did not start again
+
+
+def test_next_player_releases_the_held_bot_and_it_plays(db):
+    ctrl = _elim_with_bot(db)
+    ctrl.next_turn()
+    ctrl.undo()
+    assert ctrl.next_turn()
+    assert not ctrl.bots.hold
+    assert ctrl.game.current_player == "ana" and len(ctrl.game._history) == 2
+
+
+def test_continue_bot_releases_the_held_bot(db):
+    ctrl = _elim_with_bot(db)
+    ctrl.next_turn()
+    ctrl.undo()
+    assert ctrl.release_bots()
+    assert ctrl.game.current_player == "ana" and len(ctrl.game._history) == 2
+    assert not ctrl.release_bots()                # nothing held any more
+
+
+def test_undo_twice_keeps_the_hold(db):
+    ctrl = _elim_with_bot(db)
+    ctrl.next_turn()
+    ctrl.undo()
+    ctrl.undo()                                   # ana's turn is open again
+    assert ctrl.game.current_player == "ana" and ctrl.bots.hold
+    ctrl.on_board_state(0, [])
+    ctrl.next_turn()                              # releases the hold and ends ana's turn: the bot plays
+    assert not ctrl.bots.hold and ctrl.game.current_player == "ana"
+    assert len(ctrl.game._history) == 2
+
+
+def test_the_board_is_ignored_for_a_held_bot(db):
+    ctrl = _elim_with_bot(db)
+    ctrl.next_turn()
+    ctrl.undo()
+    ctrl.on_board_state(1, [hit(20, 3)])
+    assert ctrl.game._current_darts == []
+    ctrl.on_board_state(0, [])
+    assert ctrl.game.current_player == "bot" and len(ctrl.game._history) == 1
+
+
+def test_a_correction_of_the_held_bot_dart_counts_and_the_bot_throws_the_rest(db):
+    ctrl = _elim_with_bot(db)
+    ctrl.next_turn()
+    ctrl.undo()
+    ctrl._correct(lambda game: game.correct_current_dart(0, "S1"))
+    assert ctrl.game._current_darts == [1] and ctrl.bots.hold
+    ctrl.next_turn()
+    last = ctrl.game._history[-1]
+    assert last["player"] == "bot" and len(last["throws"]) == 3 and last["throws"][0]["segment"]["number"] == 1
+
+
+def test_a_correction_without_a_bot_up_does_not_hold(db):
+    ctrl = _elim_with_bot(db, players=("ana", "ben", "bot"))
+    ctrl.on_board_state(1, [hit(20, 1)])
+    ctrl._correct(lambda game: game.correct_current_dart(0, "T20"))
+    assert ctrl.game._current_darts == [60] and not ctrl.bots.hold
+
+
+def test_a_normal_turn_end_starts_the_bot_as_before(db):
+    ctrl = _elim_with_bot(db)
+    ctrl.on_board_state(1, [hit(20, 1)])
+    ctrl.on_board_state(0, [])
+    assert not ctrl.bots.hold
+    assert ctrl.game.current_player == "ana" and ctrl.game._history[-1]["player"] == "bot"
+
+
+def test_an_undo_during_a_bot_throw_stops_the_bot(db):
+    ctrl = _elim_with_bot(db)
+    pauses = []
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        if len(pauses) == 2:                      # the pause after the bot's first dart
+            assert ctrl.undo()
+    ctrl.bots._sleep = sleep
+    ctrl.next_turn()
+    game = ctrl.game
+    assert game.current_player == "bot" and game._current_darts == []
+    assert ctrl.bots.hold and not ctrl.bots.playing
+    assert len(game._history) == 1                # the bot recorded no turn
+    assert game._board_count == 0
+    ctrl.bots._sleep = lambda seconds: None
+    ctrl.next_turn()                              # released: the bot plays its turn from the start
+    assert game.current_player == "ana" and len(game._history[-1]["throws"]) == 3
+
+
+def test_an_x01_undo_of_the_bot_turn_holds_it():
+    from breakfast.x01_game import X01Controller
+    ctrl = sync_bots(X01Controller(lambda event: None))
+    ctrl.start(["ana", "bot"], start=501, bull_off=False, keep_order=True, bots={"bot": 3})
+    ctrl.next_turn()
+    game = ctrl.game
+    assert game.current_player == "ana" and len(game._history) == 2
+    assert ctrl.undo()
+    assert game.current_player == "bot" and ctrl.bot_paused and len(game._history) == 1
+    ctrl.next_turn()
+    assert game.current_player == "ana" and len(game._history) == 2 and not ctrl.bots.hold
+
+
+def test_a_killer_undo_of_the_bot_turn_holds_it(db):
+    ctrl = sync_bots(KillerController(FakeMqttPub(), "autodarts", stats_db=db))
+    ctrl.start(["ana", "bot"], bull_off=False, throw_numbers=False, bots={"bot": 110})
+    game = ctrl.game
+    turns = len(game._history)
+    ctrl.next_turn()
+    assert game.current_player == "ana" and len(game._history) == turns + 2
+    assert ctrl.undo()
+    assert game.current_player == "bot" and ctrl.bot_paused and len(game._history) == turns + 1

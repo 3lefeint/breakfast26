@@ -18,6 +18,7 @@
   import DartBoard from '../../lib/components/DartBoard.svelte';
   import DartCorrectModal from './DartCorrectModal.svelte';
   import LiveLayout from '../components/LiveLayout.svelte';
+  import BotPausedBanner from '../../lib/components/BotPausedBanner.svelte';
 
   let { killer } = $props();
 
@@ -74,6 +75,7 @@
 
 <LiveLayout cancelLabel={t('✕ Cancel')} onCancel={stop}>
   {#snippet card()}
+    <BotPausedBanner paused={killer.bot_paused} game="killer" />
     <div class="name-row">
       <div class="turn">
         <span class="swatch" style="{me ? ringStyle(me) : ''}"><Avatar name={me?.name || ''} color={me?.color} size={100} /></span>

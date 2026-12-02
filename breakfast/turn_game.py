@@ -498,21 +498,88 @@ class TurnGameController:
         """While a bot throws, the messages of the real board are ignored."""
         return self.bots is not None and self.bots.playing
 
+    def _bot_up(self):
+        return bool(self.bots and self.game and self.game.current_player in self.bots.levels)
+
+    @property
+    def bot_paused(self):
+        """A bot is up and held after an undo or a correction, until the player releases it."""
+        return bool(self.bots and self.bots.hold and self._bot_up())
+
     def on_board_state(self, count, throws):
         with self._lock:
-            if self.game and not self._bot_is_playing():
-                self.game.on_board_state(count, throws)
-                self._poll_bots()
+            if not self.game or self._bot_is_playing():
+                return
+            if self.bots and self.bots.hold and self._bot_up():
+                # The darts on the real board are not the held bot's: only a clear board counts, so that it can start.
+                if count == 0:
+                    self.game.on_board_state(0, [])
+                else:
+                    self.game._board_count = count
+                return
+            self.game.on_board_state(count, throws)
+            self._poll_bots()
 
     def next_turn(self):
         """End the turn of the player who is up by hand. False when there is no turn to end, or a
-        bot is throwing."""
+        bot is throwing. A held bot is released: when it is up, it starts its turn instead."""
         with self._lock:
             if not self.game or self._bot_is_playing():
                 return False
+            if self.bots and self.bots.hold:
+                self.bots.hold = False
+                if self._bot_up():
+                    self._on_change()
+                    return True
             ended = self.game.next_turn()
             self._poll_bots()
             return ended
+
+    def release_bots(self):
+        """Let a held bot play on. False when no bot is held."""
+        with self._lock:
+            if not (self.bots and self.bots.hold):
+                return False
+            self.bots.hold = False
+            self._on_change()
+            return True
+
+    def undo(self):
+        """Undo through the controller, see _correct(). While a bot throws, the undo takes back its open turn, which it
+        plays again from the start once it is released."""
+        return self._correct(lambda game: game.undo(), undo=True)
+
+    def _correct(self, action, undo=False):
+        """Run an undo or a correction of *game* under the lock. When a bot is up before or after it, or is throwing,
+        the bots are held until the player releases them. Returns what *action* returns."""
+        with self._lock:
+            game = self.game
+            if not game:
+                return False
+            bots = self.bots if self.bots and self.bots.levels else None
+            if not bots:
+                return action(game)
+            was_held = bots.hold
+            involved = bots.playing or self._bot_up()
+            bots.hold = True                # no bot turn starts while the game changes
+            if bots.playing and self._take_back_bot_turn() and undo:
+                result = True
+            else:
+                result = action(game)
+            bots.hold = was_held or involved or self._bot_up()
+            self._on_change()
+            return result
+
+    def _take_back_bot_turn(self):
+        """Take back the darts of the turn a bot is throwing. True when there were any."""
+        game, taken = self.game, False
+        for _ in range(3):
+            if game.state != "playing" or game.current_player not in self.bots.levels or not game._current_darts:
+                break
+            if not game.undo():
+                break
+            taken = True
+        return taken
 
     def _poll_bots(self):
         """A bot may be up now: the darts were pulled, which does not always change what is shown."""
@@ -559,11 +626,10 @@ class TurnGameController:
         elif action == "stop":
             self.stop()
         elif action == "correct_turn":
-            if self.game:
-                self.game.correct_turn(int(cmd.get("total", 0)))
+            total = int(cmd.get("total", 0))
+            self._correct(lambda game: game.correct_turn(total))
         elif action == "undo":
-            if self.game:
-                self.game.undo()
+            self.undo()
         elif action == "add_player":
             name = cmd.get("name", "").strip()
             if name:
