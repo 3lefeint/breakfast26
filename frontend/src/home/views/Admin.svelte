@@ -87,12 +87,12 @@
 <div class="admin">
   {#if !$adminLoggedIn}
     <Panel title={t('Log in')}>
-      <p class="note">{t('The admin of the circle manages the sites of the friends from here. Log in only on installations you run yourself: the password is typed here and sent to the relay, nothing of it is stored.')}</p>
-      <div class="row"><label for="adminRelay">{t('Relay address')}</label><input id="adminRelay" type="text" placeholder="https://" bind:value={address} onkeydown={(e) => e.key === 'Enter' && signIn()}></div>
+      <p class="note">{t('The admin of the circle manages the sites of the friends from here. Log in only on installations you run yourself: the password is typed here and sent to Breakfast Cloud, nothing of it is stored.')}</p>
+      <div class="row"><label for="adminRelay">{t('Breakfast Cloud address')}</label><input id="adminRelay" type="text" placeholder="https://" bind:value={address} onkeydown={(e) => e.key === 'Enter' && signIn()}></div>
       <div class="row"><label for="adminPassword">{t('Password')}</label><input id="adminPassword" type="password" autocomplete="off" bind:value={password} onkeydown={(e) => e.key === 'Enter' && signIn()}></div>
       <div class="buttons">
         <button type="button" class="btn primary" disabled={busy || !address.trim() || !password} onclick={signIn}>{t('Log in')}</button>
-        {#if known}<button type="button" class="btn" onclick={() => { adminForget(); address = ''; }}>{t('Forget this relay')}</button>{/if}
+        {#if known}<button type="button" class="btn" onclick={() => { adminForget(); address = ''; }}>{t('Forget this Breakfast Cloud')}</button>{/if}
       </div>
       {#if error}<p class="note error">{error}</p>{/if}
     </Panel>

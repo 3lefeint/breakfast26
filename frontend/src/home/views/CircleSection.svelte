@@ -60,7 +60,7 @@
 {#if info?.available && info.registered}
   <div class="section">
     <div class="title">{t('Circle of friends')}</div>
-    <p class="note">{t('Your matches go to the friends the admin of the circle named for the players in them, and their matches come here. Which players and sites belong to it is decided at the relay.')}</p>
+    <p class="note">{t('Your matches go to the friends the admin of the circle named for the players in them, and their matches come here. Which players and sites belong to it is decided in Breakfast Cloud.')}</p>
     <Toggle label={t('Share matches with the circle')} wide bind:checked={info.enabled} onchange={setEnabled} />
     {#if info.enabled}
       <div class="state">
@@ -73,7 +73,7 @@
       {#if info.approved === false}<p class="note">{t('Waiting for the admin to approve this site.')}</p>
       {:else if info.error}<p class="note error">{info.error}</p>{/if}
       {#if error}<p class="note error">{error}</p>{/if}
-      {#if info.paused_until}<p class="note">{t('The relay is not taking more for now, the sync goes on at {time}.', { time: when(info.paused_until) })}</p>{/if}
+      {#if info.paused_until}<p class="note">{t('Breakfast Cloud is not taking more for now, the sync goes on at {time}.', { time: when(info.paused_until) })}</p>{/if}
       <div class="buttons">
         <button type="button" class="btn" disabled={busy || info.running} onclick={syncNow}>{t('Sync now')}</button>
         <button type="button" class="btn" disabled={busy} onclick={sendAll}>{t('Send all matches')}</button>

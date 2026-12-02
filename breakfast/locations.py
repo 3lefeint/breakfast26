@@ -203,13 +203,13 @@ class Locations:
             res = fn(url, **kw)
         except requests.RequestException as e:
             log.warning("Locations: %s is not reachable: %s", url, e)
-            raise LocationError(f"the relay is not reachable: {e}") from None
+            raise LocationError(f"Breakfast Cloud is not reachable: {e}") from None
         try:
             data = res.json()
         except ValueError:
             data = {}
         if res.status_code >= 400:
-            message = str(data.get("error") or f"the relay answered {res.status_code}")
+            message = str(data.get("error") or f"Breakfast Cloud answered {res.status_code}")
             log.warning("Locations: %s answered %s: %s", url, res.status_code, message)
             raise LocationError(message, res.status_code, data.get("code"))
         return data
@@ -243,7 +243,7 @@ class Locations:
                 raise LocationError(f"give this location a name of 1 to {NAME_MAX} characters")
             base = http_base(relay_url)
             if not base:
-                raise LocationError("set the relay address in Settings first")
+                raise LocationError("set the Breakfast Cloud address in Settings first")
             state = {"relay": base, "name": name}
             self._set_pin(state, pin)
             key = Ed25519PrivateKey.generate()
@@ -331,7 +331,7 @@ class Locations:
             self._save(state)
             relay, token = read_code(code)
             if http_base(relay) != state["relay"]:
-                raise LocationError("this invitation is for another relay")
+                raise LocationError("this invitation is for another Breakfast Cloud")
             data = self._signed(state, "POST", state["relay"], "/invitations/redeem", {"token": token})
             log.info("Locations: linked with %s", data["peer"]["id"])
             return {"link_id": data["link_id"], "peer": data["peer"]}

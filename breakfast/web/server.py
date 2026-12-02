@@ -2036,7 +2036,7 @@ def _online_site(requested):
 def _online_blocked():
     relay_url, _ = _online_settings()
     if not relay_url:
-        return None, {"error": "set the relay address in Settings first"}
+        return None, {"error": "set the Breakfast Cloud address in Settings first"}
     if _elim_ctrl and _elim_ctrl.game and _elim_ctrl.game.state == "playing":
         return None, {"error": "a game is running, cancel it first"}
     return relay_url, None

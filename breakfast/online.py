@@ -403,7 +403,7 @@ class OnlineSession:
             else:
                 res = self._post(f"{_http_base(relay_url)}/api/matches", body)
         except requests.RequestException as e:
-            self._fail(f"The relay is not reachable: {e}")
+            self._fail(f"Breakfast Cloud is not reachable: {e}")
         if res.status_code != 200:
             self._fail(self._http_error(res))
         self.code = res.json()["code"]
@@ -433,7 +433,7 @@ class OnlineSession:
         try:
             res = self._post(f"{base}/api/matches/{code}/voice-ticket", {"site": site, "token": token})
         except requests.RequestException as e:
-            raise RelayError(f"The relay is not reachable: {e}") from None
+            raise RelayError(f"Breakfast Cloud is not reachable: {e}") from None
         if res.status_code != 200:
             raise RelayError(self._http_error(res))
         query = urlencode({"code": code, "site": site, "ticket": res.json()["ticket"], "lang": lang})
@@ -557,9 +557,9 @@ class OnlineSession:
     @staticmethod
     def _http_error(res):
         try:
-            return res.json().get("error") or f"The relay answered {res.status_code}"
+            return res.json().get("error") or f"Breakfast Cloud answered {res.status_code}"
         except ValueError:
-            return f"The relay answered {res.status_code}"
+            return f"Breakfast Cloud answered {res.status_code}"
 
     def _open(self, mode):
         url = f"{_ws_base(self.relay_url)}/ws/{self.code}"
@@ -567,8 +567,8 @@ class OnlineSession:
             conn = self._connect(url)
         except Exception as e:
             if mode == "rejoin":
-                raise RelayError(f"The relay is not reachable: {e}")
-            self._fail(f"The relay is not reachable: {e}")
+                raise RelayError(f"Breakfast Cloud is not reachable: {e}")
+            self._fail(f"Breakfast Cloud is not reachable: {e}")
         self._ready.clear()
         with self._lock:
             self._conn = conn
@@ -586,7 +586,7 @@ class OnlineSession:
         self._reader.start()
         if mode != "rejoin":
             if not self._ready.wait(CONNECT_TIMEOUT_S) or not self.token:
-                message = self.message or "The relay did not answer"
+                message = self.message or "Breakfast Cloud did not answer"
                 self._fail(message)
 
     def _last_seq(self):
@@ -653,7 +653,7 @@ class OnlineSession:
             return
         with self._lock:
             if phase != "ended":
-                self.message = self.message or "The connection to the relay was lost"
+                self.message = self.message or "The connection to Breakfast Cloud was lost"
                 self.phase = "ended"
         self._changed()
 
@@ -673,7 +673,7 @@ class OnlineSession:
         log.warning("Online: gave up rejoining the match %s", self.code)
         with self._lock:
             if self.phase not in ("idle", "ended"):
-                self.message = "The connection to the relay was lost"
+                self.message = "The connection to Breakfast Cloud was lost"
                 self.phase = "ended"
         self._changed()
 
@@ -798,7 +798,7 @@ class OnlineSession:
 
     def _on_turn_rejected(self, f):
         with self._lock:
-            self.message = f"The relay did not accept a turn: {f['reason']}"
+            self.message = f"Breakfast Cloud did not accept a turn: {f['reason']}"
         log.warning("Turn %s rejected: %s", f["seq"], f["reason"])
 
     def _on_resync(self, f):
@@ -816,7 +816,7 @@ class OnlineSession:
 
     def _on_undo_rejected(self, f):
         with self._lock:
-            self.message = f"The relay did not take the turn back: {f['reason']}"
+            self.message = f"Breakfast Cloud did not take the turn back: {f['reason']}"
         log.warning("Undo of turn %s rejected: %s", f["seq"], f["reason"])
 
     def _on_rejected(self, f):

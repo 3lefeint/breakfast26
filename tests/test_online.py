@@ -171,7 +171,7 @@ class TestLobby:
             h.session.voice_url()
         h.session.create("ws://relay", "Home", "pw")
         h.voice_status = 401
-        with pytest.raises(RelayError, match="The relay answered 401"):
+        with pytest.raises(RelayError, match="Breakfast Cloud answered 401"):
             h.session.voice_url()
 
     def test_ready_goes_to_the_relay(self, h):

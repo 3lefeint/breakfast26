@@ -48,7 +48,7 @@
   {:else if online.phase === 'paused'}
     <div class="banner warn">{t('Waiting for {site} to reconnect…', { site: online.paused?.site })} {seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : ''}</div>
   {:else if !online.connected}
-    <div class="banner warn">{t('The connection to the relay is lost, reconnecting…')}</div>
+    <div class="banner warn">{t('The connection to Breakfast Cloud is lost, reconnecting…')}</div>
   {:else if online.message}
     <div class="banner err">{online.message}</div>
   {/if}

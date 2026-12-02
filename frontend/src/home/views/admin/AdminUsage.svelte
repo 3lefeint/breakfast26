@@ -46,7 +46,7 @@
   <p class="note">{t('Read from Cloudflare when this tab opens. Today and this month are counted in UTC.')}
     <button type="button" class="btn small" disabled={busy} onclick={load}>{t('Refresh')}</button></p>
   {#if usage && !usage.configured}
-    <p class="empty">{t('The relay cannot read its usage yet: it needs the account id and an analytics token (see the README of the relay).')}</p>
+    <p class="empty">{t('Breakfast Cloud cannot read its usage yet: it needs the account id and an analytics token (see relay/README.md).')}</p>
   {:else if usage}
     <table>
       <thead><tr><th>{t('Figure')}</th><th class="num">{t('Used')}</th><th class="num">{t('Limit')}</th><th class="bar-head"></th></tr></thead>
