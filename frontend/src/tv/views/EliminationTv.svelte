@@ -29,11 +29,19 @@
   let fields = $derived(elimination.current_fields || []);
   let total = $derived(darts.reduce((a, b) => a + b, 0));
   let turnOrder = $derived(elimination.turn_order || []);
+  let eliminated = $derived(elimination.eliminated || []);
+  // One keyed list for the active players, the divider and the players who are out, so a player who goes out
+  // slides below the divider.
+  let rows = $derived([
+    ...turnOrder.map((p) => ({ key: `p:${p.name}`, ...p })),
+    ...(eliminated.length ? [{ key: 'divider', divider: true }] : []),
+    ...eliminated.map((p) => ({ key: `p:${p.name}`, ...p, out: true })),
+  ]);
   let livesMax = $derived(elimination.lives_max || 3);
 
-  // Crown goes to whoever has the most Elimination wins — not a pill
-  // badge on everyone (mockups/elimination_crown_mockups.png).
-  let maxWins = $derived(Math.max(0, ...turnOrder.map((p) => winsFor(p.name))));
+  // Crown goes to whoever has the most Elimination wins among all players of the match, also when that player
+  // is out — not a pill badge on everyone (mockups/elimination_crown_mockups.png).
+  let maxWins = $derived(Math.max(0, ...(elimination.players || turnOrder).map((p) => winsFor(p.name))));
   function isTopWinner(name) {
     return maxWins > 0 && winsFor(name) === maxWins;
   }
@@ -135,8 +143,12 @@
 
   {#snippet list()}
   <div class="list-fill"><ul class="tv-elim-list list-scroll">
-    {#each turnOrder as p (p.name)}
-      <li class:elim-current-row={p.current} animate:flip={{ duration: 300 }}>
+    {#each rows as p (p.key)}
+      <li class:elim-divider={p.divider} class:elim-current-row={p.current} class:elim-out={p.out}
+          role={p.divider ? 'separator' : undefined} animate:flip={{ duration: 300 }}>
+        {#if p.divider}
+        <span>{t('Eliminated')}</span>
+        {:else}
         <span class="row-avatar"><Avatar name={p.name || ''} color={$gameState.player_colors?.[p.name] || null} size={100} /></span>
         <span class="name-crown-wrap">
           {#if isTopWinner(p.name)}<Crown />{/if}
@@ -144,6 +156,7 @@
         </span>
         <span class="row-wins"><WinBadge wins={winsFor(p.name)} /></span>
         <span class="row-lives"><LivesDisplay lives={p.lives || 0} {livesMax} /></span>
+        {/if}
       </li>
     {/each}
   </ul></div>
@@ -238,6 +251,14 @@
   }
   .elim-current-row .name-crown-wrap { color: var(--green); font-weight: 700; }
   .name-crown-wrap { position: relative; display: inline-block; }
+  .tv-elim-list li.elim-out { opacity: 0.4; }
+  /* A labelled line between the active players and the players who are out. */
+  .tv-elim-list li.elim-divider {
+    flex: 0 0 auto; min-height: 0; max-height: none; display: flex; align-items: center; gap: 1em;
+    padding: 0.2em 1.6vw; font-size: clamp(0.7rem, 1vw, 1.2rem); font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.1em;
+  }
+  .elim-divider::before, .elim-divider::after { content: ''; flex: 1; height: 1px; background: var(--glass-border); }
 
   @media (max-width: 800px) {
     /* A vw is tiny on a phone and the rows are as high as their content now: size them from the font, so the

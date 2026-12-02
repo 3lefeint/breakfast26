@@ -10,6 +10,8 @@
 - Texts and messages say "Breakfast Cloud" instead of "relay". (#180)
 - Scenes: a switch on the achievement picks its achievements by name for each output; the compare node no longer offers
   the facts that are names. (#149)
+- Elimination: players who are out stay in the list, dimmed below an *Eliminated* line, first out first; the crown
+  stays with the player(s) with the most wins until the match ends. (#170)
 
 ### Fixed
 - Scenes: *Tidy up* puts the follow-ups of a switch to its right, in the order of its outputs, so no connection runs

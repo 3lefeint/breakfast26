@@ -134,6 +134,11 @@ class EliminationGame(TurnGame):
                 {"name": p, "lives": self.lives[p], "current": p == cp}
                 for p in rotated
             ],
+            # The players who are out, first out first: the TV view lists them below a divider.
+            "eliminated": [
+                {"name": p, "lives": self.lives[p]}
+                for p in self.elimination_order if p not in self.active
+            ],
         }
 
     def _dart_seen(self, count, is_new_dart, is_correction):
