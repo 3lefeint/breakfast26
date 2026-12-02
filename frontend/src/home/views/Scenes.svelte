@@ -237,7 +237,11 @@
     names.add('fun');
     return names;
   });
-  let fields = $derived([...facts, ...(node?.kind === 'compare' && !facts.has(node.field) ? [node.field] : [])]);
+  // A compare reads numbers: the facts that are names (player, achievement id) are left out; a switch reads those.
+  const TEXT_FACTS = ['player', 'id'];
+  let numberFacts = $derived([...facts].filter((f) => !TEXT_FACTS.includes(f)));
+  const firstFact = () => (facts.has('score') ? 'score' : (numberFacts.find((f) => f !== 'fun') || 'fun'));
+  let fields = $derived([...numberFacts, ...(node?.kind === 'compare' && !numberFacts.includes(node.field) ? [node.field] : [])]);
   const isFlag = (f) => FLAGS.includes(f);
   const FIELD_DEFAULT = { score: 100, points: 60, turn_points: 120, dart1_points: 60, dart2_points: 60, remaining: 100, lives: 1, number: 20, multiplier: 3, dart: 1, checkout: 1, leg: 1, target: 60, next: 61 };
   // What a fact means and which values it takes, shown beside the condition (not in the name of the node).
@@ -281,8 +285,7 @@
   // A check of a combination: the settings of a compare, player, achievement or chance condition.
   function newCheck(kind) {
     if (kind === 'compare') {
-      const first = facts.has('score') ? 'score' : ([...facts].find((f) => f !== 'fun') || 'fun');
-      return { kind, ...compareFor(first) };
+      return { kind, ...compareFor(firstFact()) };
     }
     if (kind === 'player') return { kind, names: [] };
     if (kind === 'achievement') return { kind, achievement: '', tier: 1 };
@@ -321,8 +324,7 @@
     const from = nodes.find((n) => n.id === selNode);
     const id = freeId();
     if (spec.kind === 'compare') {
-      const first = facts.has('score') ? 'score' : ([...facts].find((f) => f !== 'fun') || 'fun');
-      spec = { ...spec, ...compareFor(first) };
+      spec = { ...spec, ...compareFor(firstFact()) };
     }
     if (spec.kind === 'combine') spec = { ...spec, checks: [newCheck('compare'), newCheck('compare')] };
     let x = nodes.length ? Math.max(...nodes.map((n) => n.x)) + W + GAP_X : 40;
@@ -794,13 +796,14 @@
 
   // ── the switch node ─────────────────────────────────────────────────────────
 
-  const TEXT_FACTS = ['player', 'id'];       // facts that are names, read as values; the others are numbers, read as bands
+  // TEXT_FACTS (above) are names, read as values; the others are numbers, read as bands.
   let switchFields = $derived([...new Set(['player', ...facts, ...(node?.kind === 'switch' ? [node.field] : [])])]);
 
   // The label of an output: its values or its upper limit; the last row takes what no output did.
   function outputLabel(n, o) {
     if (n.mode === 'bands') return `≤ ${o.limit}`;
-    return o.values.length ? o.values.join(', ') : t('(no value)');
+    if (!o.values.length) return t('(no value)');
+    return (n.field === 'id' ? o.values.map(achievementName) : o.values).join(', ');
   }
   function switchRows(n) {
     return [...n.outputs.map((o) => ({ id: o.id, label: outputLabel(n, o) })), { id: 'else', label: t('otherwise') }];
@@ -841,6 +844,18 @@
     output.values = [...new Set(text.split(',').map((v) => v.trim()).filter(Boolean))];
     const mine = new Set(output.values.map((v) => v.toLowerCase()));
     for (const o of n.outputs) if (o !== output) o.values = o.values.filter((v) => !mine.has(v.toLowerCase()));
+    touch();
+  }
+
+  // An achievement on an output of a switch on `id`, picked by name; it leaves any other output.
+  function addAchievement(n, output, id) {
+    if (!id) return;
+    for (const o of n.outputs) o.values = o.values.filter((v) => v.toLowerCase() !== id.toLowerCase());
+    output.values.push(id);
+    touch();
+  }
+  function dropAchievement(output, id) {
+    output.values = output.values.filter((v) => v !== id);
     touch();
   }
 
@@ -1293,7 +1308,7 @@
                     </div>
                     {#if c.kind === 'compare'}
                       <select value={c.field} aria-label={t('Fact')} onchange={(e) => setCheckField(c, e.target.value)}>
-                        {#each [...facts, ...(facts.has(c.field) ? [] : [c.field])] as f}<option value={f}>{FIELD_LABEL[f] || f}{facts.has(f) ? '' : ` (${t('not given by the trigger')})`}</option>{/each}
+                        {#each [...numberFacts, ...(numberFacts.includes(c.field) ? [] : [c.field])] as f}<option value={f}>{FIELD_LABEL[f] || f}{facts.has(f) ? '' : ` (${t('not given by the trigger')})`}</option>{/each}
                       </select>
                       {#if isFlag(c.field)}
                         <select value={c.value ? '1' : '0'} aria-label={t('Is')} onchange={(e) => { c.op = '=='; c.value = Number(e.target.value); touch(); }}>
@@ -1367,6 +1382,16 @@
                       {#if node.mode === 'bands'}
                         <input type="number" step="any" value={o.limit} aria-label={t('Upper limit')}
                                onchange={(e) => { o.limit = Number(e.target.value) || 0; sortBands(node); }}>
+                      {:else if node.field === 'id'}
+                        <span class="picks wide">
+                          {#each o.values as v (v)}
+                            <span class="pick">{achievementName(v)}<button type="button" class="play" onclick={() => dropAchievement(o, v)} title={t('Remove')}>✕</button></span>
+                          {/each}
+                          <select value="" aria-label={t('Add achievement')} onchange={(e) => { addAchievement(node, o, e.target.value); e.target.value = ''; }}>
+                            <option value="">{t('+ Achievement')}</option>
+                            {#each achievements.filter((a) => !node.outputs.some((x) => x.values.includes(a.id))) as a}<option value={a.id}>{a.name}</option>{/each}
+                          </select>
+                        </span>
                       {:else}
                         <input type="text" class="wide" value={o.values.join(', ')} placeholder={t('anna, ben')} aria-label={t('Values')}
                                onchange={(e) => setValues(node, o, e.target.value)}>
@@ -1628,6 +1653,8 @@
   .row-head { display: flex; align-items: center; justify-content: space-between; font-size: 0.75rem; color: var(--muted); }
   .rows { max-height: 9.5rem; overflow-y: auto; }
   .rows li { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0; }
+  .picks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+  .pick { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0 0 0 0.4rem; border: 1px solid var(--glass-border); border-radius: 0.3rem; }
   .rows select { flex: 1; min-width: 0; }
   .rows .weight { width: 4rem; flex: none; }
   .rows .wide, .rows input[type="number"]:not(.weight) { flex: 1; min-width: 0; }
