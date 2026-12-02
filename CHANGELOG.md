@@ -12,6 +12,8 @@
   the facts that are names. (#149)
 
 ### Fixed
+- Scenes: *Tidy up* puts the follow-ups of a switch to its right, in the order of its outputs, so no connection runs
+  behind a node. (#150)
 - Phones: the header, the achievement banner and the nine live game views fit the screen; the game views share one
   layout, stack on a phone, and Cancel stays reachable by scrolling. (#168)
 - Online: an X01 lobby starts as X01; the request that opens the lobby names the game and its rules. (#181)

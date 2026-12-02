@@ -94,7 +94,8 @@
   onMount(() => load());
 
   // The nodes in rows by depth, one column per end of the flow. A flow that was drawn from left to right is laid out so
-  // when it is opened, the nodes stay where they are otherwise.
+  // when it is opened, the nodes stay where they are otherwise. A switch leads on from its right side: it takes a column of its
+  // own and its follow-ups go into the columns to its right, in the order of its outputs, so no connection runs behind a node.
   function arrange(graph) {
     const byId = Object.fromEntries(graph.nodes.map((n) => [n.id, n]));
     // The children of a node in the order of its outputs: yes before no, the outputs of a switch top to bottom.
@@ -115,8 +116,9 @@
       if (!n || done.has(id)) return null;
       done.add(id);
       n.y = y;
+      if (n.kind === 'switch') n.x = 40 + column++ * (W + GAP_X);
       const xs = (kids[id] || []).map((c) => place(c, y + hOf(n) + GAP_Y)).filter((x) => x != null);
-      n.x = xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 40 + column++ * (W + GAP_X);
+      if (n.kind !== 'switch') n.x = xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 40 + column++ * (W + GAP_X);
       return n.x;
     }
     const starts = graph.nodes.filter((n) => n.type === 'trigger').map((n) => n.id);
