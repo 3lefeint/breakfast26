@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- Scenes: Ctrl+C copies the selected nodes with the connections between them, Ctrl+V pastes them at the pointer, also
+  into another scene. (#152)
+
 ### Changed
 - Texts and messages say "Breakfast Cloud" instead of "relay". (#180)
 - Scenes: a switch on the achievement picks its achievements by name for each output; the compare node no longer offers

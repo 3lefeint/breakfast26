@@ -8,6 +8,8 @@
   import { t } from '../../lib/i18n.js';
   import { confirmDialog } from '../../lib/confirm.js';
   import { apiJson } from '../../lib/api.js';
+  import { get } from 'svelte/store';
+  import { sceneClipboard } from '../../lib/stores/sceneClipboard.js';
   import { listenForTest, listenerSound } from '../../lib/testListener.js';
   import Toggle from '../../lib/components/Toggle.svelte';
   import InfoTip from '../../lib/components/InfoTip.svelte';
@@ -70,6 +72,7 @@
   let picked = $state([]);           // the ids of several selected nodes (one selected node is `selNode`)
   let pan = null;                    // the view being moved: { x, y, vx, vy }
   let marquee = $state(null);        // a selection frame being drawn, in canvas coordinates: { x0, y0, x1, y1 }
+  let pointer = null;                // the last position of the pointer on the canvas, in canvas coordinates: where Ctrl+V pastes
 
   async function load(keep = true) {
     try {
@@ -369,11 +372,68 @@
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
       if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
+      if (key === 'c' && !e.shiftKey && copyNodes()) { e.preventDefault(); return; }
+      if (key === 'v' && !e.shiftKey && get(sceneClipboard)) { e.preventDefault(); pasteNodes(); return; }
     }
     if (e.key !== 'Delete' || !draft || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
     if (selEdge) removeEdge(selEdge);
     else if (picked.length > 1) removeNodes(picked);
     else if (selNode) removeNode(selNode);
+  }
+
+  // ── copy and paste (Ctrl+C, Ctrl+V) ────────────────────────────────────────
+
+  const MAX_NODES = 60;               // as many nodes as a scene keeps (MAX_NODES in breakfast/scenes.py)
+
+  // The selected nodes and the edges between them go to the clipboard; also from a shared scene. False when nothing is selected.
+  function copyNodes() {
+    const ids = picked.length > 1 ? picked : (selNode ? [selNode] : []);
+    if (!ids.length) return false;
+    const copied = nodes.filter((n) => ids.includes(n.id));
+    const edges = draft.graph.edges.filter((e) => ids.includes(e.from) && ids.includes(e.to));
+    sceneClipboard.set(JSON.parse(JSON.stringify({ nodes: copied, edges })));
+    return true;
+  }
+
+  // New copies of the clipboard's nodes in the open scene, with new ids and their layout, the top left corner of the group at the
+  // pointer. A trigger of a moment the scene already has a trigger for is left out; a paste over the limit adds nothing.
+  function pasteNodes() {
+    const clip = get(sceneClipboard);
+    if (!clip?.nodes.length || isCopy) return;
+    const events = new Set(nodes.filter((n) => n.type === 'trigger').map((n) => n.event));
+    const skipped = [];
+    const take = clip.nodes.filter((n) => {
+      if (n.type !== 'trigger') return true;
+      if (events.has(n.event)) { skipped.push(EVENT_LABEL[n.event] || n.event); return false; }
+      events.add(n.event);
+      return true;
+    });
+    if (nodes.length + take.length > MAX_NODES) {
+      message = t('A scene holds at most {max} nodes; with these it would have {count}.', { max: MAX_NODES, count: nodes.length + take.length });
+      return;
+    }
+    const at = pointer || { x: (40 - view.x) / view.k, y: (40 - view.y) / view.k };
+    const dx = at.x - Math.min(...take.map((n) => n.x));
+    const dy = at.y - Math.min(...take.map((n) => n.y));
+    const ids = {};
+    const added = [];
+    for (const n of take) {
+      const copy = JSON.parse(JSON.stringify(n));
+      copy.id = freeId();
+      ids[n.id] = copy.id;
+      copy.x = Math.round(n.x + dx);
+      copy.y = Math.round(n.y + dy);
+      draft.graph.nodes.push(copy);
+      added.push(copy.id);
+    }
+    for (const e of clip.edges) {
+      if (ids[e.from] && ids[e.to]) draft.graph.edges.push({ ...JSON.parse(JSON.stringify(e)), from: ids[e.from], to: ids[e.to] });
+    }
+    selEdge = null;
+    selNode = added.length === 1 ? added[0] : null;
+    picked = added.length > 1 ? added : [];
+    message = skipped.length ? t('Not pasted: this scene already has a trigger for {moments}.', { moments: [...new Set(skipped)].join(', ') }) : '';
+    if (added.length) touch();
   }
 
   // ── the canvas ──────────────────────────────────────────────────────────────
@@ -494,6 +554,7 @@
   }
 
   function onMove(e) {
+    pointer = point(e);
     if (pan) { view = { ...view, x: pan.vx + e.clientX - pan.x, y: pan.vy + e.clientY - pan.y }; return; }
     if (marquee) { const q = point(e); marquee.x1 = q.x; marquee.y1 = q.y; return; }
     if (!drag && !link) return;
@@ -1223,6 +1284,7 @@
           </svg>
         </div>
         <div class="canvas-hint">{t('Drag the background to move the view, Ctrl + wheel to zoom, Shift + drag to select several nodes and move them together.')}</div>
+        <div class="canvas-hint">{t('Ctrl + C copies the selected nodes, Ctrl + V pastes them where the pointer is, also in another scene.')}</div>
 
         {#if selEdge}
           {@const edge = edges.find((e) => `${e.from}>${e.to}` === selEdge)}
