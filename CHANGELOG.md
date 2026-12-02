@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- Texts and messages say "Breakfast Cloud" instead of "relay". (#180)
+
 ### Fixed
 - Phones: the header, the achievement banner and the nine live game views fit the screen; the game views share one
   layout, stack on a phone, and Cancel stays reachable by scrolling. (#168)

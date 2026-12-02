@@ -22,7 +22,7 @@
 </script>
 
 <Panel title={t('Sites')}>
-  <p class="note">{t('Every installation that registered at the relay shows up here. Approve the ones of your friends: the short id is what the operator of the site tells you.')}
+  <p class="note">{t('Every installation that registered with Breakfast Cloud shows up here. Approve the ones of your friends: the short id is what the operator of the site tells you.')}
     <button type="button" class="btn small" onclick={reload}>{t('Refresh')}</button></p>
   {#if !sites.length}
     <p class="empty">{t('No site has registered yet.')}</p>

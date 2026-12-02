@@ -30,7 +30,7 @@ MAX_TRIES = 20
 PUSH_ROUND = 200          # records sent in one round, a larger outbox goes on in the next one
 PULL_ROUND = 300          # records fetched in one round
 FAST_S = 10               # the wait before the next round while there is more to do
-RESET_TEXT = "this site was removed at the relay, register it again to connect"
+RESET_TEXT = "this site was removed in Breakfast Cloud, register it again to connect"
 PAUSE_S = 3600            # the wait after the relay said "too many" (rate limit, records of the day)
 PERMANENT = {400, 403, 404, 409, 413, 422}     # the relay will not take this record, a retry does not help
 

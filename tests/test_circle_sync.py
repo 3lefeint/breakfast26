@@ -315,7 +315,7 @@ def test_a_location_the_relay_removed_resets_its_connection_and_keeps_local_data
     assert state["outbox"] == {} and state["cursor"] == 0 and state["scenes_cursor"] == 0 and state["achievements_cursor"] == 0
     assert state["scenes_sent"] == {} and state["sounds_sent"] == [] and state["achievements_sent"] == {}
     assert state["refetch_seen"] == 0 and state["pull_until"] is None and state["shared_until"] is None and state["shared_error"] is None
-    assert "removed at the relay" in status["error"]
+    assert "removed in Breakfast Cloud" in status["error"]
     assert state["foreign"] == {"f-1": 1}
     assert db._conn.execute("SELECT COUNT(*) FROM matches WHERE match_id = ?", ("m-1",)).fetchone()[0] == 1      # matches stay
 

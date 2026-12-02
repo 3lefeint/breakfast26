@@ -52,19 +52,19 @@ async function request(url, options) {
   try {
     res = await fetch(url, options);
   } catch (e) {
-    throw new AdminError('the relay is not reachable');
+    throw new AdminError('Breakfast Cloud is not reachable');
   }
   let body = {};
   try {
     body = await res.json();
   } catch (e) { /* no body */ }
-  if (!res.ok) throw new AdminError(body.error || `the relay answered ${res.status}`, res.status);
+  if (!res.ok) throw new AdminError(body.error || `Breakfast Cloud answered ${res.status}`, res.status);
   return body;
 }
 
 export async function adminLogin(relay, password) {
   const base = relayBase(relay);
-  if (!base) throw new AdminError('enter the address of the relay, e.g. https://relay.example.com');
+  if (!base) throw new AdminError('enter the address of Breakfast Cloud, e.g. https://relay.example.com');
   const body = await request(`${base}/admin/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
   });

@@ -131,7 +131,7 @@ def test_an_error_of_the_relay_carries_its_code(loc, relay):
 
 def test_join_checks_the_relay_of_the_code(loc, relay):
     loc.register("wss://r.example", "Home", "1234")
-    with pytest.raises(LocationError, match="another relay"):
+    with pytest.raises(LocationError, match="another Breakfast Cloud"):
         loc.join(make_code("https://other.example", "t" * 32), "1234")
     link = loc.join(make_code("https://r.example", "t" * 32), "1234")
     assert link == {"link_id": "b" * 32, "peer": {"id": "c" * 32, "name": "Club"}}

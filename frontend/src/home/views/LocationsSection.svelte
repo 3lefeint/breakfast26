@@ -172,10 +172,10 @@
   <div class="section">
     <div class="title">{t('Location Online Settings')}</div>
     {#if !info.registered}
-      {#if info.removed}<p class="note warn">{t('The connection of this location was removed at the relay. Register again to connect.')}</p>{/if}
+      {#if info.removed}<p class="note warn">{t('The connection of this location was removed in Breakfast Cloud. Register again to connect.')}</p>{/if}
       <p class="note">{t('Register this installation online. Choose a local PIN of 4 to 8 digits.')}</p>
       {#if !info.relay_configured}
-        <p class="note warn">{t('Set the relay address under Online Elimination first.')}</p>
+        <p class="note warn">{t('Set the Breakfast Cloud address under Online Elimination first.')}</p>
       {/if}
       <div class="row"><label for="locName">{t('Name')}</label><input type="text" id="locName" maxlength="24" placeholder={t('e.g. Home')} bind:value={name} onkeydown={noEnter}></div>
       <div class="row"><label for="locPin">{t('PIN')}</label><input type="password" id="locPin" inputmode="numeric" autocomplete="off" maxlength="8" bind:value={pin} onkeydown={noEnter}></div>

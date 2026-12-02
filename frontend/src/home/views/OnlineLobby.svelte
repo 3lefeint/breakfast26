@@ -147,7 +147,7 @@
 
   {#if !$online}
     {#if !configured}
-      <p class="note">{t('Set the relay address under Settings → Online first.')}</p>
+      <p class="note">{t('Set the Breakfast Cloud address under Settings → Online first.')}</p>
     {:else}
       <div class="form">
         <label>{t('This site\'s name')} <input type="text" bind:value={site} placeholder={locationName || t('e.g. Home')} maxlength="24"></label>
@@ -181,7 +181,7 @@
     {/if}
 
   {:else if $online.phase === 'connecting'}
-    <p class="note">{t('Connecting to the relay…')}</p>
+    <p class="note">{t('Connecting to Breakfast Cloud…')}</p>
 
   {:else if $online.phase === 'lobby'}
     <div class="head">
