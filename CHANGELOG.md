@@ -20,6 +20,7 @@
   killer with 2 singles in one round or 3 singles across rounds, and a triple on another player's number can swap
   that player's killer status or give them a life. The rules are stored with the game; the TV header shows only
   the game name. (#213)
+- Killer: players who are out move below an *Eliminated* line on the TV view, first out first.
 
 ### Fixed
 - Scenes: *Tidy up* puts the follow-ups of a switch to its right, in the order of its outputs, so no connection runs
