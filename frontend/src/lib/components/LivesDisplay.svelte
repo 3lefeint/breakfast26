@@ -9,7 +9,7 @@
 </script>
 
 <div class="lives-display">
-  {#each Array(livesMax) as _, i}
+  {#each Array(Math.max(livesMax, lives)) as _, i}
     {#key i < lives}
       <span class="life-heart" in:scale={{ duration: 250, start: 0.4 }}>{i < lives ? '❤️' : '🤍'}</span>
     {/key}

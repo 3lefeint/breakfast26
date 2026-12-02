@@ -11,7 +11,6 @@
   import { tournament } from '../lib/stores/tournament.js';
   import { roundName } from '../lib/tournament.js';
   import { ruleChips } from '../lib/x01.js';
-  import { ruleChips as killerRuleChips } from '../lib/killer.js';
   import { fieldTraining } from '../lib/stores/fieldTraining.js';
   import { blackBelt } from '../lib/stores/blackBelt.js';
   import { warmUp } from '../lib/stores/warmUp.js';
@@ -79,7 +78,7 @@
         : t('Round {n} of {total}', { n: $targetBattle.round, total: $targetBattle.rounds });
       return `${t('Target Battle')} · ${round}`;
     }
-    if ($killer && ($killer.state === 'finished' || $killer.active)) return [t('Killer'), ...killerRuleChips($killer)].join(' · ');
+    if ($killer && ($killer.state === 'finished' || $killer.active)) return t('Killer');
     if ($fieldTraining && ($fieldTraining.state === 'finished' || $fieldTraining.active)) return t('Field Training');
     if ($blackBelt && ($blackBelt.state === 'finished' || $blackBelt.active)) return t('Black Belt');
     if ($warmUp && ($warmUp.state === 'finished' || $warmUp.active)) return t('Warm-up');

@@ -214,7 +214,10 @@ CREATE TABLE IF NOT EXISTS warm_up_darts (
 CREATE TABLE IF NOT EXISTS killer_games (
     match_id TEXT PRIMARY KEY,
     own_goal INTEGER NOT NULL DEFAULT 0,
-    singles  INTEGER NOT NULL DEFAULT 0
+    singles  INTEGER NOT NULL DEFAULT 0,
+    killer_by   TEXT NOT NULL DEFAULT 'double',
+    triple_swap INTEGER NOT NULL DEFAULT 0,
+    triple_life INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS killer_turns (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -395,6 +398,14 @@ DELETED_PLAYER = "deleted player"
 _DELETED_NAME = re.compile(rf"^{DELETED_PLAYER}( \d+)?$")
 
 
+
+def _killer_rules(row):
+    """The options of a Killer game from its `killer_games` row, None without one."""
+    if not row:
+        return None
+    return {"own_goal": bool(row["own_goal"]), "singles": bool(row["singles"]), "killer_by": row["killer_by"],
+            "triple_swap": bool(row["triple_swap"]), "triple_life": bool(row["triple_life"])}
+
 class StatsDB:
     def __init__(self, path: str, tz: str | None = "UTC"):
         self.tz = load_timezone(tz)
@@ -426,6 +437,7 @@ class StatsDB:
             self._migrate_warm_up_kinds()
             self._migrate_player_color()
             self._migrate_player_guest()
+            self._migrate_killer_rules()
             self._migrate_backfill_x01_winner()
             self._migrate_drop_in_roster()
             self._migrate_lowercase_names()
@@ -631,6 +643,16 @@ class StatsDB:
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(players)")}
         if "guest" not in cols:
             self._conn.execute("ALTER TABLE players ADD COLUMN guest INTEGER NOT NULL DEFAULT 0")
+
+    def _migrate_killer_rules(self):
+        """A Killer game keeps how a player became a killer and the triple options. A game from before made killers
+        with the double only and had no triple option."""
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(killer_games)")}
+        for name, ddl in (("killer_by", "TEXT NOT NULL DEFAULT 'double'"),
+                          ("triple_swap", "INTEGER NOT NULL DEFAULT 0"),
+                          ("triple_life", "INTEGER NOT NULL DEFAULT 0")):
+            if name not in cols:
+                self._conn.execute(f"ALTER TABLE killer_games ADD COLUMN {name} {ddl}")
 
     def local_time(self, iso: str) -> datetime:
         """A stored UTC time as a datetime in the configured timezone."""
@@ -1783,13 +1805,15 @@ class StatsDB:
 
     # ── Killer ────────────────────────────────────────────────────────────────
 
-    def record_killer_setup(self, match_id: str, own_goal: bool, singles: bool):
-        log.debug("DB write: record_killer_setup match_id=%s own_goal=%s singles=%s",
-                  match_id, own_goal, singles)
+    def record_killer_setup(self, match_id: str, own_goal: bool, singles: bool, killer_by: str = "double",
+                            triple_swap: bool = False, triple_life: bool = False):
+        log.debug("DB write: record_killer_setup match_id=%s own_goal=%s singles=%s killer_by=%s triple_swap=%s "
+                  "triple_life=%s", match_id, own_goal, singles, killer_by, triple_swap, triple_life)
         with self._lock:
             self._conn.execute(
-                "INSERT OR REPLACE INTO killer_games (match_id, own_goal, singles) VALUES (?, ?, ?)",
-                (match_id, int(own_goal), int(singles)))
+                "INSERT OR REPLACE INTO killer_games (match_id, own_goal, singles, killer_by, triple_swap, triple_life)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (match_id, int(own_goal), int(singles), killer_by, int(triple_swap), int(triple_life)))
             self._conn.commit()
 
     def insert_killer_turn(self, match_id, player, darts_count, events, positions=None):
@@ -1866,8 +1890,9 @@ class StatsDB:
     def killer_rules(self, match_id: str) -> dict | None:
         with self._lock:
             row = self._conn.execute(
-                "SELECT own_goal, singles FROM killer_games WHERE match_id = ?", (match_id,)).fetchone()
-        return {"own_goal": bool(row["own_goal"]), "singles": bool(row["singles"])} if row else None
+                "SELECT own_goal, singles, killer_by, triple_swap, triple_life FROM killer_games WHERE match_id = ?",
+                (match_id,)).fetchone()
+        return _killer_rules(row)
 
     def killer_results(self, match_id: str) -> list:
         """The result of a Killer game: player, placement and, for the winner, the lives left."""
@@ -1883,7 +1908,8 @@ class StatsDB:
         which the player became a killer."""
         with self._lock:
             setup = self._conn.execute(
-                "SELECT own_goal, singles FROM killer_games WHERE match_id = ?", (match_id,)).fetchone()
+                "SELECT own_goal, singles, killer_by, triple_swap, triple_life FROM killer_games WHERE match_id = ?",
+                (match_id,)).fetchone()
             results = self._conn.execute(
                 "SELECT player, placement, lives_left, number FROM killer_results WHERE match_id = ?"
                 " ORDER BY placement, player", (match_id,)).fetchall()
@@ -1900,7 +1926,7 @@ class StatsDB:
                  for r in results}
         for e in events:
             actor, victim = stats.get(e["player"]), stats.get(e["victim"])
-            if e["kind"] == "killer" and actor and actor["killer_turn"] is None:
+            if e["kind"] in ("killer", "killer_singles") and actor and actor["killer_turn"] is None:
                 actor["killer_turn"] = own_turn.get(e["turn_id"])
             elif e["kind"] == "hit" and actor:
                 actor["taken"] += 1
@@ -1912,7 +1938,7 @@ class StatsDB:
             elif e["kind"] == "out" and actor and e["victim"] != e["player"]:
                 actor["knockouts"] += 1
         return {
-            "rules": {"own_goal": bool(setup["own_goal"]), "singles": bool(setup["singles"])} if setup else None,
+            "rules": _killer_rules(setup),
             "players": [{"player": r["player"], "placement": r["placement"], "number": r["number"],
                          "lives_left": r["lives_left"], "turns": count.get(r["player"], 0),
                          **stats[r["player"]]} for r in results],

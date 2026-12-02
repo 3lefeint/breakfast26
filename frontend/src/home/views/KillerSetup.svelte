@@ -2,8 +2,9 @@
   import { alertDialog } from '../../lib/confirm.js';
   import { openTv } from '../../lib/router.js';
   import { t } from '../../lib/i18n.js';
-  // Killer setup: players (order = play order, or random) and the two options. Every player gets a
-  // random number when the game starts. Local state until Start is pressed.
+  // Killer setup: players and the options in four groups: the order (bull-off around the list, or drawn), the
+  // numbers (thrown with the weak hand, or drawn), how a player becomes a killer, and the special rules (the two
+  // triple rules exclude each other). Local state until Start is pressed.
   import { players } from '../../lib/stores/players.js';
   import { apiJson } from '../../lib/api.js';
   import Toggle from '../../lib/components/Toggle.svelte';
@@ -18,9 +19,21 @@
   let bots = $state({});
   let ownGoal = $state(false);
   let singles = $state(false);
-  let bullOff = $state(true);
-  let throwNumbers = $state(true);
-  let randomOrder = $state(false);
+  let order = $state('bull_off');
+  let numbers = $state('thrown');
+  let killerBy = $state('double');
+  let tripleSwap = $state(false);
+  let tripleLife = $state(false);
+  let rev = $state(0);
+
+  const ORDERS = [['bull_off', () => t('Bull-off')], ['random', () => t('Random')]];
+  const NUMBER_WAYS = [['random', () => t('Random')], ['thrown', () => t('Weak hand')]];
+  const KILLER_WAYS = [['double', () => t('Double')], ['two_singles', () => t('2 singles in one round')],
+                       ['three_singles', () => t('3 singles across rounds')]];
+
+  // At most one triple rule: switching one on switches the other off.
+  $effect(() => { if (tripleSwap) tripleLife = false; });
+  $effect(() => { if (tripleLife) tripleSwap = false; });
 
   function toggle(name) {
     const idx = gamePlayers.indexOf(name);
@@ -46,9 +59,10 @@
 
   async function start() {
     if (gamePlayers.length < 2) { alertDialog(t('Select at least 2 players.')); return; }
-    const order = randomOrder ? shuffled(gamePlayers) : gamePlayers;
     const res = await apiJson('POST', '/api/killer/start', {
-      players: order, own_goal: ownGoal, singles, bull_off: bullOff, throw_numbers: throwNumbers, bots,
+      players: order === 'random' ? shuffled(gamePlayers) : gamePlayers, own_goal: ownGoal, singles,
+      bull_off: order === 'bull_off', throw_numbers: numbers === 'thrown', killer_by: killerBy,
+      triple_swap: tripleSwap, triple_life: tripleLife, bots,
     });
     if (res.error) { alertDialog(t(res.error)); return; }
     openTv();
@@ -58,13 +72,28 @@
 <div class="section">
   <div class="top">
     <div class="left">
-      <Toggle wide bind:checked={bullOff} label={t('Bull-off: everybody throws one dart at the bull, the closest one starts')} />
-      <Toggle wide bind:checked={throwNumbers} label={t('Throw for the numbers: everybody throws one dart with the other hand and gets the number it hits (a double makes a killer at once). Off: the numbers are drawn at random')} />
+      <!-- One switch per option; exactly one of a group is on. Switching the one that is on off is undone. -->
+      {#snippet group(title, options, value, set)}
+        <div class="section-title group-title">{title}</div>
+        <div class="group">
+          {#key rev}
+            {#each options as [key, text] (key)}
+              <Toggle wide checked={value === key} label={text()} onchange={(on) => (on ? set(key) : rev++)} />
+            {/each}
+          {/key}
+        </div>
+      {/snippet}
+      {@render group(t('Order'), ORDERS, order, (v) => (order = v))}
+      {@render group(t('Number'), NUMBER_WAYS, numbers, (v) => (numbers = v))}
+      {@render group(t('Becoming a killer'), KILLER_WAYS, killerBy, (v) => (killerBy = v))}
 
-      <Toggle wide bind:checked={singles} label={t('Singles take lives too, not only doubles (triples never do)')} />
-      <Toggle wide bind:checked={ownGoal} label={t('Own goal: a killer who hits their own number loses a life')} />
-
-      <Toggle bind:checked={randomOrder} label={t('Random order')} />
+      <div class="section-title group-title">{t('Special rules')}</div>
+      <div class="group">
+        <Toggle wide bind:checked={singles} label={t('Singles take lives too, not only doubles (triples never do)')} />
+        <Toggle wide bind:checked={ownGoal} label={t('Own goal: a killer who hits their own number loses a life')} />
+        <Toggle wide bind:checked={tripleSwap} label={t("Triple on another player's number: that player loses the killer status, or gets it. No life is taken")} />
+        <Toggle wide bind:checked={tripleLife} label={t("Triple on another player's number: that player gets a life")} />
+      </div>
 
       <div class="section-title">{t('Choose Players')}</div>
       <div class="known-chips">
@@ -99,6 +128,9 @@
 <style>
   .section { background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem; }
   .section-title { font-size: 0.8rem; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 1rem; }
+  /* The titles of the option groups are a little larger than their options, the options are indented below them. */
+  .group-title { font-size: 1rem; margin-bottom: 0.6rem; }
+  .group { padding-left: 1.25rem; margin-bottom: 0.4rem; }
   .hint { color: var(--muted); font-size: 0.75rem; text-transform: none; letter-spacing: normal; }
   .option-row { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap; }
   .option-row .label { font-size: 0.9rem; color: var(--muted); min-width: 8rem; }

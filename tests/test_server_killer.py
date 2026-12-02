@@ -34,15 +34,30 @@ def test_a_game_can_be_started_and_shows_up_in_the_state(client):
     snap = server._build_payload()["killer"]
     assert snap["active"] and snap["order"] == ["ana", "bo"]
     assert [p["lives"] for p in snap["players"]] == [3, 3]
-    assert snap["rules"] == {"own_goal": False, "singles": False, "bull_off": False, "throw_numbers": False}
+    assert snap["rules"] == {"own_goal": False, "singles": False, "bull_off": False, "throw_numbers": False,
+                                 "killer_by": "double", "triple_swap": False, "triple_life": False}
 
 
 def test_the_options_reach_the_game(client):
     c, killer, *_ = client
-    c.post("/api/killer/start", json={**START, "own_goal": True, "singles": True})
+    c.post("/api/killer/start", json={**START, "own_goal": True, "singles": True, "killer_by": "three_singles",
+                                      "triple_life": True})
     assert killer.game.own_goal is True and killer.game.singles is True
+    assert killer.game.killer_by == "three_singles" and killer.game.triple_life and not killer.game.triple_swap
     assert server._build_payload()["killer"]["setup"] == {
-        "own_goal": True, "singles": True, "bull_off": False, "throw_numbers": False}
+        "own_goal": True, "singles": True, "bull_off": False, "throw_numbers": False, "killer_by": "three_singles",
+        "triple_swap": False, "triple_life": True}
+
+
+def test_both_triple_rules_are_refused(client):
+    c, killer, *_ = client
+    res = c.post("/api/killer/start", json={**START, "triple_swap": True, "triple_life": True}).json()
+    assert res == {"error": "only one rule for a triple can be on"} and killer.game is None
+
+
+def test_an_unknown_way_to_become_a_killer_is_refused(client):
+    c, *_ = client
+    assert c.post("/api/killer/start", json={**START, "killer_by": "bull"}).status_code == 422
 
 
 def test_the_bull_off_and_the_thrown_numbers_are_on_by_default(client):

@@ -685,7 +685,9 @@ def _double_knockout(ctx):
 
 
 def _unscathed(ctx):
-    return ctx.won and len(ctx.participants) >= 3 and ctx.killer_lives_left == ctx.match["points_start"]
+    """Won without losing a life (a life given by a triple can lift the lives above the start)."""
+    return ctx.won and len(ctx.participants) >= 3 and not any(
+        e["victim"] == ctx.player and e["kind"] in ("hit", "own_goal") for e in ctx.killer_events)
 
 
 def _last_breath(ctx):

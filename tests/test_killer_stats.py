@@ -42,7 +42,8 @@ class TestMatchStats:
     def test_a_game_with_the_rules_and_what_each_player_did(self, db):
         game = game_a(db, own_goal=True)
         detail = db.match_killer_stats(game.match_id)
-        assert detail["rules"] == {"own_goal": True, "singles": False}
+        assert detail["rules"] == {"own_goal": True, "singles": False, "killer_by": "double", "triple_swap": False,
+                                   "triple_life": False}
         by = {p["player"]: p for p in detail["players"]}
         assert [p["player"] for p in detail["players"]] == ["ana", "cy", "bo"]
         assert (by["ana"]["placement"], by["ana"]["number"], by["ana"]["lives_left"]) == (1, 20, 3)

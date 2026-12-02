@@ -2,7 +2,7 @@
 
 Each player gets a number from 1 to 20 that nobody else has, and three lives. A double on
 the own number makes a player a killer, at once, so the darts that follow in the same turn can
-already attack. A killer takes one life per valid dart that hits the number of an opponent, who does
+already attack (with *killer_by* singles on the own number are a second way, see below). A killer takes one life per valid dart that hits the number of an opponent, who does
 not have to be a killer yet. At no life left a player is out and skipped. The last player left wins
 and the game ends right there, the remaining darts of the turn do not count.
 
@@ -16,11 +16,23 @@ Only one dart counts in both steps: it takes effect as it lands, and the other d
 ignored until they are pulled. (The engine itself starts with both off; the controller, the REST route and
 the setup page turn them on.)
 
-Two options, both off by default:
+*killer_by*, how a player becomes a killer besides the double on the own number, which always does:
+- `double` (default): only the double.
+- `two_singles`: two singles on the own number in one turn (a visit of three darts).
+- `three_singles`: three singles on the own number, across turns.
+Inner and outer singles count; triples and the bull do not. The count starts again at 0 when the player
+becomes a killer or loses the status through a triple (see *triple_swap*).
+
+Options, all off by default:
 - *singles*: off, only doubles take lives; on, singles take lives too. Triples never do and each dart
-  takes one life, a double does not count twice. Becoming a killer always needs a double.
+  takes one life, a double does not count twice.
 - *own goal*: a valid hit on the own number costs an active killer a life. The dart that makes the
   killer does not count.
+- *triple_swap*: any player who hits the triple of another player's number swaps that player's killer
+  status: a killer loses it, a player who is not one becomes one, at once. No life is taken.
+- *triple_life*: any player who hits the triple of another player's number gives that player a life, with no
+  upper limit. A player who is out stays out.
+At most one of the two triple options is on.
 
 The turn in progress is worked out afresh from its darts whenever one lands or is corrected, starting
 from the state at the start of the turn, so a correction by tapping changes what the turn did.
@@ -41,6 +53,8 @@ log = logging.getLogger(__name__)
 
 LIVES = 3
 MAX_PLAYERS = 20
+# How a player becomes a killer besides the double on the own number, and how many singles that takes.
+KILLER_WAYS = {"double": None, "two_singles": 2, "three_singles": 3}
 NUMBERS = range(1, 21)
 
 # The opening calls follow the match start by this long, like in Elimination, so the screen has time
@@ -54,7 +68,7 @@ class KillerGame(TurnGame):
 
     def __init__(self, players, client, base_topic, own_goal=False, singles=False, numbers=None,
                  audio=None, on_change=None, stats_db=None, rng=None, match_id=None, colors=None,
-                 bull_off=False, throw_numbers=False):
+                 bull_off=False, throw_numbers=False, killer_by="double", triple_swap=False, triple_life=False):
         """*numbers*: {player: number} to fix the numbers (for a test), else they are thrown (*throw_numbers*)
         or drawn at random. *bull_off*: the closest dart at the bull starts. *colors*:
         {player: {"color", "ring"}} for marking the numbers on the board, see player_colors.assign_colors()."""
@@ -65,6 +79,10 @@ class KillerGame(TurnGame):
             raise ValueError(f"at most {MAX_PLAYERS} players")
         if len(set(players)) != len(players):
             raise ValueError("a player can only play once")
+        if killer_by not in KILLER_WAYS:
+            raise ValueError("unknown way to become a killer")
+        if triple_swap and triple_life:
+            raise ValueError("only one rule for a triple can be on")
         rng = rng or random.Random()
         if numbers is not None:
             if set(numbers) != set(players) or len(set(numbers.values())) != len(players) \
@@ -80,12 +98,16 @@ class KillerGame(TurnGame):
         self.order = players
         self.own_goal = bool(own_goal)
         self.singles = bool(singles)
+        self.killer_by = killer_by
+        self.triple_swap = bool(triple_swap)
+        self.triple_life = bool(triple_life)
         self.numbers = dict(numbers)
         self.bull_off = bool(bull_off)
         self.throw_numbers = bool(throw_numbers)
         self.colors = colors or {}
         self.lives = {p: LIVES for p in players}
         self.killers = set()
+        self.single_hits = {p: 0 for p in players}     # singles on the own number towards a killer (killer_by)
         self.elimination_order = []      # in the order the players went out
         self.winner = None
         self.placements = {}
@@ -106,9 +128,11 @@ class KillerGame(TurnGame):
         self.bot_players = set()         # the players the computer plays: an undo takes a whole turn of theirs back
         if self.stats_db:
             self.stats_db.open_match(self.match_id, self.MODE, LIVES)
-            self.stats_db.record_killer_setup(self.match_id, self.own_goal, self.singles)
-        log.info("Game started: %s, own goal %s, singles %s, bull-off %s, thrown numbers %s",
-                 self.numbers, self.own_goal, self.singles, self.bull_off, self.throw_numbers)
+            self.stats_db.record_killer_setup(self.match_id, self.own_goal, self.singles, self.killer_by,
+                                              self.triple_swap, self.triple_life)
+        log.info("Game started: %s, own goal %s, singles %s, bull-off %s, thrown numbers %s, killer by %s, "
+                 "triple swap %s, triple life %s", self.numbers, self.own_goal, self.singles, self.bull_off,
+                 self.throw_numbers, self.killer_by, self.triple_swap, self.triple_life)
 
     # ── the rules ────────────────────────────────────────────────────────────
 
@@ -134,10 +158,11 @@ class KillerGame(TurnGame):
         events = []
         if not multiplier or number not in NUMBERS:
             return events
+        if multiplier == 3:
+            return self._triple(player, number, dart_no)
         if player not in self.killers:
-            if number == self.numbers[player] and multiplier == 2:
-                self.killers.add(player)
-                events.append(self._event("killer", dart_no, player, number=number))
+            if number == self.numbers[player]:
+                events += self._towards_killer(player, multiplier, dart_no)
             return events
         if not self._takes_a_life(multiplier):
             return events
@@ -155,6 +180,46 @@ class KillerGame(TurnGame):
             self.elimination_order.append(victim)
             events.append(self._event("out", dart_no, player, victim=victim, number=number))
         return events
+
+    def _towards_killer(self, player, multiplier, dart_no):
+        """A dart of a player who is not a killer yet on the own number: a double makes the killer, a single counts
+        towards one when the game has a way with singles."""
+        number = self.numbers[player]
+        if multiplier == 2:
+            self._make_killer(player)
+            return [self._event("killer", dart_no, player, number=number)]
+        need = KILLER_WAYS[self.killer_by]
+        if not need:
+            return []
+        self.single_hits[player] += 1
+        if self.single_hits[player] < need:
+            event = self._event("single_counted", dart_no, player, number=number)
+            event.update(count=self.single_hits[player], need=need)
+            return [event]
+        self._make_killer(player)
+        return [self._event("killer_singles", dart_no, player, number=number)]
+
+    def _make_killer(self, player):
+        self.killers.add(player)
+        self.single_hits[player] = 0
+
+    def _triple(self, player, number, dart_no):
+        """A triple takes no life. With a triple option on, a triple on the number of another player who is still in
+        swaps that player's killer status or gives them a life."""
+        owner = self._owner(number)
+        if owner is None or owner == player or self.lives[owner] == 0:
+            return []
+        if self.triple_swap:
+            if owner in self.killers:
+                self.killers.discard(owner)
+                self.single_hits[owner] = 0
+                return [self._event("killer_lost", dart_no, player, victim=owner, number=number)]
+            self._make_killer(owner)
+            return [self._event("killer_gained", dart_no, player, victim=owner, number=number)]
+        if self.triple_life:
+            self.lives[owner] += 1
+            return [self._event("life_gained", dart_no, player, victim=owner, number=number)]
+        return []
 
     def _lose_a_life(self, kind, dart_no, player, victim, number):
         self.lives[victim] -= 1
@@ -306,7 +371,7 @@ class KillerGame(TurnGame):
     def _state_of(self, player):
         """Everything that decides how the game goes on, as of now, for `player` to throw."""
         return copy.deepcopy({
-            "player": player, "lives": self.lives, "killers": sorted(self.killers),
+            "player": player, "lives": self.lives, "killers": sorted(self.killers), "single_hits": self.single_hits,
             "elimination_order": self.elimination_order, "winner": self.winner,
             "state": self.state, "placements": self.placements,
             "phase": self.phase, "numbers": self.numbers, "start_player": self.start_player, "pre": self._pre,
@@ -316,6 +381,8 @@ class KillerGame(TurnGame):
         snap = copy.deepcopy(snap)
         self.lives = snap["lives"]
         self.killers = set(snap["killers"])
+        # A game saved before the ways with singles has no count.
+        self.single_hits = snap.get("single_hits") or {p: 0 for p in snap["lives"]}
         self.elimination_order = snap["elimination_order"]
         self.winner = snap["winner"]
         self.state = snap["state"]
@@ -333,6 +400,8 @@ class KillerGame(TurnGame):
         self._load_state(self._turn_start)
         self.turn_events = []
         player = self._current
+        if self.killer_by == "two_singles" and self.phase == "playing":
+            self.single_hits[player] = 0            # the two singles have to be in one turn
         for number, throw in enumerate(self._last_throws[:3], start=1):
             self.turn_events += self._apply_dart(player, throw, number)
             if len(self.active) <= 1 or self.lives[player] == 0:
@@ -426,9 +495,15 @@ class KillerGame(TurnGame):
         out = {(e["dart"], e["victim"]) for e in events if e["kind"] == "out"}
         with self._audio_batch():
             for e in events:
-                if e["kind"] == "killer":
+                if e["kind"] in ("killer", "killer_singles"):
                     self._announce(e["player"])
                     self.audio.play("is_killer")
+                elif e["kind"] == "killer_gained":
+                    self._announce(e["victim"])
+                    self.audio.play("is_killer")
+                elif e["kind"] in ("killer_lost", "life_gained") and self.audio.has_audio(e["kind"]):
+                    self._announce(e["victim"])
+                    self.audio.play(e["kind"])
                 elif e["kind"] == "hit" and (e["dart"], e["victim"]) not in out:
                     self._announce(e["victim"])
                     self.audio.play("life_lost")
@@ -507,6 +582,8 @@ class KillerGame(TurnGame):
         self._dart_overrides = {}
         self.turn_events = []
         self._published_events = set()
+        if self.killer_by == "two_singles":
+            self.single_hits[player] = 0            # a single short of the two does not carry over to the next turn
         if self.state == "finished":
             self._record_result()
             self._publish_event("game_won", winner=self.winner)
@@ -675,12 +752,11 @@ class KillerGame(TurnGame):
             "darts": darts,
             "turn_events": list(self.turn_events),
             "lives_max": LIVES,
+            "singles_needed": KILLER_WAYS[self.killer_by],
             "phase": self.phase,
-            "rules": {"own_goal": self.own_goal, "singles": self.singles,
-                      "bull_off": self.bull_off, "throw_numbers": self.throw_numbers},
+            "rules": self.rules(),
             # What it takes to start the same game again, with new numbers.
-            "setup": {"own_goal": self.own_goal, "singles": self.singles,
-                      "bull_off": self.bull_off, "throw_numbers": self.throw_numbers},
+            "setup": self.rules(),
             "order": list(self.order),
             "elimination_order": list(self.elimination_order),
             "players": [
@@ -690,6 +766,7 @@ class KillerGame(TurnGame):
                     "bull_off_mm": round(self._pre["dist"][p] * 170) if p in self._pre["dist"] else None,
                     "lives": self.lives[p],
                     "killer": p in self.killers,
+                    "single_hits": self.single_hits.get(p, 0),
                     "out": self.lives[p] == 0,
                     "current": p == cp,
                     "placement": self.placements.get(p),
@@ -705,12 +782,17 @@ class KillerGame(TurnGame):
             },
         }
 
+    def rules(self):
+        """The options of the game, as the setup page sends them."""
+        return {"own_goal": self.own_goal, "singles": self.singles, "bull_off": self.bull_off,
+                "throw_numbers": self.throw_numbers, "killer_by": self.killer_by,
+                "triple_swap": self.triple_swap, "triple_life": self.triple_life}
+
     def _publish_state(self):
         state = {
             "state": self.state, "winner": self.winner, "current_player": self.current_player,
             "order": self.order, "phase": self.phase,
-            "rules": {"own_goal": self.own_goal, "singles": self.singles,
-                      "bull_off": self.bull_off, "throw_numbers": self.throw_numbers},
+            "rules": self.rules(),
             "players": {p: {"number": self.numbers.get(p), "lives": self.lives[p], "killer": p in self.killers}
                         for p in self.order},
         }
@@ -737,8 +819,7 @@ class KillerController(TurnGameController):
         """The turn in progress is not kept."""
         if game.state != "playing":
             return None
-        return {"players": list(game.order), "own_goal": game.own_goal, "singles": game.singles,
-                "bull_off": game.bull_off, "throw_numbers": game.throw_numbers, "colors": game.colors,
+        return {"players": list(game.order), **game.rules(), "colors": game.colors,
                 "match_id": game.match_id, "bots": dict(self.bots.levels), "state": game._turn_start}
 
     def resume(self, saved):
@@ -748,6 +829,8 @@ class KillerController(TurnGameController):
         game = KillerGame(
             saved["players"], self.mqtt_pub.client, self.base_topic, own_goal=saved["own_goal"],
             singles=saved["singles"], bull_off=saved["bull_off"], throw_numbers=saved["throw_numbers"],
+            killer_by=saved.get("killer_by", "double"), triple_swap=saved.get("triple_swap", False),
+            triple_life=saved.get("triple_life", False),
             audio=self.audio, on_change=self._on_change, colors=saved["colors"], match_id=saved["match_id"],
             stats_db=StatsWithoutBots(self.stats_db, bots) if bots and self.stats_db else self.stats_db)
         game._restore(saved["state"])
@@ -758,14 +841,16 @@ class KillerController(TurnGameController):
         game.announce_start(calls=False)
         return game
 
-    def start(self, players, own_goal=False, singles=False, bull_off=True, throw_numbers=True, bots=None):
+    def start(self, players, own_goal=False, singles=False, bull_off=True, throw_numbers=True, bots=None,
+              killer_by="double", triple_swap=False, triple_life=False):
         """Start a game. Raises ValueError for a setup that cannot be played. *bots*: {name: stage} of
         the players the computer plays (`bot.X01_LEVELS`); they are among *players*."""
         chosen = self.stats_db.player_colors() if self.stats_db else {}
         bots = {p: lv for p, lv in (bots or {}).items() if p in players}
         game = KillerGame(
             players, self.mqtt_pub.client, self.base_topic, own_goal=own_goal, singles=singles,
-            bull_off=bull_off, throw_numbers=throw_numbers,
+            bull_off=bull_off, throw_numbers=throw_numbers, killer_by=killer_by,
+            triple_swap=triple_swap, triple_life=triple_life,
             audio=self.audio, on_change=self._on_change,
             stats_db=StatsWithoutBots(self.stats_db, bots) if bots and self.stats_db else self.stats_db,
             colors=assign_colors(players, chosen))
@@ -778,4 +863,6 @@ class KillerController(TurnGameController):
     def _command_start(self, cmd):
         players = [str(p).strip() for p in cmd.get("players", []) if str(p).strip()]
         self.start(players, own_goal=bool(cmd.get("own_goal", False)), singles=bool(cmd.get("singles", False)),
-                   bull_off=bool(cmd.get("bull_off", True)), throw_numbers=bool(cmd.get("throw_numbers", True)))
+                   bull_off=bool(cmd.get("bull_off", True)), throw_numbers=bool(cmd.get("throw_numbers", True)),
+                   killer_by=str(cmd.get("killer_by", "double")), triple_swap=bool(cmd.get("triple_swap", False)),
+                   triple_life=bool(cmd.get("triple_life", False)))
