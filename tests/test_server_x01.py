@@ -113,6 +113,8 @@ def test_undo_next_and_the_corrections_work_through_the_routes(client):
     assert server._build_payload()["x01"]["players"][0]["remaining"] == 441
     assert c.post("/api/x01/correct-last-dart", json={"dart": 1, "field": "T19"}).json() == {"ok": True}
     assert server._build_payload()["x01"]["players"][0]["remaining"] == 444
+    assert c.post("/api/x01/undo").json() == {"ok": True}       # the turn goes on at its second dart
+    assert server._build_payload()["x01"]["players"][0]["remaining"] == 444
     assert c.post("/api/x01/undo").json() == {"ok": True}
     assert server._build_payload()["x01"]["players"][0]["remaining"] == 501
     assert c.post("/api/x01/undo").json() == {"error": "nothing to undo"}

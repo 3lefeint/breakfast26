@@ -336,6 +336,22 @@ class TestUndoAndCorrections:
         pull(m.game)
         assert [t["score"] for t in m.turns()] == [121] and m.game.snapshot()["current_player"] == "bo"
 
+    def test_undo_of_a_turn_pulled_after_two_darts_goes_on_at_the_third(self):
+        m = Match()
+        play(m.game, hit(20, 1), hit(20, 1))                         # a third dart was not counted
+        assert m.game.undo()
+        assert m.game.snapshot()["current_player"] == "ana" and m.scores()["ana"] == 461 and m.turns() == []
+        m.game.on_board_state(1, [hit(5, 1)])                       # it is entered at its place
+        assert m.scores()["ana"] == 456
+        pull(m.game)
+        assert [t["score"] for t in m.turns()] == [45] and m.game.snapshot()["current_player"] == "bo"
+
+    def test_undo_of_a_bust_before_the_third_dart_takes_the_dart_that_bust_back(self):
+        m = Match(start=40)
+        play(m.game, hit(20, 1), hit(20, 2))                         # 40 - 20 - 40: bust with the second dart
+        assert m.game.undo()
+        assert m.game.snapshot()["current_player"] == "ana" and m.scores()["ana"] == 20
+
     def test_undo_of_the_winning_dart_opens_the_match_without_it(self):
         m = Match(start=100)
         play(m.game, hit(20, 3), hit(20, 2))
@@ -349,7 +365,7 @@ class TestUndoAndCorrections:
         m = Match()
         play(m.game, hit(20, 1))
         play(m.game, hit(19, 1))
-        assert m.game.undo() and m.game.undo()
+        assert all(m.game.undo() for _ in range(4))              # each turn: its empty place, then its dart
         assert not m.game.undo()
         assert m.scores() == {"ana": 501, "bo": 501} and m.turns() == []
 
@@ -831,7 +847,7 @@ class TestMaxRounds:
         assert m.game.undo()
         snap = m.game.snapshot()
         assert snap["phase"] == "playing" and not snap["tiebreak"] and snap["current_player"] == "bo"
-        play(m.game, hit(20, 2))
+        play(m.game, hit(10, 2))                                    # after the 20 that stays
         assert m.game.snapshot()["winner"] == "bo"
 
     def test_a_leg_decided_by_the_bull_off_is_no_best_leg(self):
