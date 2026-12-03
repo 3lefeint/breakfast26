@@ -440,7 +440,9 @@ class X01Game(TurnGame):
         st = self._turn_start
         player = st["current"]
         res = self._result
-        self._push_history({**st, "throws": list(self._last_throws)}, turn_recorded=self.stats_db is not None)
+        # "short": the darts were pulled before the third, so the last dart of the turn is the one never counted (see _undo).
+        self._push_history({**st, "throws": list(self._last_throws), "short": res["status"] == "open" and len(self._last_throws) < 3},
+                           turn_recorded=self.stats_db is not None)
         self._last_turn_throws = list(self._last_throws)
         self._last_turn_player = player
         thrown = list(self._last_turn_throws)
@@ -724,6 +726,7 @@ class X01Game(TurnGame):
         self._load_state(snap)
         self._turn_start = copy.deepcopy(snap)
         self._turn_start.pop("throws", None)
+        self._turn_start.pop("short", None)
         self._result = None
         self._em = self._fresh_em()
         self._last_turn_throws, self._last_turn_player = [], None
@@ -750,12 +753,14 @@ class X01Game(TurnGame):
 
     def _undo(self, whole_turn=False):
         """Take the last dart of the turn in progress back, or the last turn when there is none (or `whole_turn`:
-        the relay took it back) and go on with it without its last dart."""
+        the relay took it back) and go on with it without its last dart; a turn pulled before its third dart goes on
+        with all its darts, at the place of the dart that was not counted."""
         if not whole_turn and self.phase == "playing" and self.state == "playing" and self._current_darts:
             return self._undo_open_dart_x01()
         if not self._history:
             return False
         throws = list(self._history[-1].get("throws") or [])
+        short = bool(self._history[-1].get("short")) and not whole_turn     # the relay takes a turn back as a whole
         was_finished = self.state == "finished"
         recorded = bool(self._history[-1].get("turn_recorded"))
         leg_recorded = bool(self._history[-1].get("leg_recorded"))
@@ -771,8 +776,12 @@ class X01Game(TurnGame):
             self._notify_end(None)
         if ok and throws and state_before["phase"] == "playing" and self.phase == "playing" \
                 and self.current not in self.bot_levels and (not self.online or self.is_local(self.current)):
-            self._remember_taken_back(throws)
-            self._reopen_last_turn(throws[:-1])
+            if short:                   # the turn goes on at its empty place, with every dart it counted
+                self._taken_back = {}
+                self._reopen_last_turn(throws)
+            else:
+                self._remember_taken_back(throws)
+                self._reopen_last_turn(throws[:-1])
         return ok
 
     def _undo_open_dart_x01(self):

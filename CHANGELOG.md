@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Fixed
+- X01: an undo of a turn whose darts were pulled before the third goes on at the empty place and keeps the darts that
+  counted, instead of taking the last counted dart back as well. (#228)
 - Dart detection: every correction reaches the detection as a correction of the detected dart, also after the darts were
   pulled, after an undo and on the page of a finished game; a dart entered by hand is stored as a dart that was not
   detected, and Elimination no longer stores a correction of the last turn as one. (#225)
