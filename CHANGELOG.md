@@ -10,6 +10,8 @@
   detected, and Elimination no longer stores a correction of the last turn as one. (#225)
 - Dart detection: the takeout is recognised as soon as the board is empty, also when pulling the darts moved the board a
   little, instead of holding the board for several seconds; a dart beside the board goes with the takeout. (#226)
+- Dart detection: two darts that land before the board is still again are both counted, each at its own place; the second
+  one is marked as uncertain. (#229)
 
 ## [1.18.0] - 2026-12-02
 

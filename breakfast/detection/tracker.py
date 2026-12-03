@@ -4,7 +4,7 @@ Rules (all thresholds are in `Settings` and tuned at the board):
 * The board is *moving* while the pictures change from one to the next (a hand, a flying dart, a wobbling dart). When it has
   been still for `settle_s`, it is *settled* and compared with the picture after the last settled state (`ref`).
 * A new dart: the settled picture differs from `ref` and `locate` finds the new tip. The dart count goes up, `ref` is the settled
-  picture.
+  picture. Two darts that landed within one look are both counted when two cameras show the second one as a dart of its own.
 * The darts were taken out: darts were counted, and the settled picture equals the picture of the empty board.
 * No change: `ref` follows the picture slowly, so light changes do not pile up as differences.
 The first settled picture after the start is taken as the empty board.
@@ -48,6 +48,9 @@ class Settings:
     outside_px: float = 8.0         # ... with its lower end within this many pixels of the first look in every camera (see `_outside_dart`)
     support: float = 0.10           # share of changed pixels around a counted dart (against the empty board) below which it is gone
     hidden_mm: float = 60.0         # a change the cameras disagree about is a dart behind a counted one when a camera puts it this close to that one (see `_hidden_dart`)
+    pair_mm: float = 30.0           # a second new dart in the same look must be this far from the first ...
+    pair_counted_mm: float = 25.0   # ... and from every counted dart (a wobbling one changes the picture too) ...
+    pair_area: int = 500            # ... and two cameras that agree on it must see it as a blob this big (see `_second_dart`)
     same_spot_mm: float = 10.0      # a new dart this close to a counted one may be that dart, pushed by a bounce-out ...
     new_body_ratio: float = 1.15    # ... unless the picture around it has this much more changed than when it was counted (real darts: 1.4 to 2.5)
     uncertain_margin_mm: float = 2.0    # a dart closer than this to a wire or ring is marked as uncertain ...
@@ -264,17 +267,52 @@ class BoardTracker:
             self.ref, self.ref_raw = prepared, frames
             self._handled = True
             return [Event("moved", t, self.count, info={"field": self.throws[near]["segment"]["name"], "now": result["field"]}, before=None, after=frames)]
-        throw = detector.to_throw(result)
-        throw["detection"] = self._quality(result)
-        if big:
-            throw["detection"]["uncertain"] = True
-        self.count += 1
-        self.throws.append(throw)
-        self.sup0.append(self._support_of(result["x"], result["y"], hp))
-        before, self.ref, self.ref_raw = self.ref_raw, prepared, frames
+        second = None if big else self._second_dart(result, level, masks)
+        events = []
+        for found in [result] + ([second] if second else []):
+            throw = detector.to_throw(found)
+            throw["detection"] = self._quality(found)
+            if big:
+                throw["detection"]["uncertain"] = True
+            if found is second:
+                throw["detection"].update(uncertain=True, second=True)     # the player confirms it: the third camera saw both darts as one
+            self.count += 1
+            self.throws.append(throw)
+            self.sup0.append(self._support_of(found["x"], found["y"], hp))
+            info = {**found, "changed": changed, "timing": self._timing(t)} if found is result else {**found, "changed": changed, "second": True}
+            events.append(Event("dart", t, self.count, throw=throw, info=info, before=self.ref_raw, after=frames))
+        self.ref, self.ref_raw = prepared, frames
         self._handled = True
         self.status = "takeout" if self.count >= 3 else "ready"
-        return [Event("dart", t, self.count, throw=throw, info={**result, "changed": changed, "timing": self._timing(t)}, before=before, after=frames)]
+        return events
+
+    def _second_dart(self, first, level, masks):
+        """A second dart that landed in the same look as `first` (two darts thrown fast, the board was not still in between), or None.
+        In every camera the blob of the first dart is left out and the biggest other blob with a shaft line is taken; it is a dart when
+        two cameras agree on it, each sees it as a blob of at least `pair_area`, and it is `pair_mm` from the first dart and
+        `pair_counted_mm` from every counted one. A camera that sees both darts as one blob gives no point; the position is the median
+        of the cameras that agree."""
+        if self.count + 1 >= self.s.max_darts:
+            return None
+        result = detector.locate(self.model, self.ref, level, min_cams=2, masks=masks, exclude=(first["x"], first["y"]), need_line=True)
+        if result is None or result["agree"] < 2:
+            return None
+        agree = [c for c, tip in result["tips"].items()
+                 if math.dist(tip["mm"], (result["x"], result["y"])) <= detector.AGREE_MM and tip["area"] >= self.s.pair_area]
+        if len(agree) < 2:
+            return None
+        if len(agree) < len(result["tips"]):                # the position from the cameras that agree only
+            only = {c: (m if c in agree else np.zeros_like(m)) for c, m in masks.items()}
+            result = detector.locate(self.model, self.ref, level, min_cams=2, masks=only, exclude=(first["x"], first["y"]), need_line=True)
+            if result is None or result["agree"] < 2:
+                return None
+        point = (result["x"], result["y"])
+        if math.dist(point, (first["x"], first["y"])) < self.s.pair_mm:
+            return None
+        if any(math.dist(point, (th["coords"]["x"] * 170.0, th["coords"]["y"] * 170.0)) < self.s.pair_counted_mm
+               for th in self.throws if not _not_on_board(th)):
+            return None
+        return result
 
     def _timing(self, t):
         """Where the time to a counted dart went: how long the board moved, how long it was still before the look, the work."""
