@@ -74,12 +74,16 @@ class Event:
     after: dict | None = None
 
 
+GONE_KEPT = 12                      # pulled darts kept for late corrections: the last few turns
+
+
 class BoardTracker:
     def __init__(self, model, settings=None):
         self.model = model
         self.s = settings or Settings()
         self.count = 0
         self.throws = []
+        self.gone = []              # the darts pulled lately, newest last: a correction made after the takeout still finds its dart
         self.sup0 = []              # per counted dart: its support in every camera when it was counted (see `_pushed`)
         self.ref = None             # camera -> prepared picture after the last settled state
         self.empty = None           # camera -> prepared picture of the empty board
@@ -122,8 +126,12 @@ class BoardTracker:
             frac = max(frac, float(moved.sum()) / max(1, int(m.sum())))
         return frac
 
+    def _forget(self, throws):
+        self.gone = (self.gone + list(throws))[-GONE_KEPT:]
+
     def reset(self):
         """Take the next settled picture as the empty board again (and forget the darts)."""
+        self._forget(self.throws)
         self.count, self.throws, self.sup0, self.ref, self.empty, self.empty_hp, self.ref_raw = 0, [], [], None, None, None, None
         self._missing = None
         self._big = None
@@ -306,6 +314,7 @@ class BoardTracker:
         if near is None:
             return self._unclear_change(t, frames, prepared, {"removed_share": shares, "pos": pos})
         gone = self.throws.pop(near[0])
+        self._forget([gone])
         self.sup0.pop(near[0])
         self.count -= 1
         self.ref, self.ref_raw = prepared, frames
@@ -556,6 +565,7 @@ class BoardTracker:
 
     def _takeout(self, t, frames, prepared):
         n = self.count
+        self._forget(self.throws)
         self.count, self.throws, self.sup0, self._missing, self._outside = 0, [], [], None, None
         self.ref, self.ref_raw, self.empty = prepared, frames, prepared
         self.empty_hp = {c: detector.highpass(p) for c, p in prepared.items()}

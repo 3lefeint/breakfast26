@@ -771,6 +771,7 @@ class X01Game(TurnGame):
             self._notify_end(None)
         if ok and throws and state_before["phase"] == "playing" and self.phase == "playing" \
                 and self.current not in self.bot_levels and (not self.online or self.is_local(self.current)):
+            self._remember_taken_back(throws)
             self._reopen_last_turn(throws[:-1])
         return ok
 

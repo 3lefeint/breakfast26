@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+- Dart detection: every correction reaches the detection as a correction of the detected dart, also after the darts were
+  pulled, after an undo and on the page of a finished game; a dart entered by hand is stored as a dart that was not
+  detected, and Elimination no longer stores a correction of the last turn as one. (#225)
+
 ## [1.18.0] - 2026-12-02
 
 ### Added

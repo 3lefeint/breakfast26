@@ -323,12 +323,44 @@ def _board_index(ctrl, dart_index: int):
 
 def _move_board_dart(index: int | None, field: str, point: dict | None = None):
     """Show a corrected dart at the point it was tapped at, or at the center of its new field."""
-    if index is not None and _detection_port:               # the own dart detection learns what it got wrong (a free label)
-        from urllib.parse import quote
-        where = f"&x={point['x']}&y={point['y']}" if point else ""
-        threading.Thread(target=_detection_call, args=("POST", f"/api/label?index={index}&field={quote(field)}{where}"), daemon=True).start()
     if index is not None and _game_state and _game_state.board_darts.override(index, field, point):
         push()
+
+
+def _last_turn_throw(ctrl, dart_index: int):
+    """Dart `dart_index` of the last finished turn as it is now, before a correction replaces it; None when there is none."""
+    throws = getattr(ctrl.game, "_last_turn_throws", None) if ctrl and ctrl.game else None
+    return dict(throws[dart_index]) if throws and 0 <= dart_index < len(throws) else None
+
+
+def _turn_throw(ctrl, dart_index: int):
+    """Dart `dart_index` of the turn in progress as it is now, before a correction replaces it, or the dart undo took back from
+    that place; None when there is neither."""
+    game = ctrl.game if ctrl else None
+    throws = getattr(game, "_last_throws", None) or []
+    n = min(len(throws), len(getattr(game, "_current_darts", None) or []))
+    if 0 <= dart_index < n:
+        return dict(throws[dart_index])
+    taken = game.taken_back(dart_index) if hasattr(game, "taken_back") else None    # a dart undo took back, entered again
+    return dict(taken) if taken else None
+
+
+def _label_correction(old: dict | None, field: str, point: dict | None = None):
+    """A dart was corrected: the own dart detection learns what it got wrong (a free label). A dart it counted is named by the
+    position it gave it (`old` is the dart before the correction), so the label finds it also after the darts were pulled or the
+    turn was undone; a dart it never counted, entered by hand, is an `unseen` label. A dart placed by hand before teaches nothing."""
+    if not _detection_port:
+        return
+    from urllib.parse import quote
+    coords = (old or {}).get("coords")
+    if coords and (old or {}).get("detection") is not None:
+        what = f"at=1&ax={coords['x']}&ay={coords['y']}"
+    elif not coords:
+        what = "unseen=1"
+    else:
+        return
+    where = f"&x={point['x']}&y={point['y']}" if point else ""
+    threading.Thread(target=_detection_call, daemon=True, args=("POST", f"/api/label?{what}&field={quote(field)}{where}")).start()
 
 
 async def _send_to(clients: set, data: dict):
@@ -1275,9 +1307,11 @@ async def elim_correct_dart(body: CorrectDartBody):
     log.debug("Elimination correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_elim_ctrl, body.dart - 1)
     if _elim_ctrl and _elim_ctrl.game:
         _elim_ctrl._correct(lambda game: game.correct_current_dart(body.dart - 1, body.field, body.point))
     _move_board_dart(_board_index(_elim_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -1291,8 +1325,10 @@ async def elim_correct_last_dart(body: CorrectDartBody):
         return {"error": "no active or finished game"}
     if _elim_ctrl.game.online:
         return {"error": "correcting a finished turn is not available in an online match yet"}
+    old = _last_turn_throw(_elim_ctrl, body.dart - 1)
     if not _elim_ctrl._correct(lambda game: game.correct_last_dart(body.dart - 1, body.field, body.point)):
         return {"error": "no turn to correct"}
+    _label_correction(old, body.field, body.point)
     _move_board_dart(body.dart - 1, body.field, body.point)
     return {"ok": True}
 
@@ -1379,9 +1415,11 @@ async def tb_correct_dart(body: CorrectDartBody):
     log.debug("Target Battle correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_tb_ctrl, body.dart - 1)
     if _tb_ctrl and _tb_ctrl.game:
         _tb_ctrl.game.correct_current_dart(body.dart - 1, body.field, body.point)
     _move_board_dart(_board_index(_tb_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -1476,9 +1514,11 @@ async def killer_correct_dart(body: CorrectDartBody):
     log.debug("Killer correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_killer_ctrl, body.dart - 1)
     if _killer_ctrl and _killer_ctrl.game:
         _killer_ctrl._correct(lambda game: game.correct_current_dart(body.dart - 1, body.field, body.point))
     _move_board_dart(_board_index(_killer_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -1490,8 +1530,10 @@ async def killer_correct_last_dart(body: CorrectDartBody):
         return {"error": "dart must be 1, 2, or 3"}
     if not (_killer_ctrl and _killer_ctrl.game):
         return {"error": "no active or finished game"}
+    old = _last_turn_throw(_killer_ctrl, body.dart - 1)
     if not _killer_ctrl._correct(lambda game: game.correct_last_dart(body.dart - 1, body.field, body.point)):
         return {"error": "no turn to correct"}
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -1604,9 +1646,11 @@ async def x01_correct_dart(body: CorrectDartBody):
     log.debug("X01 correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_x01_ctrl, body.dart - 1)
     if _x01_ctrl and _x01_ctrl.game:
         _x01_ctrl._correct(lambda game: game.correct_current_dart(body.dart - 1, body.field, body.point))
     _move_board_dart(_board_index(_x01_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -1618,8 +1662,10 @@ async def x01_correct_last_dart(body: CorrectDartBody):
         return {"error": "dart must be 1, 2, or 3"}
     if not (_x01_ctrl and _x01_ctrl.game):
         return {"error": "no active or finished match"}
+    old = _last_turn_throw(_x01_ctrl, body.dart - 1)
     if not _x01_ctrl._correct(lambda game: game.correct_last_dart(body.dart - 1, body.field, body.point)):
         return {"error": "no turn to correct"}
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -1801,9 +1847,11 @@ async def ft_correct_dart(body: CorrectDartBody):
     log.debug("Field Training correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_ft_ctrl, body.dart - 1)
     if _ft_ctrl and _ft_ctrl.game:
         _ft_ctrl.game.correct_current_dart(body.dart - 1, body.field, body.point)
     _move_board_dart(_board_index(_ft_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -1886,9 +1934,11 @@ async def bb_correct_dart(body: CorrectDartBody):
     log.debug("Black Belt correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_bb_ctrl, body.dart - 1)
     if _bb_ctrl and _bb_ctrl.game:
         _bb_ctrl.game.correct_current_dart(body.dart - 1, body.field, body.point)
     _move_board_dart(_board_index(_bb_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -1967,9 +2017,11 @@ async def wu_correct_dart(body: CorrectDartBody):
     log.debug("Warm-up correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_wu_ctrl, body.dart - 1)
     if _wu_ctrl and _wu_ctrl.game:
         _wu_ctrl.game.correct_current_dart(body.dart - 1, body.field, body.point)
     _move_board_dart(_board_index(_wu_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 
@@ -3347,9 +3399,11 @@ async def co_correct_dart(body: CorrectDartBody):
     log.debug("Checkout Training correct-dart requested: dart=%s field=%s", body.dart, body.field)
     if body.dart not in (1, 2, 3):
         return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_co_ctrl, body.dart - 1)
     if _co_ctrl and _co_ctrl.game:
         _co_ctrl.game.correct_current_dart(body.dart - 1, body.field, body.point)
     _move_board_dart(_board_index(_co_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
     return {"ok": True}
 
 

@@ -222,3 +222,18 @@ def test_the_computer_cannot_play_x01_alone(client):
     c, *_ = client
     body = {**START, "players": ["bot 1", "bot 3"], "bots": {"bot 1": 1, "bot 3": 3}}
     assert c.post("/api/x01/start", json=body).json() == {"error": "at least one player has to be human"}
+
+
+def test_a_dart_entered_again_after_an_undo_is_the_dart_undo_took_back(client):
+    c, x01, *_ = client
+    c.post("/api/x01/start", json=START)
+    darts = [{**hit(20, 1), "coords": {"x": 0.1 * i, "y": 0.5}, "detection": {"cams": 3}} for i in range(3)]
+    for i in range(3):
+        x01.on_board_state(i + 1, darts[:i + 1])
+    x01.on_board_state(0, [])                                     # pulled: the turn is over
+    assert c.post("/api/x01/undo").json() == {"ok": True}         # the turn goes on without its third dart
+    assert server._turn_throw(x01, 1)["coords"] == {"x": 0.1, "y": 0.5}
+    assert server._turn_throw(x01, 2)["coords"] == {"x": 0.2, "y": 0.5}
+    assert c.post("/api/x01/undo").json() == {"ok": True}         # and the second one, from the turn in progress
+    assert server._turn_throw(x01, 1)["coords"] == {"x": 0.1, "y": 0.5}
+    assert server._turn_throw(x01, 0)["coords"] == {"x": 0.0, "y": 0.5}

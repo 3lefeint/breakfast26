@@ -117,6 +117,7 @@ class TurnGame:
         self._current_darts = []     # what each dart of the turn in progress is worth
         self._dart_overrides = {}    # dart index -> a dart corrected by tapping
         self._hidden = set()         # places on the board of darts taken back by undo, ignored until the darts are pulled
+        self._taken_back = {}        # dart index -> the dart undo took back from the turn in progress (see taken_back())
         self._turn_snapshot = None   # the state before the last finished turn
         self._history = []           # stack of states before a turn, for undo()
 
@@ -291,6 +292,7 @@ class TurnGame:
         """*turn_recorded*: whether a database row was written for the turn, so that undo()
         knows whether there is one to delete (False without a stats database). *throws*: the darts that
         counted in the turn, for a game that takes them back one at a time (see _undo_by_dart())."""
+        self._taken_back = {}
         entry = {**snapshot, "turn_recorded": turn_recorded}
         if throws is not None:
             entry["throws"] = list(throws)
@@ -303,6 +305,8 @@ class TurnGame:
         if self.state != "playing" or not n:
             return False
         idx = n - 1
+        if idx < len(self._last_throws):
+            self._taken_back[idx] = dict(self._last_throws[idx])
         board_index = self.board_index(idx)
         if board_index is not None and self._board_count > 0:
             self._hidden.add(board_index)
@@ -329,11 +333,20 @@ class TurnGame:
         throws = list(self._history[-1].get("throws") or []) if self._history else []
         undone = TurnGame.undo(self)
         if undone and throws:
+            self._remember_taken_back(throws)
             self._reopen_turn(throws[:-1])
             self._publish_turn()
             self._changed()
             self._open_turn_changed()
         return undone
+
+    def _remember_taken_back(self, throws):
+        """The last dart of a turn that undo walked back, kept by its place: a dart entered there by hand is that dart again."""
+        self._taken_back = {len(throws) - 1: dict(throws[-1])}
+
+    def taken_back(self, dart_index):
+        """The dart undo took back from place `dart_index` of the turn in progress, None when there is none."""
+        return self._taken_back.get(dart_index)
 
     def _reopen_turn(self, throws):
         """Put the darts of a turn that was walked back into the turn in progress, as darts the board will not report

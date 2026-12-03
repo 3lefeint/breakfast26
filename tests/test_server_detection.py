@@ -126,15 +126,6 @@ def test_a_worker_that_waits_for_its_board_model_says_so():
     server.wire(None, None)
 
 
-def test_a_correction_is_passed_on_to_the_detection_as_a_label(worker_port):
-    import time
-    wire(worker_port)
-    server._move_board_dart(1, "T20")
-    time.sleep(0.5)
-    assert ("POST", "/api/label?index=1&field=T20") in CALLS
-    server.wire(None, None)
-
-
 def test_confirming_a_dart_goes_to_the_worker(worker_port):
     wire(worker_port)
     c = TestClient(server.app)
@@ -178,12 +169,61 @@ def test_the_numbers_of_the_corrections_come_from_the_worker(worker_port):
     server.wire(None, None)
 
 
-def test_a_correction_with_a_spot_passes_the_spot_to_the_label(worker_port):
+def _elim_turn(c, elim):
+    assert c.post("/api/elimination/start", json={"players": ["ben", "anna"], "lives": 3}).json() == {"ok": True}
+    darts = [{"segment": {"number": n, "multiplier": 1, "name": f"S{n}"}, "coords": {"x": 0.1 * i, "y": 0.5}, "detection": {"cams": 3}}
+             for i, n in enumerate((20, 1, 5))]
+    for i in range(3):
+        elim.on_board_state(i + 1, darts[:i + 1])
+    return darts
+
+
+def _labels(wait=0.5):
     import time
+    time.sleep(wait)
+    return [p for _, p in CALLS if p.startswith("/api/label")]
+
+
+def test_a_correction_names_the_dart_by_its_position(worker_port):
     wire(worker_port)
-    server._move_board_dart(0, "T20", {"x": 0.04, "y": 0.6})
-    time.sleep(0.5)
-    assert ("POST", "/api/label?index=0&field=T20&x=0.04&y=0.6") in CALLS
+    c = TestClient(server.app)
+    elim = server._elim_ctrl
+    assert c.post("/api/elimination/start", json={"players": ["ben", "anna"], "lives": 3}).json() == {"ok": True}
+    elim.on_board_state(1, [{"segment": {"number": 20, "multiplier": 1, "name": "S20"}, "coords": {"x": 0.0, "y": 0.6}, "detection": {"cams": 3}}])
+    assert c.post("/api/elimination/correct-dart", json={"dart": 1, "field": "T20", "x": 0.04, "y": 0.6}).json() == {"ok": True}
+    assert _labels() == ["/api/label?at=1&ax=0.0&ay=0.6&field=T20&x=0.04&y=0.6"]
+    CALLS.clear()
+    assert c.post("/api/elimination/correct-dart", json={"dart": 3, "field": "S5", "x": 0.2, "y": 0.5}).json() == {"ok": True}
+    assert _labels() == ["/api/label?unseen=1&field=S5&x=0.2&y=0.5"]          # the detection never counted it: entered by hand
+    CALLS.clear()
+    assert c.post("/api/elimination/correct-dart", json={"dart": 1, "field": "D20"}).json() == {"ok": True}
+    assert _labels() == []                                                     # placed by hand before: nothing to learn
+    server.wire(None, None)
+
+
+def test_a_correction_of_a_finished_turn_names_the_dart_by_its_position(worker_port):
+    wire(worker_port)
+    c = TestClient(server.app)
+    elim = server._elim_ctrl
+    _elim_turn(c, elim)
+    elim.on_board_state(0, [])                                    # the darts are pulled
+    assert c.post("/api/elimination/correct-last-dart", json={"dart": 2, "field": "T1", "x": 0.12, "y": 0.5}).json() == {"ok": True}
+    assert _labels() == ["/api/label?at=1&ax=0.1&ay=0.5&field=T1&x=0.12&y=0.5"]     # no "dart that was not detected"
+    CALLS.clear()
+    assert c.post("/api/elimination/correct-last-dart", json={"dart": 2, "field": "D1"}).json() == {"ok": True}
+    assert _labels() == []                                        # the dart was placed by hand now: nothing to learn
+    server.wire(None, None)
+
+
+def test_a_correction_after_an_undo_names_the_dart_by_its_position(worker_port):
+    wire(worker_port)
+    c = TestClient(server.app)
+    elim = server._elim_ctrl
+    _elim_turn(c, elim)
+    elim.on_board_state(0, [])                                    # pulled, then the turn is undone: it is the turn in progress again
+    assert c.post("/api/elimination/undo").json() == {"ok": True}
+    assert c.post("/api/elimination/correct-dart", json={"dart": 3, "field": "T5", "x": 0.21, "y": 0.52}).json() == {"ok": True}
+    assert _labels() == ["/api/label?at=1&ax=0.2&ay=0.5&field=T5&x=0.21&y=0.52"]
     server.wire(None, None)
 
 

@@ -119,6 +119,22 @@ def test_tracker_pulling_one_dart_is_not_a_new_dart():
     assert tr.count == 1
 
 
+def test_tracker_keeps_the_pulled_darts_for_a_late_correction():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [scene() for _ in range(20)])
+    darts = [(0, 103), (50, 100)]
+    for i in range(2):
+        events, t = run(tr, [scene(darts[:i + 1]) for _ in range(14)], start=t)
+    counted = [th["coords"] for th in tr.throws]
+    events, t = run(tr, [scene(darts[1:], hand=True)] + [scene(darts[1:]) for _ in range(14)], start=t)
+    assert [e.kind for e in events] == ["removed"] and [th["coords"] for th in tr.gone] == counted[:1]
+    events, t = run(tr, [scene(darts[1:], hand=True)] + [scene() for _ in range(14)], start=t)
+    assert [e.kind for e in events] == ["takeout"] and [th["coords"] for th in tr.gone] == counted
+    tr.gone = [{"n": i} for i in range(20)]
+    tr._forget([{"n": 20}])
+    assert len(tr.gone) == 12 and tr.gone[-1] == {"n": 20}
+
+
 def test_tracker_ignores_a_hand_that_goes_away_again():
     tr = BoardTracker(model(), Settings())
     events, t = run(tr, [scene() for _ in range(20)])
