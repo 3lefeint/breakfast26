@@ -41,6 +41,29 @@ def highpass(prepared):
     return np.clip(g - cv2.GaussianBlur(g, (0, 0), 12) + 128, 0, 255).astype(np.uint8)
 
 
+def empty_change(mask, empty_hp, current_hp, shift=2, threshold=THRESHOLD):
+    """Area in pixels of the biggest blob that differs from the empty board (both high-pass pictures, see `highpass`), when the board
+    may have moved by up to `shift` pixels: pulling the darts moves it a little, and an edge that moved one pixel is no change. Each
+    pixel is compared with the empty board around it; a dart is still a change."""
+    x, y, w, h = cv2.boundingRect(mask)                   # only the part of the picture the mask covers
+    x0, y0 = max(0, x - shift), max(0, y - shift)
+    x1, y1 = min(mask.shape[1], x + w + shift), min(mask.shape[0], y + h + shift)
+    mask, empty_hp, current_hp = mask[y0:y1, x0:x1], empty_hp[y0:y1, x0:x1], current_hp[y0:y1, x0:x1]
+    h, w = current_hp.shape[:2]
+    best = None
+    for dy in range(-shift, shift + 1):
+        for dx in range(-shift, shift + 1):
+            moved = cv2.warpAffine(empty_hp, np.float32([[1, 0, dx], [0, 1, dy]]), (w, h), borderMode=cv2.BORDER_REPLICATE)
+            d = cv2.absdiff(moved, current_hp)
+            best = d if best is None else np.minimum(best, d)
+    best = cv2.bitwise_and(best, best, mask=mask)
+    _, bw = cv2.threshold(best, threshold, 255, cv2.THRESH_BINARY)
+    bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    bw = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, np.ones((CLOSE[1], CLOSE[0]), np.uint8))
+    n, _, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
+    return max((int(stats[k, cv2.CC_STAT_AREA]) for k in range(1, n)), default=0)
+
+
 def level(mask, ref, current):
     """`current` with its brightness moved to that of `ref`: a camera whose exposure steps (a bright flight comes into the picture) turns
     the whole picture a few gray levels brighter or darker, and that is no change on the board. The step is the median difference inside

@@ -15,6 +15,7 @@ from breakfast.dartboard import SEGMENT_ORDER
 
 R_OUT = 170.0                       # outer edge of the double ring
 ANGLES = (9, 99, 189, 279)          # wires 20|1, 6|10, 3|19, 11|14 on the outer double ring, clockwise from the top
+FACE_R = 175.0                      # the board face for the empty-board check: the double ring and a few millimetres beyond
 RING_R = (170.0, 162.0, 107.0, 99.0, 15.9, 6.35)
 NOMINAL_RADII = {99.0: 99.0, 107.0: 107.0, 162.0: 162.0, 170.0: 170.0}   # triple in/out, double in/out
 
@@ -33,6 +34,7 @@ class BoardModel:
         self.radii.update({float(k): float(v) for k, v in (radii or {}).items()})
         self.cams = sorted(self.H)
         self.masks = {c: self._mask(c) for c in self.cams}
+        self.faces = {c: self._face(c) for c in self.cams}
 
     @classmethod
     def from_file(cls, path):
@@ -101,6 +103,11 @@ class BoardModel:
         m = np.zeros((h, w), np.uint8)
         m[y0:y1, x0:x1] = 255
         return m
+
+    def _face(self, cam, radius_mm=FACE_R):
+        """The board face in the picture, a little beyond the double ring: where a dart that sticks in the board shows."""
+        m = np.zeros((self.size[1], self.size[0]), np.uint8)
+        return cv2.fillPoly(m, [self.outline(cam, radius_mm)], 255)
 
     def outline(self, cam, radius_mm=None):
         """Pixel polygon of a ring of the board, for drawing overlays."""

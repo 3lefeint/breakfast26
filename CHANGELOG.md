@@ -6,6 +6,8 @@
 - Dart detection: every correction reaches the detection as a correction of the detected dart, also after the darts were
   pulled, after an undo and on the page of a finished game; a dart entered by hand is stored as a dart that was not
   detected, and Elimination no longer stores a correction of the last turn as one. (#225)
+- Dart detection: the takeout is recognised as soon as the board is empty, also when pulling the darts moved the board a
+  little, instead of holding the board for several seconds; a dart beside the board goes with the takeout. (#226)
 
 ## [1.18.0] - 2026-12-02
 
