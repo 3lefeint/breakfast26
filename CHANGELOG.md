@@ -12,6 +12,10 @@
   little, instead of holding the board for several seconds; a dart beside the board goes with the takeout. (#226)
 - Dart detection: two darts that land before the board is still again are both counted, each at its own place; the second
   one is marked as uncertain. (#229)
+- Dart detection: a dart that sticks in the surround and shakes it is counted as an uncertain miss at once instead of
+  blocking the board, so a dart thrown right after it is counted too; a dart that sticks beside the board is counted as a
+  miss after two looks, also when the change is small; a counted miss stays until the darts are pulled; the takeout is
+  recognised once the board and the surround are empty, also when the surround moved. (#233)
 
 ## [1.18.0] - 2026-12-02
 
