@@ -257,6 +257,32 @@ class Worker:
             self.out.put(state_message(self.tracker, "Dart confirmed"))
         return True
 
+    def label_at(self, at, field, point=None):
+        """A correction in Breakfast of a dart the detection counted, also after the darts were pulled or the turn was undone: the
+        dart is found by the position the detection gave it (`at`, board units), among the darts on the board and those pulled
+        lately. False when no such dart is known (counted before the tracker started)."""
+        th = next((t for t in reversed(list(self.tracker.throws) + list(getattr(self.tracker, "gone", [])))
+                   if t.get("coords") and abs(t["coords"]["x"] - at["x"]) < 1e-6 and abs(t["coords"]["y"] - at["y"]) < 1e-6), None)
+        if th is None:
+            return False
+        row = {"t": datetime.now().isoformat(timespec="seconds"), "index": None, "detected": th["segment"]["name"], "corrected": field,
+               "confirmed": False, "detection": th.get("detection"), "detected_at": th.get("coords"), **self._context()}
+        if point:
+            row["corrected_at"] = point
+        self._write_label(row)
+        self.note(f"Dart corrected: detected {row['detected']}, corrected to {field}")
+        return True
+
+    def label_unseen(self, field, point=None):
+        """A dart the detection never counted, entered by hand in Breakfast."""
+        row = {"t": datetime.now().isoformat(timespec="seconds"), "index": None, "detected": "", "corrected": field, "confirmed": False,
+               "detection": None, "detected_at": None, "unseen": True, **self._context()}
+        if point:
+            row["corrected_at"] = point
+        self._write_label(row)
+        self.note(f"Dart not counted, entered as {field}")
+        return True
+
     # ------------------------------------------------------------------ manual adjustment (the 17 points per camera)
 
     def _signature(self):
@@ -715,10 +741,14 @@ def serve(worker, port):
                 from urllib.parse import parse_qs, urlparse
                 q = parse_qs(urlparse(self.path).query)
                 index = int(q.get("index", ["-1"])[0])
-                if self.path.startswith("/api/confirm"):
+                point = {"x": float(q["x"][0]), "y": float(q["y"][0])} if "x" in q and "y" in q else None
+                if "at" in q:
+                    ok = worker.label_at({"x": float(q["ax"][0]), "y": float(q["ay"][0])}, q.get("field", [""])[0], point=point)
+                elif "unseen" in q:
+                    ok = worker.label_unseen(q.get("field", [""])[0], point=point)
+                elif self.path.startswith("/api/confirm"):
                     ok = worker.label(index, worker.tracker.throws[index]["segment"]["name"] if 0 <= index < len(worker.tracker.throws) else "", confirm=True)
                 else:
-                    point = {"x": float(q["x"][0]), "y": float(q["y"][0])} if "x" in q and "y" in q else None
                     ok = worker.label(index, q.get("field", [""])[0], point=point)
                 return self._send(200 if ok else 404, b'{"ok":true}' if ok else b'{"ok":false}', "application/json")
             else:

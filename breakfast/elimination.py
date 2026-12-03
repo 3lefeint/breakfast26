@@ -557,6 +557,7 @@ class EliminationGame(TurnGame):
             self._last_turn_player = None
             if throws and self.current_player not in self.bot_players \
                     and (not self.online or self.is_local(self.current_player)):
+                self._remember_taken_back(throws)
                 self._reopen_turn(throws[:-1])
                 self._publish_turn()
                 self._changed()

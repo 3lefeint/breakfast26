@@ -100,6 +100,21 @@ class TestWorkerLog:
         l = [json.loads(x) for x in (tmp_path / "labels.jsonl").read_text().splitlines()]
         assert len(l) == 1 and l[0]["unseen"] is True and l[0]["corrected"] == "T5" and l[0]["detected"] == ""
 
+    def test_a_correction_finds_its_dart_by_position_also_among_the_pulled_ones(self, tmp_path):
+        w = self._worker(tmp_path)
+        pulled = {"segment": {"name": "S1"}, "coords": {"x": 0.1, "y": 0.6}, "detection": {"uncertain": False, "bundle": "0000-dart"}}
+        w.tracker.gone = [pulled]
+        assert w.label_at({"x": 0.1, "y": 0.6}, "T1", {"x": 0.11, "y": 0.61}) is True
+        assert w.label_at({"x": 0.0, "y": 0.5}, "D20") is True                    # still on the board
+        assert w.label_at({"x": 0.3, "y": 0.3}, "S5") is False                    # no dart there: nothing is written
+        assert w.label_unseen("S5", {"x": 0.2, "y": 0.5}) is True                 # entered by hand
+        l = [json.loads(x) for x in (tmp_path / "labels.jsonl").read_text().splitlines()]
+        assert [(r["detected"], r["corrected"], r["index"], r.get("unseen")) for r in l] == [("S1", "T1", None, None), ("S20", "D20", None, None),
+                                                                                         ("", "S5", None, True)]
+        assert l[0]["detection"]["bundle"] == "0000-dart" and l[0]["corrected_at"] == {"x": 0.11, "y": 0.61}
+        s = labels.summarize(l)
+        assert (s["wrong"], s["unseen"]) == (2, 1)
+
     def test_a_bounce_and_a_mark_are_labels_with_their_place(self, tmp_path):
         from types import SimpleNamespace
         w = self._worker(tmp_path)
