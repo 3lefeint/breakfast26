@@ -485,6 +485,61 @@ def test_the_tip_of_a_blob_without_a_shaft_is_its_lowest_point():
     assert 380 <= tip[0] <= 440 and 298 <= tip[1] <= 304
 
 
+def test_a_blob_without_a_shaft_has_no_tip_when_a_line_is_needed():
+    before = scene()[0]
+    after = before.copy()
+    cv2.rectangle(after, (380, 290), (440, 300), (15, 15, 15), -1)
+    tip, reason = detector.find_tip(model().masks[0], detector.prepare(before), detector.prepare(after), need_line=True)
+    assert tip is None and reason == "no shaft"
+
+
+def test_locate_leaves_out_the_blob_at_an_excluded_point():
+    m = model()
+    result = detector.locate(m, prepared(scene()), prepared(scene([(0, 103), (60, 100)])), exclude=(0, 103))
+    assert abs(result["x"] - 60) < 3 and abs(result["y"] - 100) < 3 and result["cams"] == 3
+    assert detector.locate(m, prepared(scene()), prepared(scene([(0, 103)])), exclude=(0, 103)) is None
+
+
+def _two_darts_in_one_look(counted, landing, **settings):
+    """A tracker that counted `counted` one by one, then `landing` all land before the board is still again."""
+    tr, t = _board_with(counted, **settings)
+    now = counted + landing
+    events, t = run(tr, [scene(counted, hand=True), scene(now)] + [scene(now) for _ in range(12)], start=t)
+    return tr, [e for e in events if e.kind == "dart"]
+
+
+def test_two_darts_that_land_in_one_look_are_both_counted_and_the_second_is_uncertain():
+    tr, darts = _two_darts_in_one_look([], [(0, 130), (60, 100)])
+    assert [e.count for e in darts] == [1, 2] and tr.count == 2
+    points = sorted((round(e.throw["coords"]["x"] * 170), round(e.throw["coords"]["y"] * 170)) for e in darts)
+    assert abs(points[0][0]) <= 3 and abs(points[0][1] - 130) <= 3 and abs(points[1][0] - 60) <= 3 and abs(points[1][1] - 100) <= 3
+    first, second = (e.throw["detection"] for e in darts)
+    assert "second" not in first and second["second"] is True and second["uncertain"] is True
+    assert darts[1].info["second"] is True and darts[0].before is darts[1].before and darts[0].after is darts[1].after
+
+
+def test_two_darts_closer_than_the_pair_distance_stay_one():
+    tr, darts = _two_darts_in_one_look([], [(0, 130), (15, 130)])
+    assert len(darts) == 1 and tr.count == 1
+
+
+def test_a_second_dart_next_to_a_counted_one_is_not_counted():
+    # a counted dart that wobbles changes the picture at its place too: that is no second dart
+    m = model()
+    tr = BoardTracker(m, Settings())
+    tr.ref = prepared(scene())
+    now = prepared(scene([(0, 130), (60, 100)]))
+    first = detector.locate(m, tr.ref, now, exclude=(60, 100))
+    assert tr._second_dart(first, now, m.masks) is not None
+    tr.throws, tr.count = [detector.to_throw({"x": 70.0, "y": 100.0, "field": m.field(70.0, 100.0)})], 1
+    assert tr._second_dart(first, now, m.masks) is None
+
+
+def test_two_darts_in_one_look_never_go_beyond_the_most_darts_on_the_board():
+    tr, darts = _two_darts_in_one_look([(0, 103), (-60, 150)], [(0, 130), (60, 100)])
+    assert len(darts) == 1 and tr.count == 3
+
+
 def _areas_of_a_big_dart(monkeypatch, tr):
     real = detector.changed_area
     monkeypatch.setattr(detector, "changed_area", lambda *a, **k: 15000 if tr.count == 0 else real(*a, **k))

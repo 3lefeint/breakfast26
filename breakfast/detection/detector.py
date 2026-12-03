@@ -27,6 +27,7 @@ AXIS_KEEP = 5.0             # pixels farther than this from the first fit are le
 AXIS_NEAR = 3.0             # changed pixels within this of the line belong to the shaft
 AXIS_GAP = 30.0             # the shaft ends where no changed pixel follows within this many pixels along the line
 AXIS_MIN = 25               # fewer changed pixels than this give no line: the lowest point of the blob is the tip
+EXCLUDE_PX = 12             # a blob that reaches within this many pixels of an excluded point is left out (see `explain_tip`)
 
 
 def prepare(frame):
@@ -111,10 +112,11 @@ def _shaft_end(px, py):
     return (x0 + end * vx, y0 + end * vy), (x0, y0, vx, vy)
 
 
-def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA):
+def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA, exclude=None, need_line=False):
     """How the tip of the biggest changed blob is found, step by step: `changed` (the changed pixels), `blob` (the biggest blob after
     the closing), `area`, `bbox`, `line` (of the shaft, None if the blob gives none) and `tip` (None with a `reason` if there is no
-    blob that can be a dart). `before` and `after` come from `prepare`."""
+    blob that can be a dart). `before` and `after` come from `prepare`. `exclude` (a pixel): the blob around it is left out, the
+    biggest other one is taken (the second of two darts that landed in one look). `need_line`: a blob without a shaft line has no tip."""
     diff = cv2.absdiff(before, after)
     diff = cv2.bitwise_and(diff, diff, mask=mask)
     _, bw = cv2.threshold(diff, threshold, 255, cv2.THRESH_BINARY)
@@ -122,10 +124,15 @@ def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA):
     bw = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, np.ones((CLOSE[1], CLOSE[0]), np.uint8))
     n, lab, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
     out = {"changed": opened > 0, "blob": None, "area": 0, "line": None, "tip": None, "reason": None}
-    if n <= 1:
+    blobs = range(1, n)
+    if exclude is not None:
+        x, y = int(round(exclude[0])), int(round(exclude[1]))
+        near = lab[max(0, y - EXCLUDE_PX):max(0, y + EXCLUDE_PX + 1), max(0, x - EXCLUDE_PX):max(0, x + EXCLUDE_PX + 1)]
+        blobs = [k for k in blobs if k not in set(np.unique(near).tolist())]
+    if not blobs:
         out["reason"] = "no change"
         return out
-    k = max(range(1, n), key=lambda q: int(stats[q, cv2.CC_STAT_AREA]))
+    k = max(blobs, key=lambda q: int(stats[q, cv2.CC_STAT_AREA]))
     out["blob"], out["area"] = lab == k, int(stats[k, cv2.CC_STAT_AREA])
     out["bbox"] = [int(stats[k, 0]), int(stats[k, 1]), int(stats[k, 2]), int(stats[k, 3])]
     if out["area"] < min_area:
@@ -133,6 +140,9 @@ def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA):
         return out
     py, px = np.nonzero(out["blob"] & out["changed"])
     end = _shaft_end(px, py)
+    if end is None and need_line:
+        out["reason"] = "no shaft"
+        return out
     if end is None:
         ys, xs = np.nonzero(out["blob"])
         ymax = ys.max()
@@ -142,10 +152,10 @@ def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA):
     return out
 
 
-def find_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA):
+def find_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA, exclude=None, need_line=False):
     """(tip pixel, info) of the biggest changed blob, or (None, reason). `before` and `after` come from `prepare`. The tip is the
-    lower end of the shaft (`_shaft_end`); a blob that gives no line has it at its lowest point."""
-    found = explain_tip(mask, before, after, threshold, min_area)
+    lower end of the shaft (`_shaft_end`); a blob that gives no line has it at its lowest point. `exclude`, `need_line`: see `explain_tip`."""
+    found = explain_tip(mask, before, after, threshold, min_area, exclude, need_line)
     if found["tip"] is None:
         return None, found["reason"]
     return found["tip"], {"area": found["area"], "bbox": found["bbox"]}
@@ -192,15 +202,17 @@ def _fuse_weighted(items):
     return (float(x[0]), float(x[1])), float(math.sqrt(np.trace(cov) / 2)), len(keep)
 
 
-def locate(model, befores, afters, min_cams=1, masks=None):
+def locate(model, befores, afters, min_cams=1, masks=None, exclude=None, need_line=False):
     """The new dart between two picture sets (camera -> prepared picture). Returns a dict with `x`, `y` (mm), `field`, the
     `sigma` of the position, `margin` (distance to the nearest field boundary), `cams` (cameras that saw it), `off` (cameras
     that put it off the board) and `tips`; or None if fewer than `min_cams` cameras saw a new dart. `masks` (camera -> mask)
-    replaces the areas of the board model: the parts of a picture to look at."""
+    replaces the areas of the board model: the parts of a picture to look at. `exclude` (a board point in mm): in every camera the
+    blob at that point is left out, and `need_line` takes only blobs with a shaft line (see `explain_tip`)."""
     pts, tips = [], {}
     masks = masks or model.masks
     for cam in model.cams:
-        tip, info = find_tip(masks[cam], befores[cam], afters[cam])
+        avoid = None if exclude is None else model.to_pixel(cam, *exclude)
+        tip, info = find_tip(masks[cam], befores[cam], afters[cam], exclude=avoid, need_line=need_line)
         if tip is None:
             continue
         mm = model.to_board(cam, *tip)
