@@ -676,3 +676,125 @@ def test_the_debug_view_without_marks_gives_the_plain_picture_of_every_camera():
     from breakfast.detection import debug
     m, frames = model(), scene([(0, 130)])
     assert sorted(debug.plain(m, frames)) == [0, 1, 2]
+
+
+def _surround(frames, dx=0, hand=False):
+    """The pictures with bright rings in the surround (outside the board face), moved by `dx` pixels: a dart that sticks in the
+    surround shakes it. `hand`: an arm in front of the surround, above the board."""
+    m, out = model(), {}
+    for c, f in frames.items():
+        drawn = f.copy()
+        for r in (300, 315, 330, 345):
+            cv2.circle(drawn, (400 + dx, 330 + dx), r, (235, 235, 235), 3)
+        if hand:
+            cv2.rectangle(drawn, (150, 0), (650, 45), (60, 90, 200), -1)
+        around = (m.masks[c] > 0) & (m.faces[c] == 0)
+        out[c] = np.where(around[..., None], drawn, f)
+    return out
+
+
+def test_a_dart_that_shakes_the_surround_is_a_miss_at_once_and_the_board_is_not_blocked():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [_surround(scene()) for _ in range(20)])
+    events, t = run(tr, [_surround(scene(), dx=2) for _ in range(14)], start=t)
+    assert [e.kind for e in events] == ["dart"] and tr.count == 1 and tr.status == "ready"
+    d = events[0].throw["detection"]
+    assert events[0].throw["segment"]["name"] == "M20" and d["uncertain"] and d["outside"] and d["surround"]
+    events, t = run(tr, [_surround(scene([(0, 103)]), dx=2) for _ in range(14)], start=t)     # the next dart is counted as usual
+    assert [e.kind for e in events] == ["dart"] and events[0].throw["segment"]["name"] == "T20" and tr.count == 2
+
+
+def test_a_dart_on_the_board_in_the_same_look_as_the_shaken_surround_is_counted_a_moment_later():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [_surround(scene()) for _ in range(20)])
+    events, t = run(tr, [_surround(scene([(0, 103)]), dx=2) for _ in range(80)], start=t)
+    assert [e.throw["segment"]["name"] for e in events if e.kind == "dart"] == ["M20", "T20"] and tr.count == 2
+    assert events[-1].throw["detection"]["recounted"]
+
+
+def test_an_arm_in_front_of_the_surround_still_blocks_the_board():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [_surround(scene()) for _ in range(20)])
+    events, t = run(tr, [_surround(scene(), hand=True) for _ in range(14)], start=t)
+    assert events == [] and tr.count == 0 and tr.status == "blocked"
+
+
+def test_the_darts_pulled_after_the_surround_moved_again_are_a_takeout():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [_surround(scene()) for _ in range(20)])
+    events, t = run(tr, [_surround(scene([(0, 103)])) for _ in range(14)], start=t)
+    events, t = run(tr, [_surround(scene(), dx=2) for _ in range(14)], start=t)       # the board itself was not moved
+    assert [e.kind for e in events] == ["takeout"] and tr.count == 0
+
+
+def test_the_empty_board_check_does_not_grow_a_change_at_the_edge_of_the_mask():
+    mask = np.zeros((H, W), np.uint8)
+    cv2.circle(mask, (400, 300), 150, 255, -1)
+    empty = detector.highpass(prepared(scene())[0])
+    areas = []
+    for y in (300, 446):                                          # the middle of the mask and its lower edge
+        current = empty.copy()
+        current[y - 3:y + 3, 397:403] = 255
+        areas.append(detector.empty_change(mask, empty, current, 3))
+    assert areas[1] <= areas[0] + 10
+
+
+def test_a_miss_that_sticks_in_the_surround_is_no_takeout_until_it_is_pulled():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [_surround(scene()) for _ in range(20)])
+    tr.throws.append({"segment": {"name": "M20"}, "coords": {"x": 0.0, "y": 1.25}, "detection": {}})     # counted beside the board
+    tr.sup0.append({})
+    tr.count = 1
+    stuck = {c: f.copy() for c, f in _surround(scene()).items()}
+    for f in stuck.values():
+        cv2.line(f, (300, 2), (330, 44), (15, 15, 15), 7)                    # the dart in the surround, above the board
+    events, t = run(tr, [scene(hand=True)] + [_surround(stuck, dx=2) for _ in range(14)], start=t)
+    assert [e.kind for e in events if e.kind == "takeout"] == [] and tr.count >= 1
+    events, t = run(tr, [scene(hand=True)] + [_surround(scene(), dx=2) for _ in range(14)], start=t)
+    assert [e.kind for e in events] == ["takeout"] and tr.count == 0
+
+
+def _beside_the_board(monkeypatch):
+    """`locate` as for a dart in the surround, outside the plane of the board: every camera puts it beside the board, each at
+    another place."""
+    real = detector.locate
+
+    def locate(*a, **k):
+        r = real(*a, **k)
+        if r is None:
+            return None
+        return {**r, "field": "0", "agree": 1, "off": r["cams"], "spread": 300.0}
+    monkeypatch.setattr(detector, "locate", locate)
+
+
+def test_a_small_change_every_camera_puts_beside_the_board_is_a_miss_after_two_looks(monkeypatch):
+    tr, t = _board_with([(0, 103)])
+    _beside_the_board(monkeypatch)
+    events, t = run(tr, [scene([(0, 103), (60, 60)]) for _ in range(20)], start=t)
+    darts = [e for e in events if e.kind == "dart"]
+    assert len(darts) == 1 and tr.count == 2 and not [e for e in events if e.kind == "unclear"]
+    d = darts[0].throw["detection"]
+    assert darts[0].throw["segment"]["name"] == "M20" and d["uncertain"] and d["outside"] and darts[0].info["why"] == "beside the board"
+
+
+def test_a_dart_pulled_out_of_the_surround_is_no_new_miss(monkeypatch):
+    tr, t = _board_with([(0, 103), (60, 60)])
+    _beside_the_board(monkeypatch)
+    events, t = run(tr, [scene([(0, 103)]) for _ in range(20)], start=t)     # the second one goes: nothing appeared
+    assert not [e for e in events if e.kind == "dart"]
+
+
+def test_a_counted_miss_is_not_checked_against_the_pictures_at_its_guessed_place():
+    tr, t = _board_with([(0, 103)])
+    tr.throws[0]["segment"] = {"name": "M7", "number": 7, "bed": "Outside", "multiplier": 0}   # a miss the cameras put beside the board
+    tr.throws[0]["coords"] = {"x": -0.68, "y": -1.28}                                          # where nothing of it shows
+    events, t = run(tr, [scene([(0, 103)], hand=True)] + [scene([(0, 103)]) for _ in range(20)], start=t)
+    assert not [e for e in events if e.kind in ("removed", "takeout")] and tr.count == 1
+
+
+def test_a_counted_miss_goes_with_the_last_dart_on_the_board():
+    tr, t = _board_with([(0, 103), (40, -60)])
+    tr.throws[1]["segment"] = {"name": "M7", "number": 7, "bed": "Outside", "multiplier": 0}
+    tr.throws[1]["coords"] = {"x": -0.68, "y": -1.28}
+    events, t = run(tr, [scene(hand=True)] + [scene() for _ in range(20)], start=t)
+    assert tr.count == 0 and "takeout" in [e.kind for e in events]

@@ -46,9 +46,12 @@ def empty_change(mask, empty_hp, current_hp, shift=2, threshold=THRESHOLD):
     """Area in pixels of the biggest blob that differs from the empty board (both high-pass pictures, see `highpass`), when the board
     may have moved by up to `shift` pixels: pulling the darts moves it a little, and an edge that moved one pixel is no change. Each
     pixel is compared with the empty board around it; a dart is still a change."""
-    x, y, w, h = cv2.boundingRect(mask)                   # only the part of the picture the mask covers
-    x0, y0 = max(0, x - shift), max(0, y - shift)
-    x1, y1 = min(mask.shape[1], x + w + shift), min(mask.shape[0], y + h + shift)
+    # only the part of the picture the mask covers, with a margin wider than the closing: the closing takes the edge of the cut as
+    # changed, and a blob that reaches a cut too close to the mask grows there
+    x, y, w, h = cv2.boundingRect(mask)
+    m = shift + max(CLOSE)
+    x0, y0 = max(0, x - m), max(0, y - m)
+    x1, y1 = min(mask.shape[1], x + w + m), min(mask.shape[0], y + h + m)
     mask, empty_hp, current_hp = mask[y0:y1, x0:x1], empty_hp[y0:y1, x0:x1], current_hp[y0:y1, x0:x1]
     h, w = current_hp.shape[:2]
     best = None

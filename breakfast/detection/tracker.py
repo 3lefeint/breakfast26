@@ -5,7 +5,10 @@ Rules (all thresholds are in `Settings` and tuned at the board):
   been still for `settle_s`, it is *settled* and compared with the picture after the last settled state (`ref`).
 * A new dart: the settled picture differs from `ref` and `locate` finds the new tip. The dart count goes up, `ref` is the settled
   picture. Two darts that landed within one look are both counted when two cameras show the second one as a dart of its own.
-* The darts were taken out: darts were counted, and the settled picture equals the picture of the empty board.
+* The darts were taken out: darts were counted, and the settled picture equals the empty one: the board, and the surround even when
+  it moved a few pixels (a dart that sticks in it is still in it).
+* The surround moved (a dart that sticks in it shakes it): a big change outside the board that is gone when the picture may move
+  by a few pixels, and no hand on the board. The picture is the new reference at once and the dart is counted as a miss.
 * No change: `ref` follows the picture slowly, so light changes do not pile up as differences.
 The first settled picture after the start is taken as the empty board.
 """
@@ -29,10 +32,16 @@ def _is_bounce(throw):
 
 
 def _not_on_board(throw):
-    """A dart that has no sure place on the board to check the pictures at: a bounce, a dart that sticks beside the board, or one
-    whose tip another dart hides (its place is a guess)."""
+    """A dart that has no sure place on the board to check the pictures at: a bounce, a dart that sticks beside the board, a miss
+    the cameras put beside the board, or one whose tip another dart hides (its place is a guess)."""
     d = throw.get("detection") or {}
-    return bool(d.get("bounce") or d.get("outside") or d.get("hidden"))
+    return bool(d.get("bounce") or d.get("outside") or d.get("hidden") or _guessed_miss(throw))
+
+
+def _guessed_miss(throw):
+    """A miss the cameras put beside the board (not a bounce, not one that sticks beside it): its place is a guess."""
+    d = throw.get("detection") or {}
+    return not (throw.get("segment") or {}).get("multiplier", 1) and not (d.get("bounce") or d.get("outside") or d.get("hidden"))
 
 
 @dataclass
@@ -44,7 +53,7 @@ class Settings:
     min_area: int = detector.MIN_AREA
     max_area: int = 13000           # a changed blob bigger than this in two cameras (or twice as big in one) is a hand or an arm ...
     big_dart_looks: int = 2         # ... unless the cameras put a dart at the same place in this many looks in a row (see `_big_dart`)
-    outside_looks: int = 4          # looks in a row (about 0.3 s apart) that must show the same change beside the board before it is a miss ...
+    outside_looks: int = 2          # looks in a row (about 0.3 s apart) that must show the same change beside the board before it is a miss ...
     outside_px: float = 8.0         # ... with its lower end within this many pixels of the first look in every camera (see `_outside_dart`)
     support: float = 0.10           # share of changed pixels around a counted dart (against the empty board) below which it is gone
     hidden_mm: float = 60.0         # a change the cameras disagree about is a dart behind a counted one when a camera puts it this close to that one (see `_hidden_dart`)
@@ -63,7 +72,9 @@ class Settings:
     recount_window_px: tuple = (40, 150, 20)    # around a counted dart's tip: pixels to each side, up and down that a dart already accounts for
     max_darts: int = 3              # a recount never goes beyond this many darts on the board
     empty_area: int = 300           # a still board that differs from the empty one by less than this in every camera is empty: the takeout ...
-    empty_shift_px: int = 2         # ... when the board may have moved by this many pixels (pulling the darts moves it a little)
+    empty_shift_px: int = 3         # ... when the board may have moved by this many pixels (pulling the darts moves it a little)
+    surround_shift_px: int = 3      # a change in the surround that is gone when it may move by this many pixels is a moved surround
+    surround_empty_px: int = 4      # the surround is empty again (the takeout) when it differs from the empty one by less than `empty_area` at this shift
     exposure: int = 0               # camera exposure time (100 microseconds), 0 = the camera's automatic (the cameras apply it, not the tracker)
     white_balance: int = 0          # camera white balance (Kelvin), 0 = the camera's automatic
 
@@ -109,12 +120,14 @@ class BoardTracker:
         self._big = None            # [x_mm, y_mm, looks]: where a big change looks like a dart close to a camera, and for how many looks
         self._hidden = None         # [x_mm, y_mm, looks]: where a change the cameras disagree about may be a dart behind a counted one
         self._outside = None        # [camera -> lower end of the change (pixels), looks]: a change all cameras put beside the board
+        self._outside_tries = 0     # looks at a small change beside the board that did not stay in place (see `_small_outside`)
         self._blocked = 0           # looks in a row at a board that something is in the way of
         self._block = None          # the block that is going on: {t0, looks, info, frames}
         self._block_hit = False
         self.status = "starting"
         small = {c: cv2.resize(m, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_NEAREST) > 0 for c, m in model.masks.items()}
         self._small_mask = small
+        self._surround = {c: cv2.bitwise_and(m, cv2.bitwise_not(model.faces[c])) for c, m in model.masks.items()}   # the picture around the board
 
     # ------------------------------------------------------------------ helpers
 
@@ -201,15 +214,17 @@ class BoardTracker:
             return [Event("baseline", t, 0, info={"note": "empty board taken"}, after=frames)]
         hp = {c: detector.highpass(p) for c, p in prepared.items()}
         if any(not _is_bounce(th) for th in self.throws):   # the darts were taken out (checked first: three darts that go are a big change)
-            if self._face_empty(hp):                        # every dart goes, also one beside the board
+            if self._face_empty(hp) and self._surround_empty(hp):          # every dart goes, also one beside the board
                 return self._takeout(t, frames, prepared)
-            gone = {c: detector.changed_area(self.model.masks[c], self.empty_hp[c], hp[c]) for c in prepared}
-            if self._is_empty(gone):
+            gone = {c: detector.changed_area(self.model.faces[c], self.empty_hp[c], hp[c]) for c in prepared}
+            if self._is_empty(gone) and self._surround_empty(hp):
                 return self._takeout(t, frames, prepared)
         # against `ref` the pictures are compared at its brightness: a camera whose exposure steps is no change on the board
         level = {c: detector.level(self.model.masks[c], self.ref[c], p) for c, p in prepared.items()}
         changed = {c: detector.changed_area(self.model.masks[c], self.ref[c], level[c]) for c in prepared}
         big = sum(1 for a in changed.values() if a > self.s.max_area) >= 2
+        if big and self._surround_moved(hp):
+            return self._surround_miss(t, frames, prepared, changed)
         if big:
             dart = self._big_dart(changed, level)
             if dart is None:
@@ -245,6 +260,9 @@ class BoardTracker:
                 self._blocked = waited
                 return self._outside_or_blocked(t, frames, prepared, result, {"changed": changed, "spread": round(result["spread"], 1),
                                                                               "why": "the cameras disagree: a hand or an arm"})
+            outside = self._small_outside(t, frames, prepared, hp, result, seen, changed)
+            if outside is not None:
+                return outside
             hidden = self._hidden_dart(t, frames, prepared, hp, result, seen, changed)
             if hidden is not None:
                 return hidden
@@ -459,23 +477,83 @@ class BoardTracker:
             self._outside = [tips, 1]
         return self._outside[1] >= self.s.outside_looks
 
+    def _small_outside(self, t, frames, prepared, hp, result, seen, changed):
+        """A small change on a still board that every camera that sees it puts beside the board, each at another place: a dart that
+        sticks in the surround, outside the plane of the board. None: it is not one (or it did not stay in place, so it goes the
+        usual way). []: look again. Else the event of the miss, counted when it stayed in place for `outside_looks` looks (see
+        `_outside_dart`) and something appeared in two cameras (a dart pulled out of the surround is no new miss)."""
+        if result["off"] < result["cams"] or self.count >= self.s.max_darts:
+            self._outside_tries = 0
+            return None
+        appeared = sum(1 for c in seen if detector.appeared(self.model.masks[c], self.ref[c], self.empty_hp[c], hp[c],
+                                                            ref_hp=detector.highpass(self.ref[c])) >= 0.5)
+        if appeared < 2:
+            self._outside_tries = 0
+            return None
+        if self._outside_dart(result):
+            self._outside_tries = 0
+            return self._miss(t, frames, prepared, {"cams": result["cams"], "agree": result["agree"]},
+                              {**result, "outside": True, "changed": changed, "why": "beside the board"})
+        self._outside_tries += 1
+        if self._outside_tries > self.s.outside_looks + 1:     # it does not stay in place: not a dart that sticks
+            self._outside_tries = 0
+            return None
+        self._handled = False
+        self._retry_at = t + 0.3
+        return []
+
     def _outside_or_blocked(self, t, frames, prepared, result, info):
         """A change that looks like a hand or an arm: the board is blocked, unless it is a dart beside the board (`_outside_dart`). That one
         is counted as a miss and marked as uncertain. It has no place on the board, so nothing checks it against the pictures; it goes
         with the takeout, when the board looks empty again."""
         if not self._outside_dart(result):
             return self._blocked_board(t, frames, prepared, info)
-        self._outside, self._blocked, self._unclear = None, 0, 0
+        return self._miss(t, frames, prepared, {"cams": result["cams"], "agree": result["agree"]},
+                          {**result, "outside": True, **info, "why": "beside the board"})
+
+    def _miss(self, t, frames, prepared, detection, info):
+        """Counts a dart that sticks beside the board as a miss, marked as uncertain; the picture is the new reference."""
+        self._outside, self._blocked, self._unclear, self._big = None, 0, 0, None
         throw = {"segment": {"name": "M20", "number": 20, "bed": "Outside", "multiplier": 0}, "coords": dict(BOUNCE_COORDS),
-                 "detection": {"uncertain": True, "outside": True, "cams": result["cams"], "agree": result["agree"]}}
+                 "detection": {"uncertain": True, "outside": True, **detection}}
         self.count += 1
         self.throws.append(throw)
         self.sup0.append(None)
         before, self.ref, self.ref_raw = self.ref_raw, prepared, frames
         self._handled = True
         self.status = "takeout" if self.count >= 3 else "ready"
-        return [Event("dart", t, self.count, throw=throw, info={**result, "outside": True, **info, "why": "beside the board"},
-                      before=before, after=frames)]
+        return [Event("dart", t, self.count, throw=throw, info=info, before=before, after=frames)]
+
+    def _surround_moved(self, hp):
+        """Whether a big change is the surround that moved (a dart that sticks in it shakes it), not a hand or an arm: outside the board
+        a camera sees a change as big as a hand, it is gone in all but one camera when either picture may move by `surround_shift_px` (the
+        camera that sees the dart itself keeps it), and no camera sees a hand on the board. The board does not move with the surround,
+        and the light of the surround on it is no change in the high-pass pictures."""
+        ref_hp = {c: detector.highpass(p) for c, p in self.ref.items()}
+        if any(detector.changed_area(self.model.faces[c], ref_hp[c], hp[c]) > self.s.max_area for c in hp):
+            return False
+        if not any(detector.changed_area(self._surround[c], ref_hp[c], hp[c]) > self.s.max_area for c in hp):
+            return False
+        # quiet in both directions: an edge that only moved is gone either way, a plain sleeve in front of the surround is not (beside
+        # it the old picture holds a pixel as bright as the sleeve, but the sleeve holds nothing like the old picture)
+        shift = self.s.surround_shift_px
+        quiet = sum(1 for c in hp if detector.empty_change(self._surround[c], ref_hp[c], hp[c], shift) < self.s.empty_area
+                    and detector.empty_change(self._surround[c], hp[c], ref_hp[c], shift) < self.s.empty_area)
+        return quiet >= max(1, len(hp) - 1)
+
+    def _surround_miss(self, t, frames, prepared, changed):
+        """The surround moved: the dart that sticks in it is a miss, and the picture is the new reference at once. A dart that landed
+        on the board in the same look is counted by `_recount` a moment later (the board alone is compared with the empty one)."""
+        info = {"changed": changed, "outside": True, "surround": True, "why": "the surround moved"}
+        if self.count >= self.s.max_darts:
+            self.ref, self.ref_raw = prepared, frames
+            self._big, self._blocked = None, 0
+            events = [Event("unclear", t, self.count, info={**info, "accepted": True}, after=frames)]
+        else:
+            events = self._miss(t, frames, prepared, {"surround": True}, info)
+        self._handled = False                               # look again soon: `_recount` needs its looks
+        self._retry_at = t + 0.3
+        return events
 
     def _blocked_board(self, t, frames, prepared, info):
         """Something is in the way (a hand, an arm): wait and look again, `ref` stays. After `patience` looks the picture is taken as
@@ -522,6 +600,11 @@ class BoardTracker:
                 events.append(th)
         if not events:
             return []
+        if not any(not _not_on_board(th) for th in keep):     # the last dart on the board went: a miss counted only by its guessed
+            guessed = [i for i, th in enumerate(keep) if _guessed_miss(th)]   # place goes with it (the darts were pulled)
+            events += [keep[i] for i in guessed]
+            keep_sup = [sup for i, sup in enumerate(keep_sup) if i not in guessed]
+            keep = [th for i, th in enumerate(keep) if i not in guessed]
         self.throws, self.sup0 = keep, keep_sup
         self.count = len(keep)
         self.ref, self.ref_raw = prepared, frames           # the picture as it is now: the missing darts are no new change
@@ -546,7 +629,7 @@ class BoardTracker:
         h, w = self.model.size[1], self.model.size[0]
         masks = {}
         for c in self.model.cams:
-            m = self.model.masks[c].copy()
+            m = self.model.faces[c].copy()                  # the board only: a tip is always on it, and the surround may have moved
             for th in self.throws:
                 px, py = self.model.to_pixel(c, th["coords"]["x"] * 170.0, th["coords"]["y"] * 170.0)
                 m[max(0, int(py - up)):min(h, int(py + down)), max(0, int(px - left)):min(w, int(px + left))] = 0
@@ -616,6 +699,14 @@ class BoardTracker:
         if not self._face_seen or not any(not _not_on_board(th) for th in self.throws):
             return False
         return self._face_quiet(hp)
+
+    def _surround_empty(self, hp):
+        """No dart sticks in the surround any more: in every camera it looks like the empty one, also when it moved by up to
+        `surround_empty_px` (a dart that hits it or is pulled out of it shakes it), compared in both directions (see `_surround_moved`).
+        Every camera: a dart in the surround may show in one camera only."""
+        shift = self.s.surround_empty_px
+        return all(detector.empty_change(self._surround[c], self.empty_hp[c], hp[c], shift) < self.s.empty_area
+                   and detector.empty_change(self._surround[c], hp[c], self.empty_hp[c], shift) < self.s.empty_area for c in hp)
 
     def _is_empty(self, gone):
         """The board looks like the empty one: all but at most one camera see no difference (one camera may see a reflection or a
