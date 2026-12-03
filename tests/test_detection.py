@@ -135,6 +135,46 @@ def test_tracker_keeps_the_pulled_darts_for_a_late_correction():
     assert len(tr.gone) == 12 and tr.gone[-1] == {"n": 20}
 
 
+def shifted(frames, dx=1, dy=1):
+    """The pictures of a board that moved a little (pulling the darts does that)."""
+    return {c: np.roll(np.roll(f, dy, axis=0), dx, axis=1) for c, f in frames.items()}
+
+
+def test_the_empty_board_check_allows_a_board_that_moved_a_little():
+    m = model()
+    hp = {c: detector.highpass(p) for c, p in prepared(scene()).items()}
+    moved = {c: detector.highpass(p) for c, p in prepared(shifted(scene())).items()}
+    dart = {c: detector.highpass(p) for c, p in prepared(scene([(0, 103)])).items()}
+    assert all(detector.empty_change(m.faces[c], hp[c], moved[c]) < Settings().empty_area for c in m.cams)
+    assert all(detector.empty_change(m.faces[c], hp[c], dart[c]) >= Settings().empty_area for c in m.cams)
+
+
+def test_tracker_sees_the_takeout_when_pulling_moved_the_board_and_a_dart_beside_it_goes_too():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [scene() for _ in range(20)])
+    darts = [(0, 103), (50, 100)]
+    for i in range(2):
+        events, t = run(tr, [scene(darts[:i + 1]) for _ in range(14)], start=t)
+    beside = {"segment": {"name": "M20"}, "coords": {"x": 0.0, "y": 1.2}, "detection": {"outside": True}}
+    tr.throws.append(beside)
+    tr.sup0.append({})
+    tr.count += 1
+    events, t = run(tr, [scene(darts, hand=True)] + [shifted(scene()) for _ in range(14)], start=t)
+    assert [e.kind for e in events] == ["takeout"] and tr.count == 0 and tr.gone[-1] is beside
+
+
+def test_a_dart_that_does_not_show_on_the_board_face_is_no_takeout():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [scene() for _ in range(20)])
+    tr.throws.append({"segment": {"name": "M20"}, "coords": {"x": 0.0, "y": 1.15}, "detection": {}})   # a dart high in the number ring
+    tr.sup0.append({})
+    tr.count = 1
+    empty = {c: detector.highpass(p) for c, p in prepared(scene()).items()}
+    assert not tr._face_empty(empty)
+    tr._face_seen = True                                          # a dart that showed on the face: its going is a takeout
+    assert tr._face_empty(empty)
+
+
 def test_tracker_ignores_a_hand_that_goes_away_again():
     tr = BoardTracker(model(), Settings())
     events, t = run(tr, [scene() for _ in range(20)])
@@ -519,6 +559,7 @@ def test_level_takes_the_step_of_the_whole_picture_out_and_leaves_the_dart():
 def test_a_takeout_read_as_one_dart_pulled_out_does_not_leave_the_others_counted(monkeypatch):
     tr, t = _board_with([(0, 103), (50, 100), (-60, 150)])
     monkeypatch.setattr(tr, "_is_empty", lambda gone: False)        # the look comes too early: the board does not pass as empty yet
+    monkeypatch.setattr(tr, "_face_empty", lambda hp: False)
     events, t = run(tr, [scene([(0, 103), (50, 100), (-60, 150)], hand=True)] + [scene() for _ in range(14)], start=t)
     assert events[0].kind == "removed" and events[-1].kind == "takeout"
     assert tr.count == 0 and tr.status == "ready"

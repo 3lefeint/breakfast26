@@ -59,6 +59,8 @@ class Settings:
     recount_looks: int = 2          # settled looks in a row that must show it at the same place
     recount_window_px: tuple = (40, 150, 20)    # around a counted dart's tip: pixels to each side, up and down that a dart already accounts for
     max_darts: int = 3              # a recount never goes beyond this many darts on the board
+    empty_area: int = 300           # a still board that differs from the empty one by less than this in every camera is empty: the takeout ...
+    empty_shift_px: int = 2         # ... when the board may have moved by this many pixels (pulling the darts moves it a little)
     exposure: int = 0               # camera exposure time (100 microseconds), 0 = the camera's automatic (the cameras apply it, not the tracker)
     white_balance: int = 0          # camera white balance (Kelvin), 0 = the camera's automatic
 
@@ -83,6 +85,7 @@ class BoardTracker:
         self.s = settings or Settings()
         self.count = 0
         self.throws = []
+        self._face_seen = False     # a counted dart showed on the board face since it was last empty (see `_face_empty`)
         self.gone = []              # the darts pulled lately, newest last: a correction made after the takeout still finds its dart
         self.sup0 = []              # per counted dart: its support in every camera when it was counted (see `_pushed`)
         self.ref = None             # camera -> prepared picture after the last settled state
@@ -132,6 +135,7 @@ class BoardTracker:
     def reset(self):
         """Take the next settled picture as the empty board again (and forget the darts)."""
         self._forget(self.throws)
+        self._face_seen = False
         self.count, self.throws, self.sup0, self.ref, self.empty, self.empty_hp, self.ref_raw = 0, [], [], None, None, None, None
         self._missing = None
         self._big = None
@@ -159,6 +163,10 @@ class BoardTracker:
             return []
         self._block_hit = False
         events = self._settled(t, frames)
+        if not self.count:
+            self._face_seen = False
+        elif not self._face_seen and any(e.kind == "dart" for e in events):
+            self._face_seen = not self._face_quiet({c: detector.highpass(p) for c, p in self.ref.items()})
         if self._block is not None and not self._block_hit:
             events = self._end_block(t) + events
         why = next((e.info["why"] for e in events if e.info.get("why")), self._block["info"].get("why") if self._block else None)
@@ -190,6 +198,8 @@ class BoardTracker:
             return [Event("baseline", t, 0, info={"note": "empty board taken"}, after=frames)]
         hp = {c: detector.highpass(p) for c, p in prepared.items()}
         if any(not _is_bounce(th) for th in self.throws):   # the darts were taken out (checked first: three darts that go are a big change)
+            if self._face_empty(hp):                        # every dart goes, also one beside the board
+                return self._takeout(t, frames, prepared)
             gone = {c: detector.changed_area(self.model.masks[c], self.empty_hp[c], hp[c]) for c in prepared}
             if self._is_empty(gone):
                 return self._takeout(t, frames, prepared)
@@ -557,6 +567,18 @@ class BoardTracker:
         self.status = "takeout" if self.count >= 3 else "ready"
         return throw
 
+    def _face_quiet(self, hp):
+        """The board face looks like the empty one in every camera, also when pulling the darts moved the board a little."""
+        return all(detector.empty_change(self.model.faces[c], self.empty_hp[c], hp[c], self.s.empty_shift_px) < self.s.empty_area
+                   for c in hp)
+
+    def _face_empty(self, hp):
+        """The darts were taken out: the face is quiet again after a counted dart had changed it. A dart in the number ring may not
+        show on the face at all, and a dart beside the board or a bounce never does: they alone never make a takeout."""
+        if not self._face_seen or not any(not _not_on_board(th) for th in self.throws):
+            return False
+        return self._face_quiet(hp)
+
     def _is_empty(self, gone):
         """The board looks like the empty one: all but at most one camera see no difference (one camera may see a reflection or a
         shadow)."""
@@ -565,6 +587,7 @@ class BoardTracker:
 
     def _takeout(self, t, frames, prepared):
         n = self.count
+        self._face_seen = False
         self._forget(self.throws)
         self.count, self.throws, self.sup0, self._missing, self._outside = 0, [], [], None, None
         self.ref, self.ref_raw, self.empty = prepared, frames, prepared
