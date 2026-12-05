@@ -1,4 +1,4 @@
-"""A computer opponent for the turn games (Elimination, Killer, X01).
+"""A computer opponent for the turn games (Elimination, Killer, Cricket, X01).
 
 A bot throws like the board reports: its darts reach the game through the same
 `on_board_state(count, throws)` as the darts of a real board, so the TV view, the voice calls,
@@ -201,6 +201,62 @@ def aim_killer(game, player, rng, thrower=None):
     return f"{kind}{game.numbers[target]}"
 
 
+# How often a weak bot picks a poor target in Cricket on top of its scatter, by stage: it plays less cleverly, not only
+# less accurately. Stages without an entry always pick the target of the tactics.
+CRICKET_POOR_TARGET = {1: 0.2, 2: 0.1}
+
+
+def _cricket_field(number):
+    return "50" if number == 25 else f"T{number}"
+
+
+def aim_cricket(game, player, rng, thrower=None):
+    """The bull in the bull-off. In the game the tactics of the variant:
+    - Standard and Tactics: behind on points, it scores on a number it has closed and an opponent still has open;
+      otherwise it closes its highest open number (20 down, the bull last).
+    - Cut-Throat: ahead on points (worse in this variant), it closes; otherwise it scores on a number that only the
+      leader (the fewest points) still has open.
+    - No Score: it only closes.
+    Stages 1 and 2 sometimes (`CRICKET_POOR_TARGET`) pick a poor target instead: a number it has closed that scores
+    nothing, or a lower open number instead of the highest."""
+    if game.phase == "bull_off":
+        return "50"
+    side = game.so.side_of(player)
+    sides = range(len(game.so.sides))
+    others = [s for s in sides if s != side]
+    numbers = list(game.numbers)
+    open_own = [n for n in numbers if game._open_for(side, n)]
+    scorable = [n for n in numbers if not game._open_for(side, n) and any(game._open_for(s, n) for s in others)]
+    level = getattr(thrower, "level", None)
+    if rng.random() < CRICKET_POOR_TARGET.get(level, 0):
+        dead = [n for n in numbers if not game._open_for(side, n) and n not in scorable]
+        lower = open_own[1:]
+        poor = dead + lower
+        if poor:
+            return _cricket_field(rng.choice(poor))
+    target = None
+    if game.variant in ("standard", "tactics") and others:
+        if game.points[side] < max(game.points[s] for s in others) and scorable:
+            target = scorable[0]
+    elif game.variant == "cut_throat" and others:
+        fewest = min(game.points[s] for s in others)
+        if game.points[side] <= fewest or not open_own:
+            leaders = [s for s in others if game.points[s] == fewest]
+            only_leader = [n for n in scorable if all(game._open_for(s, n) == (s in leaders) for s in others)]
+            if only_leader:
+                target = only_leader[0]
+            elif not open_own and scorable:
+                target = scorable[0]
+    if target is None:
+        target = open_own[0] if open_own else (scorable[0] if scorable else numbers[0])
+    return _cricket_field(target)
+
+
+def darts_cricket(game):
+    """In the bull-off only the first dart of a visit counts."""
+    return 3 if game.phase == "playing" else 1
+
+
 _BY_VALUE = {}
 for _field in cr._FIELDS:
     _BY_VALUE.setdefault(cr._VALUES[_field], []).append(_field)
@@ -395,6 +451,10 @@ class StatsWithoutBots:
 
     def record_killer_results(self, match_id, results):
         self._db.record_killer_results(match_id, [r for r in results if r[0] not in self._bots])
+
+    def record_sides(self, match_id, sides):
+        """A bot is no player of the stats: its side keeps its place, without it."""
+        self._db.record_sides(match_id, [[p for p in side if p not in self._bots] for side in sides])
 
 
 # ── playing a turn ───────────────────────────────────────────────────────────

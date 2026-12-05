@@ -27,7 +27,7 @@ import logging
 import random
 import threading
 
-from .bot import StatsWithoutBots, stage_for_level
+from .bot import X01_SCATTER_MM, StatsWithoutBots, aim_cricket, darts_cricket, stage_for_level
 from .turn_game import TurnGame, TurnGameController, parse_field
 from .turn_match import MAX_SIDES, SideOrder, make_sides, side_name
 
@@ -596,6 +596,10 @@ class CricketGame(TurnGame):
 class CricketController(TurnGameController):
     TOPIC = "cricket"
     RESUME_MODE = "Cricket"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._init_bots(aim_cricket, darts_cricket, scatter=X01_SCATTER_MM)
 
     def _dump(self, game):
         """The turn in progress is not kept."""

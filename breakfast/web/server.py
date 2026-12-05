@@ -223,7 +223,8 @@ def _build_payload() -> dict:
     else:
         killer_snap = None
     if _cricket_ctrl and _cricket_ctrl.game:
-        cricket_snap = {**_cricket_ctrl.game.snapshot(), "bot_paused": _cricket_ctrl.bot_paused}
+        cricket_snap = {**_cricket_ctrl.game.snapshot(), "bot_paused": _cricket_ctrl.bot_paused,
+                        "bot_levels": dict(_cricket_ctrl.bots.levels)}
     elif _cricket_ctrl:
         cricket_snap = {"active": False}
     else:
