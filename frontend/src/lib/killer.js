@@ -64,7 +64,7 @@ export function eventText(e) {
     case 'own_goal': return t('{who} own goal, {lives} left', { who, lives: e.lives });
     case 'out': return t('{victim} is out', { victim });
     case 'bull_off': return t('{who}: {distance} mm from the bull', { who, distance: e.distance });
-    case 'bull_off_tie': return t('Tied for the closest, they throw again');
+    case 'bull_off_tie': return t('Tied, they throw again for the place');
     case 'starts': return t('{who} starts', { who });
     case 'number': return t('{who} gets {number}', { who, number: e.number });
     case 'again': return e.reason === 'taken' ? t('{number} is taken, {who} throws again', { number: e.number, who }) : t('No number, {who} throws again', { who });

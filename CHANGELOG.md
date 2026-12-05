@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Fixed
+- Killer: the bull-off sets the whole order by distance, the closest one first, and players tied for any place throw
+  again for it; the numbers and the game follow that order. (#242)
 - X01: an undo of a turn whose darts were pulled before the third goes on at the empty place and keeps the darts that
   counted, instead of taking the last counted dart back as well. (#228)
 - Dart detection: every correction reaches the detection as a correction of the detected dart, also after the darts were

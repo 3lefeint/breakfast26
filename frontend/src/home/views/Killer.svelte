@@ -21,7 +21,7 @@
     <p>{t('Everyone gets a number and three lives. A double on your own number makes you a killer, from then on you take one life from an opponent with every double on their number. Last one standing wins.')}</p>
     <p><strong>{t('Game settings:')}</strong></p>
     <ul>
-      <li><strong>{t('Order')}:</strong> {t('Bull-off: everybody throws one dart at the bull, the closest one starts and the list goes on from there. Random: the order is drawn.')}</li>
+      <li><strong>{t('Order')}:</strong> {t('Bull-off: everybody throws one dart at the bull, the closest one starts and the others follow by distance. Random: the order is drawn.')}</li>
       <li><strong>{t('Number')}:</strong> {t('Weak hand: everybody throws one dart with the other hand, in the order of the game, and gets the number it hits; a double makes a killer at once. Random: the numbers are drawn.')}</li>
       <li><strong>{t('Becoming a killer')}:</strong> {t('A double on your own number always makes you a killer. With 2 singles in one round or 3 singles across rounds, singles on your own number count too (inner and outer; triples and the bull do not).')}</li>
       <li><strong>{t('Singles')}:</strong> {t('Singles take lives too, not only doubles (triples never do).')}</li>
