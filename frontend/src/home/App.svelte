@@ -25,6 +25,7 @@
   import CheckoutQuiz from './views/CheckoutQuiz.svelte';
   import SetupShots from './views/SetupShots.svelte';
   import Killer from './views/Killer.svelte';
+  import Cricket from './views/Cricket.svelte';
   import X01 from './views/X01.svelte';
   import Tournament from './views/Tournament.svelte';
   import Players from './views/Players.svelte';
@@ -209,6 +210,8 @@
             <TargetBattle />
           {:else if $route === 'killer'}
             <Killer />
+          {:else if $route === 'cricket'}
+            <Cricket />
           {:else if $route === 'x01'}
             <X01 />
           {:else if $route === 'tournament'}

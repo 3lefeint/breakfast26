@@ -71,6 +71,7 @@ _game_state = None
 _elim_ctrl = None
 _tb_ctrl = None
 _killer_ctrl = None
+_cricket_ctrl = None
 _x01_ctrl = None
 _tournament_ctrl = None
 _resume_offers = None
@@ -130,8 +131,9 @@ def wire(game_state, elim_ctrl,
          stats_tracker=None, mqtt_pub=None, config_path=None,
          audio_engine=None, dev_demo=None,
          tb_ctrl=None, killer_ctrl=None, ft_ctrl=None, bb_ctrl=None, co_ctrl=None, x01_ctrl=None, tournament_ctrl=None,
-         wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None, detection_dir: str | None = None):
-    global _detection_port, _detection_dir, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _stats_tracker, \
+         wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None, detection_dir: str | None = None,
+         cricket_ctrl=None):
+    global _detection_port, _detection_dir, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _cricket_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _stats_tracker, \
             _stats_db, _mqtt_pub, _config_path, _audio_engine, \
             _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _cloud_matches, _cloud_names, _cloud_packs, _elim_beat_hint, _streamdeck
     _detection_port = detection_port
@@ -141,6 +143,7 @@ def wire(game_state, elim_ctrl,
     _elim_ctrl = elim_ctrl
     _tb_ctrl = tb_ctrl
     _killer_ctrl = killer_ctrl
+    _cricket_ctrl = cricket_ctrl
     _x01_ctrl = x01_ctrl
     _tournament_ctrl = tournament_ctrl
     _resume_offers = resume_offers
@@ -219,6 +222,12 @@ def _build_payload() -> dict:
         killer_snap = {"active": False}
     else:
         killer_snap = None
+    if _cricket_ctrl and _cricket_ctrl.game:
+        cricket_snap = {**_cricket_ctrl.game.snapshot(), "bot_paused": _cricket_ctrl.bot_paused}
+    elif _cricket_ctrl:
+        cricket_snap = {"active": False}
+    else:
+        cricket_snap = None
     if _x01_ctrl and _x01_ctrl.game:
         x01_snap = {**_x01_ctrl.game.snapshot(), "bot_paused": _x01_ctrl.bot_paused}
     elif _x01_ctrl:
@@ -260,6 +269,7 @@ def _build_payload() -> dict:
         "elimination_beat_hint": _elim_beat_hint,
         "target_battle": tb_snap,
         "killer": killer_snap,
+        "cricket": cricket_snap,
         "x01": x01_snap,
         "tournament": _tournament_ctrl.snapshot() if _tournament_ctrl else None,
         "field_training": ft_snap,
@@ -288,10 +298,11 @@ def _build_payload() -> dict:
 
 def _running_game():
     """The game in play that a restart or an update would end: {"mode", "resumable"}, None when there is none. A
-    match of X01, Elimination or Killer is saved and offered again after the restart."""
+    match of X01, Elimination, Killer or Cricket is saved and offered again after the restart."""
     if _tournament_ctrl and _tournament_ctrl.running:
         return {"mode": "Tournament", "resumable": True}
-    for mode, ctrl in (("X01", _x01_ctrl), ("Elimination", _elim_ctrl), ("Killer", _killer_ctrl)):
+    for mode, ctrl in (("X01", _x01_ctrl), ("Elimination", _elim_ctrl), ("Killer", _killer_ctrl),
+                      ("Cricket", _cricket_ctrl)):
         game = ctrl.game if ctrl else None
         if game and game.state == "playing":
             return {"mode": mode, "resumable": not getattr(game, "online", None)}
@@ -306,7 +317,7 @@ def _board_view_darts():
     """The darts to draw on the board of a game view: those the board reports (none without a board
     connection) plus those of the turn in progress that were entered by hand."""
     darts = (_game_state.board_darts.snapshot() if _game_state else None) or []
-    for ctrl in (_x01_ctrl, _elim_ctrl, _tb_ctrl, _killer_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl):
+    for ctrl in (_x01_ctrl, _elim_ctrl, _tb_ctrl, _killer_ctrl, _cricket_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl):
         game = ctrl.game if ctrl else None
         manual = game.manual_darts() if game and hasattr(game, "manual_darts") else []
         for index, dart in manual:
@@ -639,6 +650,7 @@ def _local_game():
     for ctrl, handlers in ((_x01_ctrl, (x01_undo, x01_next, x01_stop, x01_correct_dart)),
                            (_elim_ctrl, (elim_undo, elim_next, elim_stop, elim_correct_dart)),
                            (_killer_ctrl, (killer_undo, killer_next, killer_stop, killer_correct_dart)),
+                           (_cricket_ctrl, (cricket_undo, cricket_next, cricket_stop, cricket_correct_dart)),
                            (_tb_ctrl, (tb_undo, tb_next, tb_stop, tb_correct_dart)),
                            (_ft_ctrl, (ft_undo, ft_next, ft_stop, ft_correct_dart)),
                            (_co_ctrl, (co_undo, co_next, co_stop, co_correct_dart)),
@@ -1238,6 +1250,8 @@ async def elim_start(body: StartBody):
         return {"error": "a Target Battle is running, cancel it first"}
     if _killer_ctrl and _killer_ctrl.active:
         return {"error": "a Killer game is running, cancel it first"}
+    if _cricket_ctrl and _cricket_ctrl.active:
+        return {"error": "a Cricket game is running, cancel it first"}
     if _ft_ctrl and _ft_ctrl.active:
         return {"error": "a Field Training run is open, cancel it first"}
     if _bb_ctrl and _bb_ctrl.active:
@@ -1363,6 +1377,8 @@ async def tb_start(body: TargetBattleStartBody):
         return {"error": "an Elimination game is running, cancel it first"}
     if _killer_ctrl and _killer_ctrl.active:
         return {"error": "a Killer game is running, cancel it first"}
+    if _cricket_ctrl and _cricket_ctrl.active:
+        return {"error": "a Cricket game is running, cancel it first"}
     if _ft_ctrl and _ft_ctrl.active:
         return {"error": "a Field Training run is open, cancel it first"}
     if _bb_ctrl and _bb_ctrl.active:
@@ -1457,6 +1473,8 @@ async def killer_start(body: KillerStartBody):
         return {"error": "an Elimination game is running, cancel it first"}
     if _tb_ctrl and _tb_ctrl.active:
         return {"error": "a Target Battle is running, cancel it first"}
+    if _cricket_ctrl and _cricket_ctrl.active:
+        return {"error": "a Cricket game is running, cancel it first"}
     if _ft_ctrl and _ft_ctrl.active:
         return {"error": "a Field Training run is open, cancel it first"}
     if _bb_ctrl and _bb_ctrl.active:
@@ -1554,6 +1572,122 @@ async def killer_throw_dart(body: CorrectDartBody):
     return {"ok": True}
 
 
+# ── REST: cricket ─────────────────────────────────────────────────────────────
+
+class CricketStartBody(BaseModel):
+    players: list[PlayerName] = []     # the players in throwing order, without teams
+    teams: list[list[PlayerName]] | None = None     # teams of equal size instead of players
+    variant: Literal["standard", "cut_throat", "no_score", "tactics"] = "standard"
+    legs: int = 1                      # legs to win
+    bull_off: bool = True              # the closest dart at the bull starts, else the order of the list
+    max_rounds: int | None = None      # after this many rounds the best score wins the leg; None is no limit
+    bots: dict[PlayerName, int] = {}   # name -> stage 1 to 5 of the players the computer plays (not in teams)
+
+
+@app.post("/api/cricket/start")
+async def cricket_start(body: CricketStartBody):
+    log.debug("Cricket start requested: players=%s teams=%s variant=%s", body.players, body.teams, body.variant)
+    if not _cricket_ctrl:
+        return {"error": "no cricket controller"}
+    if _online and _online.active:
+        return {"error": "an online match is open, leave it first"}
+    if (error := _x01_guard()):
+        return error
+    for ctrl, message in ((_elim_ctrl, "an Elimination game is running, cancel it first"),
+                          (_tb_ctrl, "a Target Battle is running, cancel it first"),
+                          (_killer_ctrl, "a Killer game is running, cancel it first"),
+                          (_ft_ctrl, "a Field Training run is open, cancel it first"),
+                          (_bb_ctrl, "a Black Belt run is open, cancel it first"),
+                          (_wu_ctrl, "a Warm-up run is open, cancel it first"),
+                          (_co_ctrl, "a Checkout Training run is open, cancel it first")):
+        if ctrl and ctrl.active:
+            return {"error": message}
+    teams = [[p.strip() for p in team if p.strip()] for team in body.teams] if body.teams else None
+    players = [p.strip() for p in body.players if p.strip()]
+    if teams and body.bots:
+        return {"error": "no computer players in teams"}
+    bots, error = _check_bots(players, body.bots, X01_LEVELS)
+    if error:
+        return {"error": error}
+    try:
+        _cricket_ctrl.start(players, variant=body.variant, legs=body.legs, bull_off=body.bull_off, teams=teams,
+                            max_rounds=body.max_rounds, bots=bots)
+    except ValueError as e:
+        return {"error": str(e)}
+    return {"ok": True}
+
+
+@app.post("/api/cricket/stop")
+async def cricket_stop():
+    if _cricket_ctrl:
+        _cricket_ctrl.stop()
+    return {"ok": True}
+
+
+@app.post("/api/cricket/undo")
+async def cricket_undo():
+    if not (_cricket_ctrl and _cricket_ctrl.game):
+        return {"error": "no active or finished game"}
+    if not _cricket_ctrl.undo():
+        return {"error": "nothing to undo"}
+    return {"ok": True}
+
+
+@app.post("/api/cricket/next")
+async def cricket_next():
+    """End the turn by hand, like pulling the darts from the board."""
+    if not (_cricket_ctrl and _cricket_ctrl.game):
+        return {"error": "no active game"}
+    if not _cricket_ctrl.next_turn():
+        return {"error": "no turn to end"}
+    return {"ok": True}
+
+
+@app.post("/api/cricket/continue-bot")
+async def cricket_continue_bot():
+    """Let the bot that is held after an undo or a correction play on."""
+    if not (_cricket_ctrl and _cricket_ctrl.release_bots()):
+        return {"error": "no bot is paused"}
+    return {"ok": True}
+
+
+@app.post("/api/cricket/correct-dart")
+async def cricket_correct_dart(body: CorrectDartBody):
+    """Correct a dart of the turn in progress."""
+    if body.dart not in (1, 2, 3):
+        return {"error": "dart must be 1, 2, or 3"}
+    old = _turn_throw(_cricket_ctrl, body.dart - 1)
+    if _cricket_ctrl and _cricket_ctrl.game:
+        _cricket_ctrl._correct(lambda game: game.correct_current_dart(body.dart - 1, body.field, body.point))
+    _move_board_dart(_board_index(_cricket_ctrl, body.dart - 1), body.field, body.point)
+    _label_correction(old, body.field, body.point)
+    return {"ok": True}
+
+
+@app.post("/api/cricket/correct-last-dart")
+async def cricket_correct_last_dart(body: CorrectDartBody):
+    """Correct a dart of the last finished turn, also after it ended a leg or the match."""
+    if body.dart not in (1, 2, 3):
+        return {"error": "dart must be 1, 2, or 3"}
+    if not (_cricket_ctrl and _cricket_ctrl.game):
+        return {"error": "no active or finished game"}
+    old = _last_turn_throw(_cricket_ctrl, body.dart - 1)
+    if not _cricket_ctrl._correct(lambda game: game.correct_last_dart(body.dart - 1, body.field, body.point)):
+        return {"error": "no turn to correct"}
+    _label_correction(old, body.field, body.point)
+    return {"ok": True}
+
+
+@app.post("/api/cricket/throw-dart")
+async def cricket_throw_dart(body: CorrectDartBody):
+    """Enter the bull-off dart by hand for the player who is up (see CricketGame.throw_before_game)."""
+    if not (_cricket_ctrl and _cricket_ctrl.game):
+        return {"error": "no active game"}
+    if not _cricket_ctrl.game.throw_before_game(body.field, body.point):
+        return {"error": "no dart can be set now"}
+    return {"ok": True}
+
+
 # ── REST: X01 played in Breakfast ─────────────────────────────────────────────
 
 class X01StartBody(BaseModel):
@@ -1581,6 +1715,7 @@ async def x01_start(body: X01StartBody):
     for ctrl, message in ((_elim_ctrl, "an Elimination game is running, cancel it first"),
                           (_tb_ctrl, "a Target Battle is running, cancel it first"),
                           (_killer_ctrl, "a Killer game is running, cancel it first"),
+                          (_cricket_ctrl, "a Cricket game is running, cancel it first"),
                           (_ft_ctrl, "a Field Training run is open, cancel it first"),
                           (_bb_ctrl, "a Black Belt run is open, cancel it first"),
                           (_wu_ctrl, "a Warm-up run is open, cancel it first"),
@@ -1732,6 +1867,7 @@ def _tournament_blocked():
     for ctrl, message in ((_elim_ctrl, "an Elimination game is running, cancel it first"),
                           (_tb_ctrl, "a Target Battle is running, cancel it first"),
                           (_killer_ctrl, "a Killer game is running, cancel it first"),
+                          (_cricket_ctrl, "a Cricket game is running, cancel it first"),
                           (_ft_ctrl, "a Field Training run is open, cancel it first"),
                           (_bb_ctrl, "a Black Belt run is open, cancel it first"),
                           (_wu_ctrl, "a Warm-up run is open, cancel it first"),
@@ -1926,6 +2062,8 @@ async def ft_start(body: FieldTrainingStartBody):
         return {"error": "a Target Battle is running, cancel it first"}
     if _killer_ctrl and _killer_ctrl.active:
         return {"error": "a Killer game is running, cancel it first"}
+    if _cricket_ctrl and _cricket_ctrl.active:
+        return {"error": "a Cricket game is running, cancel it first"}
     if _bb_ctrl and _bb_ctrl.active:
         return {"error": "a Black Belt run is open, cancel it first"}
     if _wu_ctrl and _wu_ctrl.active:
@@ -2013,6 +2151,8 @@ async def bb_start(body: BlackBeltStartBody):
         return {"error": "a Target Battle is running, cancel it first"}
     if _killer_ctrl and _killer_ctrl.active:
         return {"error": "a Killer game is running, cancel it first"}
+    if _cricket_ctrl and _cricket_ctrl.active:
+        return {"error": "a Cricket game is running, cancel it first"}
     if _ft_ctrl and _ft_ctrl.active:
         return {"error": "a Field Training run is open, cancel it first"}
     if _co_ctrl and _co_ctrl.active:
@@ -2097,6 +2237,7 @@ async def wu_start(body: WarmUpStartBody):
     for ctrl, message in ((_elim_ctrl, "an Elimination game is running, cancel it first"),
                           (_tb_ctrl, "a Target Battle is running, cancel it first"),
                           (_killer_ctrl, "a Killer game is running, cancel it first"),
+                          (_cricket_ctrl, "a Cricket game is running, cancel it first"),
                           (_ft_ctrl, "a Field Training run is open, cancel it first"),
                           (_bb_ctrl, "a Black Belt run is open, cancel it first"),
                           (_co_ctrl, "a Checkout Training run is open, cancel it first")):
@@ -2773,7 +2914,7 @@ async def stats_match(match_id: str):
 
 def _running_match_ids() -> set:
     """The ids of the matches in play now."""
-    ctrls = (_elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl)
+    ctrls = (_elim_ctrl, _tb_ctrl, _killer_ctrl, _cricket_ctrl, _x01_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl)
     ids = {c.game.match_id for c in ctrls if c and c.active}
     if _game_state and _game_state.match_started and _stats_tracker:
         ids.add(getattr(_stats_tracker, "_match_id", None))
@@ -3279,6 +3420,7 @@ async def co_start(body: CheckoutTrainingStartBody):
     for ctrl, message in ((_elim_ctrl, "an Elimination game is running, cancel it first"),
                           (_tb_ctrl, "a Target Battle is running, cancel it first"),
                           (_killer_ctrl, "a Killer game is running, cancel it first"),
+                          (_cricket_ctrl, "a Cricket game is running, cancel it first"),
                           (_ft_ctrl, "a Field Training run is open, cancel it first"),
                           (_bb_ctrl, "a Black Belt run is open, cancel it first"),
                           (_wu_ctrl, "a Warm-up run is open, cancel it first")):
@@ -3574,6 +3716,7 @@ _API_GROUPS = [
     ("X01", "The X01 game.", ("/api/x01",)),
     ("Elimination", "The Elimination game.", ("/api/elimination",)),
     ("Killer", "The Killer game.", ("/api/killer",)),
+    ("Cricket", "The Cricket game.", ("/api/cricket",)),
     ("Target Battle", "The Target Battle game.", ("/api/target-battle",)),
     ("Field Training", "The Field Training drill.", ("/api/field-training",)),
     ("Black Belt", "The Black Belt drill.", ("/api/black-belt",)),
@@ -4302,7 +4445,7 @@ async def set_player_color(name: str, body: ColorBody):
 
 def _a_game_is_running() -> bool:
     """A match is being played, in any mode: names are in use in memory then."""
-    ctrls = (_elim_ctrl, _tb_ctrl, _killer_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl)
+    ctrls = (_elim_ctrl, _tb_ctrl, _killer_ctrl, _cricket_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl)
     return any(c and c.active for c in ctrls) or bool(_game_state and _game_state.match_started)
 
 

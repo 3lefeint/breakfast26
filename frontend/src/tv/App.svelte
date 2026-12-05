@@ -7,6 +7,8 @@
   import { elimination } from '../lib/stores/elimination.js';
   import { targetBattle } from '../lib/stores/targetBattle.js';
   import { killer } from '../lib/stores/killer.js';
+  import { cricket } from '../lib/stores/cricket.js';
+  import { roundInfo as cricketRound } from '../lib/cricket.js';
   import { x01Own } from '../lib/stores/x01Own.js';
   import { tournament } from '../lib/stores/tournament.js';
   import { matchName } from '../lib/tournament.js';
@@ -35,6 +37,8 @@
   import TargetBattleFinishedTv from './views/TargetBattleFinishedTv.svelte';
   import KillerTv from './views/KillerTv.svelte';
   import KillerFinishedTv from './views/KillerFinishedTv.svelte';
+  import CricketTv from './views/CricketTv.svelte';
+  import CricketFinishedTv from './views/CricketFinishedTv.svelte';
   import FieldTrainingTv from './views/FieldTrainingTv.svelte';
   import FieldTrainingFinishedTv from './views/FieldTrainingFinishedTv.svelte';
   import BlackBeltTv from './views/BlackBeltTv.svelte';
@@ -81,6 +85,8 @@
       return `${t('Target Battle')} · ${round}`;
     }
     if ($killer && ($killer.state === 'finished' || $killer.active)) return t('Killer');
+    if ($cricket && $cricket.state === 'finished') return t('Cricket');
+    if ($cricket && $cricket.active) return `${t('Cricket')} · ${cricketRound($cricket)}`;
     if ($fieldTraining && ($fieldTraining.state === 'finished' || $fieldTraining.active)) return t('Field Training');
     if ($blackBelt && ($blackBelt.state === 'finished' || $blackBelt.active)) return t('Black Belt');
     if ($warmUp && ($warmUp.state === 'finished' || $warmUp.active)) return t('Warm-up');
@@ -106,6 +112,8 @@
     if ($targetBattle && $targetBattle.active) return 'tb-live';
     if ($killer && $killer.state === 'finished') return 'killer-finished';
     if ($killer && $killer.active) return 'killer-live';
+    if ($cricket && $cricket.state === 'finished') return 'cricket-finished';
+    if ($cricket && $cricket.active) return 'cricket-live';
     if ($fieldTraining && $fieldTraining.state === 'finished') return 'ft-finished';
     if ($fieldTraining && $fieldTraining.active) return 'ft-live';
     if ($blackBelt && $blackBelt.state === 'finished') return 'bb-finished';
@@ -213,6 +221,12 @@
   </div>
 {:else if view === 'killer-finished'}
   <KillerFinishedTv killer={$killer} />
+{:else if view === 'cricket-live'}
+  <div id="activeLive">
+    <CricketTv cricket={$cricket} />
+  </div>
+{:else if view === 'cricket-finished'}
+  <CricketFinishedTv cricket={$cricket} />
 {:else if view === 'ft-live'}
   <div id="activeLive">
     <FieldTrainingTv ft={$fieldTraining} />
