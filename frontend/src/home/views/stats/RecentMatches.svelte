@@ -66,6 +66,7 @@
       return `${t('Target Battle')} · ${m.points_start} ${m.points_start === 1 ? t('round') : t('rounds')} · ${SCORING_SHORT[m.scoring] || m.scoring}`;
     }
     if (m.game_mode === 'Killer') return t('Killer');
+    if (m.game_mode === 'Cricket') return t('Cricket');
     if (m.game_mode === 'Checkout Training') {
       return `${t('Checkout Training')}${m.range ? ' · ' + rangeLabel(m.range[0], m.range[1]) : ''} · ${t('{n} attempts', { n: m.points_start })}`;
     }
@@ -206,6 +207,26 @@
                     <td class="num-cell">{matchDetails[m.match_id].triples}</td>
                     <td class="num-cell">{matchDetails[m.match_id].counts ? RATING_LABELS[matchDetails[m.match_id].rating] : t('Practice')}</td>
                   </tr>
+                </tbody>
+              </table>
+            {:else if mode === 'cricket'}
+              <table class="players-table stats-table detail">
+                <thead>
+                  <tr>
+                    <th>{t('Player')}</th><th class="num-cell">{t('Legs won')}</th><th class="num-cell">MPR</th>
+                    <th class="num-cell">{t('Turns')}</th><th class="num-cell">{t('Best turn')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each matchDetails[m.match_id].players as p}
+                    <tr>
+                      <td>{shownName(p.player)}</td>
+                      <td class="num-cell">{(matchDetails[m.match_id].sides || []).find((s) => s.players.includes(p.player))?.legs_won ?? '—'}</td>
+                      <td class="num-cell">{p.mpr != null ? p.mpr.toFixed(2) : '—'}</td>
+                      <td class="num-cell">{p.turns}</td>
+                      <td class="num-cell">{p.best_turn}</td>
+                    </tr>
+                  {/each}
                 </tbody>
               </table>
             {:else if mode === 'killer'}

@@ -2832,7 +2832,7 @@ async def stats_match_achievements(match_id: str):
 
 
 @app.get("/api/stats/matches")
-async def stats_matches(mode: str | None = Query(default=None, pattern="^(x01|elimination|target_battle|killer|field_training|black_belt|warm_up|checkout_training)$")):
+async def stats_matches(mode: str | None = Query(default=None, pattern="^(x01|elimination|target_battle|killer|cricket|field_training|black_belt|warm_up|checkout_training)$")):
     if not _stats_db:
         return []
     return _stats_db.recent_matches(mode=mode)
@@ -2876,6 +2876,13 @@ async def stats_killer_overview():
     if not _stats_db:
         return {}
     return _stats_db.killer_overview()
+
+
+@app.get("/api/stats/cricket/overview")
+async def stats_cricket_overview():
+    if not _stats_db:
+        return {}
+    return _stats_db.cricket_overview()
 
 
 @app.get("/api/stats/field-training/overview")

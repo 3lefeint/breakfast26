@@ -452,6 +452,14 @@ class StatsWithoutBots:
     def record_killer_results(self, match_id, results):
         self._db.record_killer_results(match_id, [r for r in results if r[0] not in self._bots])
 
+    def insert_cricket_turn(self, match_id, player, *args, **kwargs):
+        if player not in self._bots:
+            self._db.insert_cricket_turn(match_id, player, *args, **kwargs)
+
+    def delete_last_cricket_turn(self, match_id, player):
+        if player not in self._bots:
+            self._db.delete_last_cricket_turn(match_id, player)
+
     def record_sides(self, match_id, sides):
         """A bot is no player of the stats: its side keeps its place, without it."""
         self._db.record_sides(match_id, [[p for p in side if p not in self._bots] for side in sides])
