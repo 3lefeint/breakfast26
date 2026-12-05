@@ -71,3 +71,30 @@ class TestNineMarks:
         misses(game)
         slow_close(game, 17, 16, 15, 25)
         assert "nine_marks" not in earned(db)
+
+
+class TestShutout:
+    def test_every_number_closed_before_the_opponent_scores(self, db, engine):
+        game = new_game(db)
+        slow_close(game, 20, 19, 18, 17, 16, 15, 25)
+        assert "shutout" in earned(db) and "shutout" not in earned(db, "ben")
+
+    def test_a_point_of_the_opponent_spoils_it(self, db, engine):
+        game = new_game(db)
+        misses(game)
+        play(game, hit(20, 3), hit(20, 1), MISS)              # ben scores 20
+        slow_close(game, 20, 19, 18, 17, 16, 15, 25)
+        misses(game)
+        play(game, hit(19, 3))                                # 57 points beat his 20
+        assert game.state == "finished" and "shutout" not in earned(db)
+
+    def test_the_team_mate_earns_it_too(self, db, engine):
+        game = new_game(db, players=(), teams=[["anna", "carl"], ["ben", "tom"]])
+        slow_close(game, 20, 19, 18, 17, 16, 15, 25)
+        assert "shutout" in earned(db, "carl")
+
+    @pytest.mark.parametrize("kw", [{"variant": "no_score"}, {"players": ("anna",)}])
+    def test_not_in_no_score_and_not_alone(self, db, engine, kw):
+        game = new_game(db, **kw)
+        slow_close(game, 20, 19, 18, 17, 16, 15, 25)
+        assert game.state == "finished" and "shutout" not in earned(db)

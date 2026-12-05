@@ -16,6 +16,7 @@
 - Cricket voice calls: game on, who is up, a number closed, turns of 5 to 9 marks, leg and match won. (#239)
 - Achievement White Horse: three different trebles in one Cricket turn, all of them counting. (#240)
 - Achievement Nine Marks: 9 marks in one Cricket turn. (#240)
+- Achievement Shutout: every number of a Cricket leg closed before an opponent scores. (#240)
 
 ### Changed
 - Dart detection: clips and event pictures are only saved when *Save pictures* is on in the settings of the Board page; it is off by default, and the saved pictures can be deleted there. (#185)

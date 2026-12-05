@@ -718,3 +718,9 @@ mode = "cricket"
 difficulty = "hard"
 label = "9"
 subject = "A royal crown."
+
+[[badge]]
+id = "shutout"
+mode = "cricket"
+difficulty = "hard"
+subject = "A closed padlock."

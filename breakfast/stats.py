@@ -2032,6 +2032,11 @@ class StatsDB:
             row = self._conn.execute("SELECT variant FROM cricket_games WHERE match_id = ?", (match_id,)).fetchone()
         return row["variant"] if row else None
 
+    def match_has_bot(self, match_id: str) -> bool:
+        with self._lock:
+            row = self._conn.execute("SELECT has_bot FROM matches WHERE match_id = ?", (match_id,)).fetchone()
+        return bool(row and row["has_bot"])
+
     def delete_last_cricket_turn(self, match_id: str, player: str):
         """Undo insert_cricket_turn() for the player's most recent turn."""
         with self._lock:
