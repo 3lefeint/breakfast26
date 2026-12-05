@@ -6,6 +6,7 @@
   import StatsElimination from './stats/StatsElimination.svelte';
   import StatsTargetBattle from './stats/StatsTargetBattle.svelte';
   import StatsKiller from './stats/StatsKiller.svelte';
+  import StatsCricket from './stats/StatsCricket.svelte';
   import StatsFieldTraining from './stats/StatsFieldTraining.svelte';
   import StatsBlackBelt from './stats/StatsBlackBelt.svelte';
   import StatsWarmUp from './stats/StatsWarmUp.svelte';
@@ -24,6 +25,7 @@
     { id: 'elimination', label: t('Elimination') },
     { id: 'target_battle', label: t('Target Battle') },
     { id: 'killer', label: t('Killer') },
+    { id: 'cricket', label: t('Cricket') },
     { id: 'field_training', label: t('Training') },
     { id: 'black_belt', label: t('Black Belt') },
     { id: 'warm_up', label: t('Warm-up') },
@@ -63,6 +65,8 @@
   <StatsTargetBattle />
 {:else if mode === 'killer'}
   <StatsKiller />
+{:else if mode === 'cricket'}
+  <StatsCricket />
 {:else if mode === 'field_training'}
   <StatsFieldTraining />
 {:else if mode === 'black_belt'}

@@ -28,7 +28,7 @@ import random
 import threading
 
 from .bot import X01_SCATTER_MM, StatsWithoutBots, aim_cricket, darts_cricket, stage_for_level
-from .turn_game import TurnGame, TurnGameController, parse_field
+from .turn_game import TurnGame, TurnGameController, dart_positions, parse_field
 from .turn_match import MAX_SIDES, SideOrder, make_sides, side_name
 
 log = logging.getLogger(__name__)
@@ -96,6 +96,7 @@ class CricketGame(TurnGame):
         if self.stats_db:
             self.stats_db.open_match(self.match_id, self.MODE, 0)
             self.stats_db.record_sides(self.match_id, self.so.sides)
+            self.stats_db.record_cricket_setup(self.match_id, variant, self.so.legs, self.max_rounds)
         log.info("Game started: %s, %s, legs %d, bull-off %s, max rounds %s", variant,
                  [side_name(s) for s in sides], self.so.legs, self.so.bull_off, self.max_rounds)
 
@@ -376,7 +377,7 @@ class CricketGame(TurnGame):
         """Record the turn and move on: the next player, the next leg, or the end of the match."""
         player = self._turn_start["player"]
         side = self.so.side_of(player)
-        self._push_history(self._turn_start, turn_recorded=False, throws=throws)
+        self._push_history(self._turn_start, turn_recorded=self.stats_db is not None, throws=throws)
         self._last_turn_throws, self._last_turn_events, self._last_turn_player = throws, list(self.turn_events), player
         self._publish_last_turn([self.value_of(t) for t in throws])
         self._turn_stored(player, side, throws)
@@ -401,7 +402,12 @@ class CricketGame(TurnGame):
                 self._call_after_turn(ended)
 
     def _turn_stored(self, player, side, throws):
-        """A game that keeps turns in the stats stores them here (see #238)."""
+        """The turn goes to the stats: the marks that counted and the points it scored."""
+        if not self.stats_db:
+            return
+        points = sum(e.get("points", 0) for e in self.turn_events if e["kind"] == "marks")
+        self.stats_db.insert_cricket_turn(self.match_id, player, side, self.so.leg, len(throws),
+                                          self.turn_marks.get(player, 0), points, positions=dart_positions(throws))
 
     def _leg_over(self, side):
         """*side* won the leg. Returns "match" or "leg"."""
@@ -485,6 +491,8 @@ class CricketGame(TurnGame):
             self.stats_db.record_side_results(self.match_id, self.so.legs_won, None)
             self.stats_db.set_winner(self.match_id, None)
             self.stats_db.reopen_match(self.match_id)
+        if snap.get("turn_recorded") and snap.get("throws") is not None:
+            self.stats_db.delete_last_cricket_turn(self.match_id, snap["player"])
 
     def correct_last_dart(self, dart_index, field, point=None):
         """Correct one dart of the last finished turn, also after it ended a leg or the match: the game goes back to

@@ -256,6 +256,25 @@ CREATE TABLE IF NOT EXISTS match_sides (
     won        INTEGER,
     UNIQUE(match_id, player)
 );
+CREATE TABLE IF NOT EXISTS cricket_games (
+    match_id   TEXT PRIMARY KEY,
+    variant    TEXT NOT NULL,
+    legs       INTEGER NOT NULL DEFAULT 1,
+    max_rounds INTEGER
+);
+CREATE TABLE IF NOT EXISTS cricket_turns (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id    TEXT NOT NULL,
+    player      TEXT NOT NULL,
+    side        INTEGER NOT NULL,
+    leg         INTEGER NOT NULL DEFAULT 1,
+    darts_count INTEGER NOT NULL DEFAULT 3,
+    marks       INTEGER NOT NULL DEFAULT 0,
+    points      INTEGER NOT NULL DEFAULT 0,
+    dart1 TEXT, dart2 TEXT, dart3 TEXT,
+    created_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cricket_turns_match ON cricket_turns (match_id);
 CREATE INDEX IF NOT EXISTS idx_killer_turns_match  ON killer_turns  (match_id);
 CREATE INDEX IF NOT EXISTS idx_field_training_turns_match ON field_training_turns (match_id);
 CREATE INDEX IF NOT EXISTS idx_checkout_training_turns_match ON checkout_training_turns (match_id);
@@ -889,11 +908,12 @@ class StatsDB:
                     " UNION SELECT DISTINCT player FROM elimination_turns WHERE match_id = ?"
                     " UNION SELECT DISTINCT player FROM target_battle_turns WHERE match_id = ?"
                     " UNION SELECT DISTINCT player FROM killer_turns WHERE match_id = ?"
+                    " UNION SELECT DISTINCT player FROM cricket_turns WHERE match_id = ?"
                     " UNION SELECT DISTINCT player FROM field_training_turns WHERE match_id = ?"
                     " UNION SELECT DISTINCT player FROM black_belt_darts WHERE match_id = ?"
                     " UNION SELECT DISTINCT player FROM warm_up_darts WHERE match_id = ?"
                     " UNION SELECT DISTINCT player FROM checkout_training_turns WHERE match_id = ?",
-                    (match_id, match_id, match_id, match_id, match_id, match_id, match_id, match_id),
+                    (match_id,) * 9,
                 ).fetchall()
             ]
             log.debug("DB write: close_match match_id=%s players=%s", match_id, players)
@@ -1971,6 +1991,120 @@ class StatsDB:
                 " WHERE s.team = 1 AND s.won = 1 AND m.ended_at IS NOT NULL GROUP BY player").fetchall()
         return {r["player"]: r["n"] for r in rows}
 
+    # ── Cricket ───────────────────────────────────────────────────────────────
+
+    def record_cricket_setup(self, match_id: str, variant: str, legs: int, max_rounds: int | None):
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO cricket_games (match_id, variant, legs, max_rounds) VALUES (?, ?, ?, ?)",
+                (match_id, variant, legs, max_rounds))
+            self._conn.commit()
+
+    def insert_cricket_turn(self, match_id, player, side, leg, darts_count, marks, points, positions=None):
+        """One finished Cricket turn: the marks that counted (closing and scoring), the points it scored (in
+        Cut-Throat the points it gave the opponents), and where its darts landed ({"field", "x", "y"} or None)."""
+        fields = [(p or {}).get("field") for p in positions or []] + [None, None, None]
+        with self._lock:
+            self._ensure_player(player)
+            self._conn.execute(
+                "INSERT INTO cricket_turns (match_id, player, side, leg, darts_count, marks, points, dart1, dart2,"
+                " dart3, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (match_id, player, side, leg, darts_count, marks, points, fields[0], fields[1], fields[2], _now_iso()))
+            turn = self._conn.execute(
+                "SELECT COUNT(*) FROM cricket_turns WHERE match_id = ? AND player = ?", (match_id, player)).fetchone()[0]
+            self._insert_positions(match_id, "Cricket", player, leg, turn,
+                                   [((p or {}).get("field"), p) for p in positions or []])
+            self._conn.commit()
+        self._turn_stored(match_id)
+
+    def delete_last_cricket_turn(self, match_id: str, player: str):
+        """Undo insert_cricket_turn() for the player's most recent turn."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id FROM cricket_turns WHERE match_id = ? AND player = ? ORDER BY id DESC LIMIT 1",
+                (match_id, player)).fetchone()
+            if row:
+                turn = self._conn.execute(
+                    "SELECT COUNT(*) FROM cricket_turns WHERE match_id = ? AND player = ?",
+                    (match_id, player)).fetchone()[0]
+                self._conn.execute(
+                    "DELETE FROM dart_positions WHERE match_id = ? AND game_mode = 'Cricket' AND player = ? AND turn = ?",
+                    (match_id, player, turn))
+                self._conn.execute("DELETE FROM cricket_turns WHERE id = ?", (row["id"],))
+                self._conn.commit()
+        self._match_changed(match_id)
+
+    @staticmethod
+    def _cricket_player_figures(turns):
+        """Turns, marks, marks per round, the best turn and the counts of 5- to 9-mark turns of a list of turn rows."""
+        n = len(turns)
+        marks = sum(t["marks"] for t in turns)
+        return {"turns": n, "marks": marks, "mpr": round(marks / n, 2) if n else None,
+                "best_turn": max((t["marks"] for t in turns), default=0),
+                "mark_turns": {str(k): sum(1 for t in turns if t["marks"] == k) for k in range(5, 10)}}
+
+    def match_cricket_stats(self, match_id: str) -> dict:
+        """One Cricket match: its setup, the sides with their legs, and per player the figures of their turns."""
+        with self._lock:
+            setup = self._conn.execute("SELECT * FROM cricket_games WHERE match_id = ?", (match_id,)).fetchone()
+            turns = self._conn.execute(
+                "SELECT player, marks, points FROM cricket_turns WHERE match_id = ? ORDER BY id", (match_id,)).fetchall()
+        sides = self.match_sides(match_id)
+        by_player = {}
+        for t in turns:
+            by_player.setdefault(t["player"], []).append(t)
+        names = [p for side in sides for p in side["players"]] or list(by_player)
+        return {"mode": "Cricket", "variant": setup["variant"] if setup else None,
+                "legs": setup["legs"] if setup else 1, "max_rounds": setup["max_rounds"] if setup else None,
+                "sides": sides,
+                "players": [{"player": p, **self._cricket_player_figures(by_player.get(p, []))} for p in names]}
+
+    def cricket_overview(self) -> dict:
+        """The Cricket statistics over every finished match, for the players not flagged `hidden`: marks per round
+        (solo practice included), legs and matches won (only against an opponent; team wins apart), the best turn and
+        the counts of 5- to 9-mark turns."""
+        with self._lock:
+            turns = self._conn.execute(
+                "SELECT t.match_id, t.player, t.marks, m.started_at FROM cricket_turns t"
+                " JOIN matches m ON m.match_id = t.match_id LEFT JOIN players p ON p.name = t.player"
+                " WHERE m.ended_at IS NOT NULL AND COALESCE(p.hidden, 0) = 0 ORDER BY t.id").fetchall()
+            sides = self._conn.execute(
+                "SELECT s.match_id, s.player, s.side, s.team, s.legs_won, s.won,"
+                " (SELECT COUNT(DISTINCT x.side) FROM match_sides x WHERE x.match_id = s.match_id) AS n_sides"
+                " FROM match_sides s JOIN matches m ON m.match_id = s.match_id LEFT JOIN players p ON p.name = s.player"
+                " WHERE m.game_mode = 'Cricket' AND m.ended_at IS NOT NULL AND COALESCE(p.hidden, 0) = 0").fetchall()
+        stats = {}
+
+        def player(name):
+            return stats.setdefault(name, {"player": name, "turns": [], "matches": 0, "wins": 0, "team_matches": 0,
+                                           "team_wins": 0, "legs_won": 0, "best": None})
+
+        for t in turns:
+            s = player(t["player"])
+            s["turns"].append(t)
+            if t["marks"] and (s["best"] is None or t["marks"] > s["best"]["marks"]):
+                s["best"] = {"marks": t["marks"], "date": t["started_at"][:10], "match_id": t["match_id"]}
+        for r in sides:
+            if r["n_sides"] < 2:
+                continue            # a solo game is practice: it counts for the marks per round, not for wins
+            s = player(r["player"])
+            s["legs_won"] += r["legs_won"] or 0
+            if r["team"]:
+                s["team_matches"] += 1
+                s["team_wins"] += r["won"] or 0
+            else:
+                s["matches"] += 1
+                s["wins"] += r["won"] or 0
+        players = []
+        for name, s in stats.items():
+            figures = self._cricket_player_figures(s["turns"])
+            players.append({"player": name, "mpr": figures["mpr"], "turns": figures["turns"],
+                            "mark_turns": figures["mark_turns"], "best_turn": s["best"], "matches": s["matches"],
+                            "wins": s["wins"], "team_matches": s["team_matches"], "team_wins": s["team_wins"],
+                            "legs_won": s["legs_won"]})
+        players.sort(key=lambda p: (-(p["mpr"] or 0), p["player"]))
+        return {"players": players}
+
     def delete_killer_results(self, match_id: str):
         log.debug("DB write: delete_killer_results match_id=%s", match_id)
         with self._lock:
@@ -2196,7 +2330,7 @@ class StatsDB:
                       "field_training_games", "field_training_turns", "checkout_training_games",
                       "checkout_training_turns", "black_belt_games", "black_belt_darts", "warm_up_games",
                       "warm_up_darts", "killer_games", "killer_turns", "killer_events", "killer_results",
-                      "match_sides", "dart_positions", "achievements_earned")
+                      "cricket_games", "cricket_turns", "match_sides", "dart_positions", "achievements_earned")
     STALE_MATCH_DAYS = 7
 
     def delete_match_rows(self, match_id: str):
@@ -2757,12 +2891,12 @@ class StatsDB:
     _MERGE_TABLES = ("turns", "elimination_turns", "target_battle_turns", "field_training_games",
                      "field_training_turns", "checkout_training_games", "checkout_training_turns",
                      "black_belt_games", "black_belt_darts", "warm_up_games", "warm_up_darts", "killer_turns",
-                     "dart_positions")
+                     "cricket_turns", "dart_positions")
     # Tables with a row per player and match, one row for each player of a match.
     _MERGE_RESULT_TABLES = ("elimination_results", "target_battle_results", "killer_results", "match_sides")
     _MATCH_TABLES = ("turns", "elimination_turns", "elimination_results", "target_battle_turns",
                      "target_battle_results", "killer_turns", "killer_results", "field_training_games",
-                     "checkout_training_games", "black_belt_games", "warm_up_games", "match_sides")
+                     "checkout_training_games", "black_belt_games", "warm_up_games", "match_sides", "cricket_turns")
 
     def _matches_of(self, player):
         sql = " UNION ".join(f"SELECT match_id FROM {t} WHERE player = ?" for t in self._MATCH_TABLES)
@@ -2928,10 +3062,12 @@ class StatsDB:
             " UNION SELECT player FROM target_battle_results WHERE match_id = ?"
             " UNION SELECT player FROM killer_turns WHERE match_id = ?"
             " UNION SELECT player FROM killer_results WHERE match_id = ?"
+            " UNION SELECT player FROM cricket_turns WHERE match_id = ?"
+            " UNION SELECT player FROM match_sides WHERE match_id = ?"
             " UNION SELECT player FROM field_training_games WHERE match_id = ?"
             " UNION SELECT player FROM black_belt_games WHERE match_id = ?"
             " UNION SELECT player FROM warm_up_games WHERE match_id = ?",
-            (match_id,) * 10).fetchall()
+            (match_id,) * 12).fetchall()
         return sorted(r[0] for r in rows)
 
     def player_final_matches(self, player: str, since: str) -> list:
@@ -3155,6 +3291,7 @@ class StatsDB:
             "elimination": " AND game_mode = 'Elimination'",
             "target_battle": " AND game_mode = 'Target Battle'",
             "killer": " AND game_mode = 'Killer'",
+            "cricket": " AND game_mode = 'Cricket'",
             "field_training": " AND game_mode = 'Field Training'",
             "black_belt": " AND game_mode = 'Black Belt'",
             "warm_up": " AND game_mode = 'Warm-up'",
@@ -3168,6 +3305,7 @@ class StatsDB:
                 "    OR EXISTS (SELECT 1 FROM elimination_turns WHERE elimination_turns.match_id = matches.match_id)"
                 "    OR EXISTS (SELECT 1 FROM target_battle_turns WHERE target_battle_turns.match_id = matches.match_id)"
                 "    OR EXISTS (SELECT 1 FROM killer_turns WHERE killer_turns.match_id = matches.match_id)"
+                "    OR EXISTS (SELECT 1 FROM cricket_turns WHERE cricket_turns.match_id = matches.match_id)"
                 "    OR EXISTS (SELECT 1 FROM field_training_turns"
                 "               WHERE field_training_turns.match_id = matches.match_id)"
                 "    OR EXISTS (SELECT 1 FROM black_belt_darts WHERE black_belt_darts.match_id = matches.match_id)"
@@ -3281,6 +3419,8 @@ class StatsDB:
             return self.match_target_battle_stats(match_id)
         if mode_row and mode_row["game_mode"] == "Killer":
             return self.match_killer_stats(match_id)
+        if mode_row and mode_row["game_mode"] == "Cricket":
+            return self.match_cricket_stats(match_id)
         if mode_row and mode_row["game_mode"] == "Field Training":
             return self.match_field_training_stats(match_id)
         if mode_row and mode_row["game_mode"] == "Black Belt":
