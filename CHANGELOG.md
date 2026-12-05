@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-05
+
 ### Fixed
 - Killer: the bull-off sets the whole order by distance, the closest one first, and players tied for any place throw
   again for it; the numbers and the game follow that order. (#242)
