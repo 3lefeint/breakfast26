@@ -16,6 +16,8 @@
   blocking the board, so a dart thrown right after it is counted too; a dart that sticks beside the board is counted as a
   miss after two looks, also when the change is small; a counted miss stays until the darts are pulled; the takeout is
   recognised once the board and the surround are empty, also when the surround moved. (#233)
+- Dart detection: light that changes (the exposure following a flight close to a camera) and the shine of the surround no
+  longer block the board as a hand; a turn of misses only is taken out after the darts were pulled. (#233)
 
 ## [1.18.0] - 2026-12-02
 
