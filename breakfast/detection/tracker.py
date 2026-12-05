@@ -55,6 +55,11 @@ class Settings:
     big_dart_looks: int = 2         # ... unless the cameras put a dart at the same place in this many looks in a row (see `_big_dart`)
     outside_looks: int = 2          # looks in a row (about 0.3 s apart) that must show the same change beside the board before it is a miss ...
     outside_px: float = 8.0         # ... with its lower end within this many pixels of the first look in every camera (see `_outside_dart`)
+    outside_mm: float = 170.0       # a camera point farther from the center than this (the double ring) is beside the board for these rules: a dart in
+                                    # the surround sits in front of the board, so a camera may put it just inside `detector.OFF_MM`
+    one_cam_area: int = 600         # a still change only one camera sees beside the board is a miss when its blob is this big ...
+    one_cam_appeared: float = 0.8   # ... this much of it is new against the empty board ...
+    one_cam_tolerance: float = 1.0  # ... with the shine left out (see `detector.without_shine`), and it stays in place for two looks (see `_one_camera_miss`)
     support: float = 0.10           # share of changed pixels around a counted dart (against the empty board) below which it is gone
     hidden_mm: float = 60.0         # a change the cameras disagree about is a dart behind a counted one when a camera puts it this close to that one (see `_hidden_dart`)
     pair_mm: float = 30.0           # a second new dart in the same look must be this far from the first ...
@@ -130,6 +135,7 @@ class BoardTracker:
         self._hidden = None         # [x_mm, y_mm, looks]: where a change the cameras disagree about may be a dart behind a counted one
         self._outside = None        # [camera -> lower end of the change (pixels), looks]: a change all cameras put beside the board
         self._outside_tries = 0     # looks at a small change beside the board that did not stay in place (see `_small_outside`)
+        self._one = None            # (camera, lower end in pixels): a change only that camera sees beside the board (see `_one_camera_miss`)
         self._blocked = 0           # looks in a row at a board that something is in the way of
         self._block = None          # the block that is going on: {t0, looks, info, frames}
         self._block_hit = False
@@ -165,6 +171,7 @@ class BoardTracker:
         self._missing = None
         self._big = None
         self._outside = None
+        self._one = None
         self._block = None
         self._handled = False
 
@@ -290,6 +297,9 @@ class BoardTracker:
             hidden = self._hidden_dart(t, frames, prepared, hp, result, seen, changed)
             if hidden is not None:
                 return hidden
+            one = self._one_camera_miss(t, frames, prepared)
+            if one is not None:
+                return one
             # A small change on a still board and the cameras put it at different places (a flight that turned after a bounce, a dart
             # that only one camera sees). Looking again shows the same picture, so nobody waits: the picture is taken as it is, nothing is
             # counted, and a dart that is really there is counted by `_recount` once two cameras show it.
@@ -486,11 +496,43 @@ class BoardTracker:
         return [Event("dart", t, self.count, throw=throw, info={**result, "x": x, "y": y, "field": field, "hidden": True, "changed": changed,
                                                                 "why": "behind another dart"}, before=before, after=frames)]
 
+    def _beside(self, result):
+        """Cameras that put the change beside the board for the rules of a dart in the surround (see `Settings.outside_mm`)."""
+        return sum(1 for v in result["tips"].values() if math.hypot(*v["mm"]) > self.s.outside_mm)
+
+    def _one_camera_miss(self, t, frames, prepared):
+        """A still change that only one camera sees, beside the board: a dart in the surround that the other cameras do not see. The shine
+        of the rim is left out first, then that camera must see a blob of `one_cam_area`, mostly new against the empty board, at the same
+        place in two looks. None: it is not one. []: look again. Else the event of the miss, marked as uncertain."""
+        if self.count >= self.s.max_darts or self.empty_hp is None:
+            self._one = None
+            return None
+        ref_hp = {c: detector.highpass(p) for c, p in self.ref.items()}
+        hp = {c: detector.highpass(p) for c, p in prepared.items()}
+        calm = {c: detector.without_shine(ref_hp[c], hp[c], self.s.one_cam_tolerance) for c in hp}
+        result = detector.locate(self.model, ref_hp, calm, min_cams=1)
+        if result is None or result["cams"] != 1 or self._beside(result) != 1:
+            self._one = None
+            return None
+        (cam, tip), = result["tips"].items()
+        if tip["area"] < self.s.one_cam_area or detector.appeared(self.model.masks[cam], self.ref[cam], self.empty_hp[cam], hp[cam],
+                                                                   ref_hp=ref_hp[cam]) < self.s.one_cam_appeared:
+            self._one = None
+            return None
+        if self._one and self._one[0] == cam and math.dist(self._one[1], tip["px"]) <= self.s.outside_px:
+            self._one = None
+            return self._miss(t, frames, prepared, {"cams": 1, "agree": 1, "one_camera": True},
+                              {**result, "outside": True, "why": "beside the board, one camera"})
+        self._one = (cam, tip["px"])
+        self._handled = False
+        self._retry_at = t + 0.3
+        return []
+
     def _outside_dart(self, result):
         """Whether a change that would block the board is a dart beside it (in the surround, outside the plane of the board): every
         camera that sees it puts its lower end off the board, each at another place, and that end stays where it is in every camera for
         `outside_looks` looks without any movement between them. An arm that is held still at the edge for that long looks the same."""
-        if result is None or self.count >= self.s.max_darts or result["cams"] < 2 or result["off"] < result["cams"]:
+        if result is None or self.count >= self.s.max_darts or result["cams"] < 2 or self._beside(result) < result["cams"]:
             self._outside = None
             return False
         tips = {c: v["px"] for c, v in result["tips"].items()}
@@ -506,7 +548,7 @@ class BoardTracker:
         sticks in the surround, outside the plane of the board. None: it is not one (or it did not stay in place, so it goes the
         usual way). []: look again. Else the event of the miss, counted when it stayed in place for `outside_looks` looks (see
         `_outside_dart`) and something appeared in two cameras (a dart pulled out of the surround is no new miss)."""
-        if result["off"] < result["cams"] or self.count >= self.s.max_darts:
+        if self._beside(result) < result["cams"] or self.count >= self.s.max_darts:
             self._outside_tries = 0
             return None
         appeared = sum(1 for c in seen if detector.appeared(self.model.masks[c], self.ref[c], self.empty_hp[c], hp[c],
@@ -686,7 +728,11 @@ class BoardTracker:
 
     def _unclear_change(self, t, frames, prepared, info):
         """A change nobody can explain (a hand, a bounce, a lost dart). Look again a moment later; after three times the picture
-        is taken as it is (the count stays) so the same change is not reported again and again."""
+        is taken as it is (the count stays) so the same change is not reported again and again. A dart in the surround that only one
+        camera sees is counted as a miss instead (see `_one_camera_miss`)."""
+        one = self._one_camera_miss(t, frames, prepared)
+        if one is not None:
+            return one
         self._unclear += 1
         before = self.ref_raw
         if self._unclear >= 3:

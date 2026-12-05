@@ -18,6 +18,8 @@
   recognised once the board and the surround are empty, also when the surround moved. (#233)
 - Dart detection: light that changes (the exposure following a flight close to a camera) and the shine of the surround no
   longer block the board as a hand; a turn of misses only is taken out after the darts were pulled. (#233)
+- Dart detection: a dart in the surround is counted as an uncertain miss also when one camera puts it just beyond the double ring
+  or when only one camera sees it. (#233)
 
 ## [1.18.0] - 2026-12-02
 

@@ -97,6 +97,14 @@ def edge_change(mask, ref_hp, current_hp, tolerance, band=None, threshold=THRESH
     return max((int(stats[k, cv2.CC_STAT_AREA]) for k in range(1, n)), default=0)
 
 
+def without_shine(ref_hp, current_hp, tolerance, threshold=THRESHOLD):
+    """`current_hp` with every pixel that differs from `ref_hp` by less than `tolerance` times how sharp the picture is there (see
+    `edge_change`) set back to `ref_hp`: the shine of a rim and a sharp edge that shifts a little are gone, a dart on a plain part stays."""
+    d = cv2.absdiff(ref_hp, current_hp).astype(np.float32)
+    sharp = np.maximum(cv2.dilate(edge_strength(ref_hp), np.ones((3, 3), np.uint8)), edge_strength(current_hp))
+    return np.where(d > threshold + tolerance * sharp, current_hp, ref_hp).astype(current_hp.dtype)
+
+
 def level(mask, ref, current):
     """`current` with its brightness moved to that of `ref`: a camera whose exposure steps (a bright flight comes into the picture) turns
     the whole picture a few gray levels brighter or darker, and that is no change on the board. The step is the median difference inside
