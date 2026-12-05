@@ -1062,6 +1062,8 @@ export default {
   'Straight': 'Straight',
   'Master': 'Master',
   'Legs to win': 'Legs zum Sieg',
+  'Teams': 'Teams',
+  'Move to the next team': 'Ins nächste Team',
   'Match starts …': 'Das Match startet …',
   'Pull the darts': 'Darts ziehen',
   'Enter a dart': 'Dart eingeben',
