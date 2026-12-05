@@ -84,3 +84,17 @@ def test_the_bull_off_dart_by_hand(client):
     assert c.post("/api/cricket/throw-dart", json={"dart": 1, "field": "S1"}).json() == {"ok": True}
     assert c.post("/api/cricket/throw-dart", json={"dart": 1, "field": "50"}).json() == {"ok": True}
     assert cricket.game.phase == "playing" and cricket.game.current_player == "ben"
+
+
+def test_the_values_a_stream_deck_key_shows(client):
+    c, cricket, *_ = client
+    c.post("/api/cricket/start", json={**START, "bull_off": True})
+    assert server._game_values() is None                  # not in the bull-off
+    c.post("/api/cricket/throw-dart", json={"dart": 1, "field": "S1"})
+    c.post("/api/cricket/throw-dart", json={"dart": 1, "field": "50"})
+    up = cricket.game.current_player
+    play(cricket.game, hit(20, 3), hit(20, 2), hit(25, 1))
+    values = server._game_values()
+    assert values["player"] != up and values["points"] == 0 and values["open"] == "20 19 18 17 16 15 B"
+    play(cricket.game, hit(19, 3))
+    assert server._game_values() == {"player": up, "points": 40, "open": "19 18 17 16 15 B", "darts": 0, "round": 2}

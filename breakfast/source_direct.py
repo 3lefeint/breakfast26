@@ -275,6 +275,7 @@ def run_direct(record_file=None,
         mqtt_pub or NullMqttPublisher(), mqtt_base_topic, stats_db=stats_db_instance,
         audio=audio, on_change=web.push,
     )
+    cricket_ctrl.scenes = scene_engine
     ft_ctrl = FieldTrainingController(
         mqtt_pub or NullMqttPublisher(), mqtt_base_topic, stats_db=stats_db_instance,
         audio=audio, on_change=web.push,

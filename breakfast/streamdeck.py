@@ -69,7 +69,7 @@ REQUEST_TIMEOUT_SECONDS = 5
 SYMBOLS = ("reset", "start", "undo", "next_player", "next_game", "cancel", "sound", "fun", "folder", "back", "page_prev", "page_next")   # drawn by Breakfast, no file needed
 SYMBOL_PREFIX = "symbol:"
 
-SHOW_VALUES = ("player", "remaining", "lives", "darts", "round")   # what a display key shows of the game in play
+SHOW_VALUES = ("player", "remaining", "lives", "points", "open", "darts", "round")   # what a display key shows of the game in play
 FLASH_SECONDS = 3
 FLASH_STEP_SECONDS = 0.4
 FLASH_COLOR = "#e6a800"
@@ -88,7 +88,7 @@ MAX_OVERRIDES = 8
 EFFECT_TICK_SECONDS = 0.1
 CHASE_STEPS = 32
 PULSE_STEPS = 12
-VALUE_TOKENS = ("player", "remaining", "lives", "darts", "round")
+VALUE_TOKENS = ("player", "remaining", "lives", "points", "open", "darts", "round")
 MAX_HOLD_SECONDS = 5
 DEFAULT_HOLD_SECONDS = 0.8
 HOLD_STEP_SECONDS = 0.08   # how often the progress bar of a held key is drawn

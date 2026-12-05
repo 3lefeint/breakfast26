@@ -28,7 +28,7 @@ MAX_SWITCH_OUTPUTS = 18   # outputs of a switch, not counting "otherwise"
 MAX_SWITCH_VALUES = 20
 OTHERWISE = "else"        # the `match` of an edge that leaves a switch at "otherwise"
 AMBIENT_VOLUME = 0.6
-MATCH_STARTS = ("x01.match_start", "elim.match_start")
+MATCH_STARTS = ("x01.match_start", "elim.match_start", "cricket.match_start")
 LEG_STARTS = ("x01.leg_start",)
 MAX_NAME = 80
 MAX_TEXT = 60
@@ -69,6 +69,14 @@ EVENTS = {
     "elim.eliminated": {"label": "Player eliminated", "game": "Elimination",
                         "fields": {"score": "Turn score", "close": "Close", "preview": "Read after the 3rd dart", "last": "Ends the match"}},
     "elim.match_won": {"label": "Match won", "game": "Elimination", "fields": {"score": "Turn score"}},
+    "cricket.match_start": {"label": "Match starts", "game": "Cricket", "fields": {}},
+    "cricket.number_closed": {"label": "Number closed", "game": "Cricket",
+                              "fields": {"number": "Number (25 is the bull)"}},
+    "cricket.turn_marks": {"label": "Turn of 5 marks or more", "game": "Cricket", "fields": {"marks": "Marks of the turn"}},
+    "cricket.leg_won": {"label": "Leg won", "game": "Cricket",
+                        "fields": {"leg": "Leg", "team": "Won by a team (its players are named before)"}},
+    "cricket.match_won": {"label": "Match won", "game": "Cricket",
+                          "fields": {"team": "Won by a team (its players are named before)"}},
     "tournament.advanced": {"label": "Player advances", "game": "Tournament",
                             "fields": {"round": "Round (1 the first round, 0 the group stage)", "final": "Won the final",
                                        "group": "Sure to move on out of the group"}},

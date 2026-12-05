@@ -385,9 +385,24 @@ async def _send_to(clients: set, data: dict):
     clients.difference_update(dead)
 
 
+def _cricket_values(game):
+    """Cricket: the player on turn, the points of his side, the numbers it has still open (B for the bull), the darts of
+    the turn and the round."""
+    snap = game.snapshot()
+    side = snap["sides"][snap["current_side"]] if snap["current_side"] is not None else {}
+    open_numbers = [n for n in snap["numbers"] if side.get("marks", {}).get(str(n), 0) < 3]
+    return {"player": snap["current_player"], "points": side.get("points"),
+            "open": " ".join("B" if n == 25 else str(n) for n in open_numbers),
+            "darts": len(snap["current_darts"]), "round": snap.get("round")}
+
+
 def _game_values():
-    """What a Stream Deck key can show of the game in play (X01 or Elimination): the player on turn, his remaining
-    score or lives, the darts of the turn and the round. None while no such game is running."""
+    """What a Stream Deck key can show of the game in play (X01, Elimination or Cricket): the player on turn, his
+    remaining score or lives (Cricket: points and open numbers), the darts of the turn and the round. None while no
+    such game is running."""
+    game = _cricket_ctrl.game if _cricket_ctrl else None
+    if game and game.state == "playing" and game.phase == "playing":
+        return _cricket_values(game)
     for ctrl in (_x01_ctrl, _elim_ctrl):
         game = ctrl.game if ctrl else None
         if not game or game.state != "playing":

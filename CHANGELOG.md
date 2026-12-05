@@ -18,6 +18,8 @@
 - Achievement Nine Marks: 9 marks in one Cricket turn. (#240)
 - Achievement Shutout: every number of a Cricket leg closed before an opponent scores. (#240)
 - Achievement Nothing Given Away: win a Cricket match in which no opponent closes a number first. (#240)
+- Cricket scene events (match start, number closed, turn of 5 marks or more, leg and match won) with default scenes, and
+  points and open numbers as Stream Deck values. (#241)
 
 ### Changed
 - Dart detection: clips and event pictures are only saved when *Save pictures* is on in the settings of the Board page; it is off by default, and the saved pictures can be deleted there. (#185)

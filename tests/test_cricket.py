@@ -410,10 +410,19 @@ class TestCalls:
         game.on_board_state(0, [])
         assert heard(audio) == ["bull", "closed", "marks_6", "ben", "filler_after_name"]
 
-    def test_missing_keys_are_skipped(self):
+    def test_missing_keys_do_not_stop_the_calls(self):
         audio = FakeAudio(missing={"closed", "marks_9"})
         game = new_game(audio=audio)
         play(game, hit(20, 3), hit(19, 3), hit(18, 3))
+        assert heard(audio)[-3:] == ["marks_9", "ben", "filler_after_name"]
+
+    def test_the_moments_go_to_the_scenes(self, audio):
+        game = new_game(audio=audio)
+        fired = []
+        game.scenes = type("Scenes", (), {"fire": lambda self, event, ctx: fired.append((event, ctx))})()
+        play(game, hit(20, 3), hit(20, 3), MISS)
+        assert fired == [("cricket.number_closed", {"player": "anna", "number": 20, "name": "20"}),
+                         ("cricket.turn_marks", {"player": "anna", "marks": 6})]
         assert heard(audio) == ["ben", "filler_after_name"]
 
     def test_leg_and_match_won(self, audio):

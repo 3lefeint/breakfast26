@@ -218,12 +218,13 @@ none for a dart that did not. Before the game only the first dart of a visit cou
 | `<player name>` + `bull_off` | The player throws at the bull to decide who starts | Recommended |
 | `bull_off_tie` | Players are tied for the closest dart at the bull and throw again | Recommended |
 | `<player name>` + `filler_after_name` | A player is up | Recommended |
-| `{n}` (the number) or `bull` + `closed` | A dart closes a number for its side | Optional |
+| `{n}` (the number) or `bull` + `closed` | A dart closes a number for its side (the number plays also without `closed`) | Optional |
 | `marks_5` to `marks_9` | A turn ends with 5 to 9 marks that counted | Optional |
 | `<player name>` (every player of the side) + `gameshot_l{n}_n` / `gameshot` + `leg_{n}` | A leg is won (not the match) | Recommended |
 | `<player name>` (every player of the side) + `matchshot` | The match is won | Recommended |
 
-Ordinary turns are not called. Undo and a corrected turn make no calls.
+Ordinary turns are not called. Undo and a corrected turn make no calls. The calls of the start, a closed number, a turn of 5
+marks or more and a leg or match won are scenes and can be changed in the Scenes tab.
 
 ## Making a pack by hand
 

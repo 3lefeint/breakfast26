@@ -324,7 +324,7 @@ match in the Stats page):
 ### Scenes
 
 A scene says what happens at a special moment of a game: a 180, a bust, a lost life, the start of a player's turn. It is drawn
-as a flow in **Settings → Audio & Voice → Scenes**. A *trigger* names the moment (X01 or Elimination), *conditions* let the flow
+as a flow in **Settings → Audio & Voice → Scenes**. A *trigger* names the moment (X01, Elimination or Cricket), *conditions* let the flow
 go on or stop it (a score from 140 on, a chance of 1 in 10, one player), *actions* play a call of the voice pack or a sound of the
 sound library, show confetti, a flash or a banner on the TV view, or wait. Select a node and add the next one to connect them,
 or drag from the dot below a node to another node. The flows run from top to bottom. A condition leads on at **yes** or **no** (if / else, and an else-if is another condition on *no*). *Switch* takes one output by a value (a player) or a band (a score up to 10, up to 15, ...), *Combine* holds 2 to 6 checks (a fact compared with a number, a chance, players, an achievement) and answers yes when all, any or none of them hold, *Random* takes one of the next steps by chance (a connection can have a weight), a *sound* step can hold several sounds with a weight each and plays one of them every time (a short text can be turned into a sound there with one of the voices of the voice packs), *Once* lets the flow through the first time per match or leg, also per player, *Achievement* asks whether the player of the moment has earned an achievement before (from a tier on), and the **Fun mode** switch (Settings → Audio & Voice → Caller) is a fact every scene can ask for, so a sound can play only in the fun mode (`fun = true` under `[caller]` in `config.toml`). Upload or record sounds in the **Sounds** tab (the microphone needs a page opened over `https` or on `localhost`): the editor cuts the part you pick, sets a fade in and out (handles on the waveform, the white one for the length, the colored one for the curve) and brings every sound to the same loudness (needs `ffmpeg`, which the Docker image and the Windows build include); *Auto trim* proposes the cut and short fades, and three optional effects (low cut, noise reduction, compressor, all off) can be tried with *Listen with effects* before saving; the waveform zooms with Ctrl + wheel, a click plays, the space bar starts and stops;
@@ -440,7 +440,7 @@ player), label and color. Besides these, a *custom action* calls a route of Brea
 Home Assistant webhook) with the method and body you give it: create it once under *Custom actions*, then pick it for any
 key. Keep in mind that the settings of Breakfast have no login, so anyone on your network can add such an action.
 A key can also show a value of the game in play instead of (or besides) running an action: the player on turn, his
-remaining score (X01) or lives (Elimination), the darts thrown in the turn or the round. Such a display key redraws when
+remaining score (X01), lives (Elimination), points and open numbers (Cricket), the darts thrown in the turn or the round. Such a display key redraws when
 the value changes and shows its label while no game runs; when an achievement is earned the display keys flash for a few
 seconds.
 A key can show a picture: one of the built-in symbols (reset, start, undo, next player, next game) or an image you upload
