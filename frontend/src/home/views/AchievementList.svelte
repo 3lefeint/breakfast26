@@ -5,12 +5,12 @@
   import { onMount } from 'svelte';
   import Badge from '../../lib/components/Badge.svelte';
 
-  const MODES = { general: t('General'), x01: 'X01', elimination: t('Elimination'), killer: t('Killer'),
+  const MODES = { general: t('General'), x01: 'X01', elimination: t('Elimination'), killer: t('Killer'), cricket: t('Cricket'),
                   target_battle: t('Target Battle'), field_training: t('Field Training'), black_belt: t('Black Belt'), easter_egg: t('Easter eggs') };
   const DIFFICULTIES = { easy: t('Easy'), medium: t('Medium'), hard: t('Hard'), very_hard: t('Very hard'),
                          extreme: t('Extreme'), endurance: t('Endurance'), hidden: t('Hidden') };
   const APPLIES = { any: t('any game'), x01: t('X01 only'), elimination: t('Elimination only'), target_battle: t('Target Battle only'),
-                    killer: t('Killer only'), field_training: t('Field Training only'), black_belt: t('Black Belt only') };
+                    killer: t('Killer only'), cricket: t('Cricket only'), field_training: t('Field Training only'), black_belt: t('Black Belt only') };
   const KINDS = { event: t('Event'), counter: t('Counter') };
   const FLAGS = { secret: [t('Secret'), (a) => a.hidden], live: [t('Live'), (a) => a.live], practice: [t('Counts in practice'), (a) => a.practice] };
 

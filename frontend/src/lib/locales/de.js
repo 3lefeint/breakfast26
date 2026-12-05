@@ -1560,6 +1560,7 @@ export default {
   'X01 only': 'nur X01',
   'Elimination only': 'nur Elimination',
   'Target Battle only': 'nur Target Battle',
+  'Cricket only': 'nur Cricket',
   'Killer only': 'nur Killer',
   'Field Training only': 'nur Field Training',
   'Black Belt only': 'nur Black Belt',

@@ -38,13 +38,14 @@ TARGET_BATTLE = "target_battle"
 KILLER = "killer"
 FIELD_TRAINING = "field_training"
 BLACK_BELT = "black_belt"
+CRICKET = "cricket"
 ANY = "any"
 
 
 def game_kind(game_mode: str) -> str:
     """The kind of game a match of this mode in the database is: anything that is not
-    Elimination, Target Battle, Killer, Field Training or Black Belt is an X01 variant."""
-    return {"Elimination": ELIMINATION, "Target Battle": TARGET_BATTLE, "Killer": KILLER,
+    Elimination, Target Battle, Killer, Cricket, Field Training or Black Belt is an X01 variant."""
+    return {"Elimination": ELIMINATION, "Target Battle": TARGET_BATTLE, "Killer": KILLER, "Cricket": CRICKET,
             "Field Training": FIELD_TRAINING, "Black Belt": BLACK_BELT}.get(game_mode, X01)
 
 
@@ -165,6 +166,25 @@ class MatchContext:
         self._ft_run = None
         self._bb_run = None
         self._bb_darts = None
+        self._cricket_turns = None
+        self._cricket_variant = None
+
+    @property
+    def cricket_turns(self) -> list:
+        """Cricket: every turn of every player in the order played, see StatsDB.cricket_turn_rows()."""
+        if self._cricket_turns is None:
+            self._cricket_turns = self.db.cricket_turn_rows(self.match["match_id"])
+        return self._cricket_turns
+
+    @property
+    def own_cricket_turns(self) -> list:
+        return [t for t in self.cricket_turns if t["player"] == self.player]
+
+    @property
+    def cricket_variant(self) -> str:
+        if self._cricket_variant is None:
+            self._cricket_variant = self.db.cricket_variant(self.match["match_id"]) or "standard"
+        return self._cricket_variant
 
     @property
     def ft_run(self) -> dict:
@@ -755,6 +775,37 @@ def _own_worst_enemy(ctx):
     lost_to_others = any(e["kind"] == "hit" and e["victim"] == ctx.player for e in ctx.killer_events)
     return (not lost_to_others and len(_own_killer(ctx, "own_goal")) >= 3
             and any(e["victim"] == ctx.player for e in _own_killer(ctx, "out")))
+
+
+# Cricket. A stored turn has its player, side, leg, the marks that counted (closing and scoring), its points and
+# the fields of its darts.
+
+def _cricket_numbers(variant):
+    """The numbers of a Cricket variant, the bull as 25 (as cricket.numbers_of())."""
+    return set(range(10 if variant == "tactics" else 15, 21)) | {25}
+
+
+def _cricket_marks(field):
+    """(number, marks) of a dart field, (None, 0) for a miss."""
+    if field in INNER_BULL or field == "D25":
+        return 25, 2
+    if field in ("25", "S25"):
+        return 25, 1
+    match = _FIELD.match(field or "")
+    if not match:
+        return None, 0
+    return int(match.group(2)), "SDT".index(match.group(1)) + 1
+
+
+def _white_horse(ctx):
+    """A turn of three trebles on three different numbers of the game, all of them counting (9 marks)."""
+    numbers = _cricket_numbers(ctx.cricket_variant)
+    for turn in ctx.own_cricket_turns:
+        hits = [_cricket_marks(f) for f in turn["darts"]]
+        if turn["marks"] == 9 and len(hits) == 3 and all(k == 3 and n in numbers for n, k in hits) \
+                and len({n for n, _ in hits}) == 3:
+            return True
+    return False
 
 
 def _four_course_meal(ctx):
@@ -1437,6 +1488,10 @@ ACHIEVEMENTS = (
                 {"en": "Lose all three lives to own goals alone, with own goals on.",
                  "de": "Bei aktivierten Eigentoren alle drei eigenen Leben ausschliesslich durch Eigentore verlieren."},
                 game_modes=KILLER, hidden=True, check=_own_worst_enemy, live=True, at_dart=True),
+    Achievement("white_horse", "cricket", "very_hard", {"en": "White Horse", "de": "White Horse"},
+                {"en": "Hit three trebles on three different Cricket numbers in one turn, every one of them counting.",
+                 "de": "In einer Aufnahme drei Triples auf drei verschiedene Cricket-Zahlen werfen, die alle zählen."},
+                game_modes=CRICKET, check=_white_horse, live=True),
     Achievement("beast_mode", "easter_egg", "hidden", {"en": "Beast Mode", "de": "Beast Mode"},
                 {"en": "Hit three S6 in one turn.", "de": "Drei S6 in einer Aufnahme treffen."},
                 hidden=True, label="666", check=_beast_mode, live=True),

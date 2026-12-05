@@ -48,6 +48,11 @@ name = "gold"
 hex = "#CA8A04"
 style = "voxel"
 
+[modes.cricket]
+name = "violet"
+hex = "#7C3AED"
+style = "papercut"
+
 [modes.black_belt]
 name = "slate"
 hex = "#475569"
@@ -700,3 +705,9 @@ mode = "black_belt"
 difficulty = "hidden"
 label = "5"
 subject = "A single wide open eye with a small dart tip reflected in the pupil."
+
+[[badge]]
+id = "white_horse"
+mode = "cricket"
+difficulty = "very_hard"
+subject = "A rearing horse seen from the side."

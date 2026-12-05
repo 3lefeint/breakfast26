@@ -11,7 +11,7 @@
   import Toggle from '../../lib/components/Toggle.svelte';
 
   const URL = '/api/admin/achievement-sounds';
-  const MODES = { general: t('General'), x01: 'X01', elimination: t('Elimination'), killer: t('Killer'),
+  const MODES = { general: t('General'), x01: 'X01', elimination: t('Elimination'), killer: t('Killer'), cricket: t('Cricket'),
                   target_battle: t('Target Battle'), field_training: t('Field Training'), black_belt: t('Black Belt'), easter_egg: t('Easter eggs') };
   const SOURCE_LABEL = { assigned: t('assigned'), id: t('file name'), generic: t('general sound'), circle: t('from the circle'), none: t('no sound') };
 
