@@ -13,6 +13,7 @@
 - Cricket: a computer opponent on the five X01 stages that follows the tactics of the variant. (#237)
 - Cricket statistics: marks per round, matches and legs won with team wins apart, the best turn and the 5- to
   9-mark turns, a match detail and the recent matches. (#238)
+- Cricket voice calls: game on, who is up, a number closed, turns of 5 to 9 marks, leg and match won. (#239)
 
 ### Changed
 - Dart detection: clips and event pictures are only saved when *Save pictures* is on in the settings of the Board page; it is off by default, and the saved pictures can be deleted there. (#185)

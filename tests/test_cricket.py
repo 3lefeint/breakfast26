@@ -345,3 +345,96 @@ class TestResume:
         assert game.snapshot()["sides"][1]["marks"]["19"] == 3
         assert game.undo()                    # the history came along
         assert game.current_player == "ben"
+
+
+class FakeAudio:
+    def __init__(self, missing=()):
+        self.played = []
+        self.missing = set(missing)
+
+    def play_name(self, name, **kwargs):
+        return self.play(name)
+
+    def play(self, name, **kwargs):
+        self.played.append(name)
+        return name not in self.missing
+
+    def has_audio(self, name):
+        return name not in self.missing
+
+    def batch(self):
+        import contextlib
+        return contextlib.nullcontext()
+
+
+class FakeTimer:
+    created = []
+
+    def __init__(self, interval, function, args=None, kwargs=None):
+        self.function = function
+        FakeTimer.created.append(self)
+
+    def start(self):
+        pass
+
+
+@pytest.fixture
+def audio(monkeypatch):
+    FakeTimer.created = []
+    monkeypatch.setattr("breakfast.cricket.threading.Timer", FakeTimer)
+    return FakeAudio()
+
+
+def heard(audio):
+    played, audio.played = audio.played, []
+    return played
+
+
+class TestCalls:
+    def test_game_on_and_who_is_up(self, audio):
+        new_game(audio=audio)
+        FakeTimer.created[0].function()
+        assert heard(audio) == ["matchon", "anna", "filler_after_name"]
+
+    def test_ordinary_turns_only_call_the_next_player(self, audio):
+        game = new_game(audio=audio)
+        play(game, hit(20, 1), hit(19, 1), MISS)
+        assert heard(audio) == ["ben", "filler_after_name"]
+
+    def test_a_closed_number_and_five_marks_or_more(self, audio):
+        game = new_game(audio=audio)
+        game.on_board_state(1, [hit(20, 3)])
+        assert heard(audio) == ["20", "closed"]
+        game.on_board_state(2, [hit(20, 3), BULL])
+        game.on_board_state(3, [hit(20, 3), BULL, SBULL])
+        game.on_board_state(0, [])
+        assert heard(audio) == ["bull", "closed", "marks_6", "ben", "filler_after_name"]
+
+    def test_missing_keys_are_skipped(self):
+        audio = FakeAudio(missing={"closed", "marks_9"})
+        game = new_game(audio=audio)
+        play(game, hit(20, 3), hit(19, 3), hit(18, 3))
+        assert heard(audio) == ["ben", "filler_after_name"]
+
+    def test_leg_and_match_won(self, audio):
+        game = new_game(legs=2, audio=audio)
+        close(game, 20, 19, 18, 17, 16, 15, 25)
+        assert heard(audio)[-6:] == ["bull", "closed", "anna", "gameshot_l1_n", "ben", "filler_after_name"]
+        misses(game)
+        close(game, 20, 19, 18, 17, 16, 15, 25)
+        assert heard(audio)[-2:] == ["anna", "matchshot"]
+
+    def test_a_team_win_names_the_team(self, audio):
+        game = new_game(players=(), teams=[["anna", "ben"], ["carl", "tom"]], audio=audio)
+        close(game, 20, 19, 18, 17, 16, 15, 25)
+        assert heard(audio)[-3:] == ["anna", "ben", "matchshot"]
+
+    def test_undo_and_corrections_are_silent(self, audio):
+        game = new_game(audio=audio)
+        play(game, hit(20, 1), MISS, MISS)
+        heard(audio)
+        game.undo()
+        game.next_turn()
+        heard(audio)
+        assert game.correct_last_dart(0, "T20")
+        assert heard(audio) == []

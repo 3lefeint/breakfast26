@@ -82,8 +82,7 @@ A handful of keys are tried in order, first match wins:
 
 ## Call-key reference
 
-Only keys the caller actually plays today are listed (Cricket calling
-isn't implemented yet, so it's left out). "Optional" means: if the file is
+Only keys the caller actually plays today are listed. "Optional" means: if the file is
 missing, that specific call is skipped — everything else keeps working.
 
 ### Shared lifecycle (X01 + Elimination)
@@ -210,6 +209,21 @@ There is no call per dart. Undo and a corrected total make no calls.
 
 The calls follow the darts as they land, there is one group of calls per dart that did something and
 none for a dart that did not. Before the game only the first dart of a visit counts and is called at once. Undo and a corrected last turn make no calls.
+
+### Cricket-specific
+
+| Key(s) | When it plays | Required? |
+|---|---|---|
+| `matchon` | The match starts | Recommended |
+| `<player name>` + `bull_off` | The player throws at the bull to decide who starts | Recommended |
+| `bull_off_tie` | Players are tied for the closest dart at the bull and throw again | Recommended |
+| `<player name>` + `filler_after_name` | A player is up | Recommended |
+| `{n}` (the number) or `bull` + `closed` | A dart closes a number for its side | Optional |
+| `marks_5` to `marks_9` | A turn ends with 5 to 9 marks that counted | Optional |
+| `<player name>` (every player of the side) + `gameshot_l{n}_n` / `gameshot` + `leg_{n}` | A leg is won (not the match) | Recommended |
+| `<player name>` (every player of the side) + `matchshot` | The match is won | Recommended |
+
+Ordinary turns are not called. Undo and a corrected turn make no calls.
 
 ## Making a pack by hand
 

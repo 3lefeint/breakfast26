@@ -483,6 +483,28 @@ variants = ["es eigetor", "das isch es eigetor"]
 pitch = "-5Hz"
 
 
+
+[[group]]
+name = "Cricket"
+rate = "+15%"
+pitch = "+0Hz"
+volume = "+0%"
+
+[group.keys.closed]
+# After the number when a dart closes it ("20 zue", "Bull zue").
+variants = ["zue", "isch zue"]
+[group.keys.marks_5]
+# A turn with 5 marks that counted.
+variants = ["foif marks"]
+[group.keys.marks_6]
+variants = ["sächs marks"]
+[group.keys.marks_7]
+variants = ["sibe marks"]
+[group.keys.marks_8]
+variants = ["acht marks"]
+[group.keys.marks_9]
+variants = ["nüün marks"]
+
 # ─────────────────────────────────────────────────────────────────────────
 # Players — the names come from the accounts of the players in Breakfast Cloud, a pack has none.
 # ─────────────────────────────────────────────────────────────────────────
