@@ -288,7 +288,7 @@
     if (!res?.started) alertDialog(t('Could not start demo: {error}', { error: (res?.error ? t(res.error) : t('unknown error')) }));
   }
 
-  // What a restart or an update does to the game in play: a match of X01, Elimination or Killer is saved and offered
+  // What a restart or an update does to the game in play: a match of X01, Elimination, Killer or Cricket is saved and offered
   // again afterwards, any other game is lost.
   function runningNote() {
     const game = $gameState.running_game;

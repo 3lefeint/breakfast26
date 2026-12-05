@@ -13,7 +13,7 @@
   // cut by the CSS, the full name and the commit on hover.
   let buildName = $derived(build ? build.branch.replace(/^(feature|fix)\//, '') : '');
 
-  const PLAY_ROUTES = ['', 'home', 'elimination', 'target-battle', 'killer', 'x01', 'tournament', 'field-training', 'black-belt', 'warm-up', 'checkout-trainer', 'checkout-training', 'checkout-quiz', 'setup-shots'];
+  const PLAY_ROUTES = ['', 'home', 'elimination', 'target-battle', 'killer', 'cricket', 'x01', 'tournament', 'field-training', 'black-belt', 'warm-up', 'checkout-trainer', 'checkout-training', 'checkout-quiz', 'setup-shots'];
 
   let items = $derived([
     { id: 'play', label: t('Play'), icon: 'play', href: '#home', active: PLAY_ROUTES.includes(route) },

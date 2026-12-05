@@ -10,7 +10,7 @@ practice drills, keeps lifetime statistics and can drive LED displays over MQTT.
 
 - [Dart detection](#dart-detection): three USB cameras around the board, set up in the browser
 - [Live scoreboard and TV view](#tv-view): full screen on a TV or tablet, with checkout suggestions and a live dartboard
-- [Games and drills](#games-and-drills): X01 with tournaments, Elimination, Target Battle, Killer, Field Training, a Warm-up, Black Belt and a Checkout Trainer
+- [Games and drills](#games-and-drills): X01 with tournaments, Elimination, Target Battle, Killer, Cricket, Field Training, a Warm-up, Black Belt and a Checkout Trainer
 - [Voice caller](#voice-caller-and-voice-packs): announces the game, with English and German voice packs or your own from Breakfast Cloud
 - [Statistics](#statistics): averages, records, heatmaps and leaderboards
 - [Achievements](#achievements): badges for milestones such as a 180 or a nine-dart leg
@@ -218,6 +218,11 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   whether singles on your own number make a killer too (two in one round or three across rounds). Special
   rules: singles take lives, own goals, and a triple on another player's number either swaps that player's
   killer status or gives them a life.
+- **Cricket**: close 15 to 20 and the bull with three marks each and score on the numbers the others still have
+  open. Variants: Standard, Cut-Throat (the points go to the opponents, the fewest win), No Score (first to close
+  wins) and Tactics (10 to 20 and the bull). For 1 to 8 players or teams of equal size, over legs, with a bull-off
+  or in the order of the list, and with an optional limit of rounds after which the best score wins the leg. The TV
+  view shows the classic marks (`/`, `X`, circle) in a column per player or team.
 - **Computer opponent**: Elimination, Killer, X01 and X01 tournaments can be played against the computer, so one
   person can play a full match on the board. It plays at one of five stages from beginner to pro (about 90 % of a
   beginner's darts land on the board, all of a pro's, and the pro hits the triple 20 about every third dart).
@@ -468,7 +473,7 @@ works without it. All topics are published under a base topic (default `breakfas
 | Topic | Value |
 |-------|-------|
 | `breakfast/current/...`, `breakfast/match/...`, `breakfast/players/<index>/...`, `breakfast/board/status` | the active player and their darts, the match, the remaining score of each player and the board status |
-| `breakfast/<game>/active`, `.../state` | for `elimination`, `target_battle`, `killer`, `field_training`, `black_belt`, `warm_up` and `checkout_training`: whether the game is running, and its full state as retained JSON |
+| `breakfast/<game>/active`, `.../state` | for `elimination`, `target_battle`, `killer`, `cricket`, `field_training`, `black_belt`, `warm_up` and `checkout_training`: whether the game is running, and its full state as retained JSON |
 | `breakfast/<game>/current/...`, `.../last_turn/...`, `.../events/...` | the turn in progress, the last finished turn and one-time events of the game |
 | `breakfast/<game>/command` | Breakfast listens here: JSON `{"action": ...}` to start, stop, undo or correct a game |
 
@@ -497,7 +502,7 @@ rollback puts that copy back; Settings → System → Updates shows when the lat
 After an update the changes of the new version are shown once in a dialog (once per browser, not in the TV view, not
 while a game is running); Settings → System → Updates reopens them.
 
-A match of X01, a tournament, Elimination or Killer that is in play is saved after every change. After a restart or an
+A match of X01, a tournament, Elimination, Killer or Cricket that is in play is saved after every change. After a restart or an
 update the Home app offers to **Resume** it or to **Discard** it; nothing resumes by itself, and the match goes on at
 the start of the turn that was in play. The Restart and Install buttons warn when a game is running.
 

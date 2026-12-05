@@ -284,9 +284,13 @@ def _content(db, match_id):
     return found
 
 
+WITHOUT_RECORD = {"Cricket"}       # its matches stay at the installation
+
+
 def test_every_game_mode_of_the_statistics_has_a_record():
     assert {m for m in MODES if f"'{m}'" in _OTHER_MODES_SQL} | {"X01"} == set(MODES)
-    assert _OTHER_MODES_SQL.count("'") // 2 == len(MODES) - 1
+    assert WITHOUT_RECORD.isdisjoint(MODES)
+    assert _OTHER_MODES_SQL.count("'") // 2 == len(MODES) - 1 + len(WITHOUT_RECORD)
 
 
 @pytest.mark.parametrize("mode", LISTED)

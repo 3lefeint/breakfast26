@@ -17,6 +17,7 @@ from breakfast.warm_up import WarmUpController
 from breakfast.field_training import FieldTrainingController
 from breakfast.checkout_training import CheckoutTrainingController
 from breakfast.target_battle import TargetBattleController
+from breakfast.cricket import CricketController
 from breakfast.killer import KillerController
 from breakfast.x01_game import X01Controller
 from breakfast.tournament import TournamentController
@@ -36,7 +37,7 @@ def _dart_value(throw):
 
 def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, tb_ctrl=None,
                           killer_ctrl=None, ft_ctrl=None, bb_ctrl=None, co_ctrl=None, x01_ctrl=None, wu_ctrl=None,
-                          tournament_ctrl=None):
+                          tournament_ctrl=None, cricket_ctrl=None):
     """Process one state message of the dart detection. Returns the new prev_count."""
     new_status = data.get("status")
     if new_status:
@@ -53,7 +54,8 @@ def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, t
 
     # While a bot throws, or a player at another site of an online match, the board shows their darts and the real,
     # empty board must not wipe them.
-    foreign = (any(getattr(getattr(ctrl, "bots", None), "playing", False) for ctrl in (x01_ctrl, elim_ctrl, killer_ctrl))
+    foreign = (any(getattr(getattr(ctrl, "bots", None), "playing", False) for ctrl in (x01_ctrl, elim_ctrl, killer_ctrl,
+                                                                                    cricket_ctrl))
                or getattr(elim_ctrl, "remote_turn_active", lambda: False)()
                or getattr(x01_ctrl, "remote_turn_active", lambda: False)())
     if not foreign and state.board_darts.update(throws if count else []):
@@ -75,6 +77,8 @@ def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, t
             tb_ctrl.on_board_state(count, throws)
         elif killer_ctrl and killer_ctrl.active:
             killer_ctrl.on_board_state(count, throws)
+        elif cricket_ctrl and cricket_ctrl.active:
+            cricket_ctrl.on_board_state(count, throws)
         elif ft_ctrl and ft_ctrl.active:
             ft_ctrl.on_board_state(count, throws)
         elif bb_ctrl and bb_ctrl.active:
@@ -158,7 +162,8 @@ def _free_diag_port(cameras_cfg):
 
 
 def _start_detection(state, mqtt_pub, elim_ctrl=None, audio=None, tb_ctrl=None, killer_ctrl=None, ft_ctrl=None, bb_ctrl=None,
-                     co_ctrl=None, x01_ctrl=None, wu_ctrl=None, tournament_ctrl=None, cameras_cfg=None):
+                     co_ctrl=None, x01_ctrl=None, wu_ctrl=None, tournament_ctrl=None, cameras_cfg=None,
+                     cricket_ctrl=None):
     """Start the dart detection (`breakfast/detection`), the source of the darts for every game and for freeplay."""
     prev_count = 0
 
@@ -166,7 +171,7 @@ def _start_detection(state, mqtt_pub, elim_ctrl=None, audio=None, tb_ctrl=None, 
         nonlocal prev_count
         prev_count = _handle_board_message(
             data, state, mqtt_pub, elim_ctrl, audio, prev_count, tb_ctrl, killer_ctrl, ft_ctrl, bb_ctrl, co_ctrl,
-            x01_ctrl, wu_ctrl=wu_ctrl, tournament_ctrl=tournament_ctrl)
+            x01_ctrl, wu_ctrl=wu_ctrl, tournament_ctrl=tournament_ctrl, cricket_ctrl=cricket_ctrl)
 
     def set_connected(connected):
         if state.board_darts.set_connected(connected):
@@ -266,6 +271,10 @@ def run_direct(record_file=None,
         mqtt_pub or NullMqttPublisher(), mqtt_base_topic, stats_db=stats_db_instance,
         audio=audio, on_change=web.push,
     )
+    cricket_ctrl = CricketController(
+        mqtt_pub or NullMqttPublisher(), mqtt_base_topic, stats_db=stats_db_instance,
+        audio=audio, on_change=web.push,
+    )
     ft_ctrl = FieldTrainingController(
         mqtt_pub or NullMqttPublisher(), mqtt_base_topic, stats_db=stats_db_instance,
         audio=audio, on_change=web.push,
@@ -288,8 +297,9 @@ def run_direct(record_file=None,
     def show_bot_darts(throws):
         if state.board_darts.update(throws, bot=True):
             web.push()
-    for ctrl in (x01_ctrl, elim_ctrl, killer_ctrl):
-        ctrl.bots.on_darts = show_bot_darts
+    for ctrl in (x01_ctrl, elim_ctrl, killer_ctrl, cricket_ctrl):
+        if ctrl.bots:
+            ctrl.bots.on_darts = show_bot_darts
 
     def show_remote_darts(throws):
         if state.board_darts.update(throws, remote=True):
@@ -299,11 +309,12 @@ def run_direct(record_file=None,
     tournament_ctrl = TournamentController(x01_ctrl, stats_db=stats_db_instance, on_change=web.push,
                                            scenes=scene_engine, board_darts=state.board_darts)
     resume_offers = ResumeOffers(
-        stats_db_instance, {"X01": x01_ctrl, "Elimination": elim_ctrl, "Killer": killer_ctrl}, tournament=tournament_ctrl,
+        stats_db_instance, {"X01": x01_ctrl, "Elimination": elim_ctrl, "Killer": killer_ctrl,
+                            "Cricket": cricket_ctrl}, tournament=tournament_ctrl,
         board_darts=state.board_darts, on_change=web.push) if stats_db_instance else None
     _start_detection(state, mqtt_pub, elim_ctrl, audio=audio, tb_ctrl=tb_ctrl, killer_ctrl=killer_ctrl, ft_ctrl=ft_ctrl,
                      bb_ctrl=bb_ctrl, co_ctrl=co_ctrl, x01_ctrl=x01_ctrl, wu_ctrl=wu_ctrl, tournament_ctrl=tournament_ctrl,
-                     cameras_cfg=cameras_cfg)
+                     cameras_cfg=cameras_cfg, cricket_ctrl=cricket_ctrl)
 
     def process_event(data):
         if recorder:
@@ -348,6 +359,7 @@ def run_direct(record_file=None,
              config_path=config_path, audio_engine=audio,
              dev_demo=dev_demo, tb_ctrl=tb_ctrl, killer_ctrl=killer_ctrl, ft_ctrl=ft_ctrl, bb_ctrl=bb_ctrl, co_ctrl=co_ctrl,
              x01_ctrl=x01_ctrl, tournament_ctrl=tournament_ctrl, wu_ctrl=wu_ctrl, resume_offers=resume_offers,
+             cricket_ctrl=cricket_ctrl,
              scene_engine=scene_engine,
              detection_port=cameras_cfg["diag_port"] or None, detection_dir=cameras_cfg.get("dir", "detection"))
     if web_port:

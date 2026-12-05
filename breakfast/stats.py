@@ -319,7 +319,7 @@ _TURN_TABLES = {"all": ("turns", "elimination_turns"), "x01": ("turns",), "elimi
 
 
 # The games that are not X01. Everything else in `matches` is an X01 variant.
-_OTHER_MODES_SQL = "('Elimination', 'Target Battle', 'Killer', 'Field Training', 'Black Belt', 'Checkout Training', 'Warm-up')"
+_OTHER_MODES_SQL = "('Elimination', 'Target Battle', 'Killer', 'Cricket', 'Field Training', 'Black Belt', 'Checkout Training', 'Warm-up')"
 
 # A match counts as "solo" (practice, no opponent) when exactly one distinct
 # player ever appears in its `turns` rows — Elimination is excluded here
