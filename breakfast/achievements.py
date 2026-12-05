@@ -859,6 +859,24 @@ def _shutout(ctx):
     return False
 
 
+def _nothing_given_away(ctx):
+    """The player's side won the match, and in no leg did an opponent close a number the side had not closed yet."""
+    own = _cricket_opponents(ctx)
+    sides = ctx.db.match_sides(ctx.match["match_id"])
+    if own is None or not sides[own]["won"]:
+        return False
+    numbers = _cricket_numbers(ctx.cricket_variant)
+    for turns in _cricket_legs(ctx):
+        marks = {}
+        for turn in turns:
+            before = dict(marks.setdefault(turn["side"], {}))
+            _add_marks(marks[turn["side"]], turn, numbers)
+            if turn["side"] != own and any(marks[turn["side"]].get(n, 0) >= 3 > before.get(n, 0)
+                                           and marks.get(own, {}).get(n, 0) < 3 for n in numbers):
+                return False
+    return True
+
+
 def _four_course_meal(ctx):
     """One closed game of each kind: X01, Elimination, Killer and Target Battle."""
     kinds = {game_kind(m["game_mode"]) for m in _history_through(ctx)}
@@ -1551,6 +1569,10 @@ ACHIEVEMENTS = (
                 {"en": "Close every number of a Cricket leg before an opponent scores a point (not in No Score, not against a computer opponent).",
                  "de": "In einem Cricket-Leg alle Zahlen schliessen, bevor ein Gegner einen Punkt macht (nicht in No Score, nicht gegen einen Computergegner)."},
                 game_modes=CRICKET, check=_shutout, live=True),
+    Achievement("nothing_given_away", "cricket", "medium", {"en": "Nothing Given Away", "de": "Nichts verschenkt"},
+                {"en": "Win a Cricket match in which no opponent closes a number before your side has closed it (not against a computer opponent).",
+                 "de": "Ein Cricket-Match gewinnen, in dem kein Gegner eine Zahl schliesst, bevor die eigene Seite sie geschlossen hat (nicht gegen einen Computergegner)."},
+                game_modes=CRICKET, check=_nothing_given_away),
     Achievement("beast_mode", "easter_egg", "hidden", {"en": "Beast Mode", "de": "Beast Mode"},
                 {"en": "Hit three S6 in one turn.", "de": "Drei S6 in einer Aufnahme treffen."},
                 hidden=True, label="666", check=_beast_mode, live=True),

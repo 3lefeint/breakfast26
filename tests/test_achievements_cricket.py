@@ -98,3 +98,38 @@ class TestShutout:
         game = new_game(db, **kw)
         slow_close(game, 20, 19, 18, 17, 16, 15, 25)
         assert game.state == "finished" and "shutout" not in earned(db)
+
+
+class TestNothingGivenAway:
+    def test_the_opponent_only_closes_what_is_closed_already(self, db, engine):
+        game = new_game(db)
+        play(game, hit(20, 3), MISS, MISS)
+        play(game, hit(20, 3), MISS, MISS)                    # the 20 was closed by anna first
+        slow_close(game, 19, 18, 17, 16, 15, 25)
+        assert "nothing_given_away" in earned(db) and "nothing_given_away" not in earned(db, "ben")
+
+    def test_a_number_the_opponent_closes_first(self, db, engine):
+        game = new_game(db)
+        misses(game)
+        play(game, hit(15, 3), MISS, MISS)                    # ben closes the 15 first, it scores nothing
+        slow_close(game, 20, 19, 18, 17, 16, 15, 25)
+        assert game.state == "finished" and "nothing_given_away" not in earned(db)
+
+    def test_only_a_win_counts(self, db, engine):
+        game = new_game(db)
+        misses(game)
+        slow_close(game, 20, 19, 18, 17, 16, 15, 25)          # ben wins
+        assert "nothing_given_away" in earned(db, "ben") and "nothing_given_away" not in earned(db)
+
+
+def test_a_match_against_a_bot_decides_neither_opponent_one(db, engine, monkeypatch):
+    from breakfast.cricket import CricketController
+    from tests.test_bot import sync_bots
+    from tests.test_target_battle import FakeMqttPub
+    monkeypatch.setattr("breakfast.cricket.aim_cricket", lambda *a: "S6")      # the 6, 10 and 13 are not in the game
+    ctrl = sync_bots(CricketController(FakeMqttPub(), "autodarts", stats_db=db))
+    ctrl.start(["anna", "bot"], bull_off=False, bots={"bot": 1})
+    for n in (20, 19, 18, 17, 16, 15, 25):
+        play(ctrl.game, *([BULL, SBULL, MISS] if n == 25 else [hit(n, 3), MISS, MISS]))
+    assert ctrl.game.state == "finished" and ctrl.game.snapshot()["winner"] == "anna"
+    assert not {"shutout", "nothing_given_away"} & earned(db)
