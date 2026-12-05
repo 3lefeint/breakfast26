@@ -223,7 +223,7 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   wins) and Tactics (10 to 20 and the bull). For 1 to 8 players or teams of equal size, over legs, with a bull-off
   or in the order of the list, and with an optional limit of rounds after which the best score wins the leg. The TV
   view shows the classic marks (`/`, `X`, circle) in a column per player or team.
-- **Computer opponent**: Elimination, Killer, X01 and X01 tournaments can be played against the computer, so one
+- **Computer opponent**: Elimination, Killer, Cricket, X01 and X01 tournaments can be played against the computer, so one
   person can play a full match on the board. It plays at one of five stages from beginner to pro (about 90 % of a
   beginner's darts land on the board, all of a pro's, and the pro hits the triple 20 about every third dart).
   It throws its three darts with short pauses, and the TV view, voice calls, undo and corrections work as for a
@@ -231,7 +231,9 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   play on. In X01 it aims at the triple 20 until it can finish, then follows the checkout chart for the chosen out
   mode. In Elimination it aims at the field that gives it the best chance to beat the total when that chance is
   clearly higher than at the triple or single 20. In Killer it throws anywhere on the board for its number; as a
-  killer it goes for the other killers first, then for the player with the most lives. The match is stored, but
+  killer it goes for the other killers first, then for the player with the most lives. In Cricket it closes its
+  highest open number and scores where an opponent is still open when it is behind (in Cut-Throat it piles points on
+  the leader); the two lowest stages also pick a poor target now and then. No computer players in teams. The match is stored, but
   the computer has no stats, leaderboard entries or achievements.
 - **Field Training**: one player throws a fixed number of darts at a single field, a number or the bull. The
   result shows the points, the hit rate and a rating.

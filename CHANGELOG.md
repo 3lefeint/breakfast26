@@ -10,6 +10,7 @@
 - Cricket with the variants Standard, Cut-Throat, No Score and Tactics, for players or teams, over legs, with a
   bull-off and an optional limit of rounds; a side that has closed everything but is behind sees the points it still
   needs. (#236)
+- Cricket: a computer opponent on the five X01 stages that follows the tactics of the variant. (#237)
 
 ### Changed
 - Dart detection: clips and event pictures are only saved when *Save pictures* is on in the settings of the Board page; it is off by default, and the saved pictures can be deleted there. (#185)
