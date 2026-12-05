@@ -812,6 +812,53 @@ def _nine_marks(ctx):
     return any(turn["marks"] == 9 for turn in ctx.own_cricket_turns)
 
 
+def _cricket_opponents(ctx):
+    """The player's side and whether the match had other sides of people: a bot's turns are not stored, so a match
+    with one cannot decide what opponents did."""
+    sides = ctx.db.match_sides(ctx.match["match_id"])
+    if len(sides) < 2 or ctx.db.match_has_bot(ctx.match["match_id"]):
+        return None
+    own = next((t["side"] for t in ctx.own_cricket_turns), None)
+    if own is None:
+        own = next((i for i, s in enumerate(sides) if ctx.player in s["players"]), None)
+    return own
+
+
+def _cricket_legs(ctx):
+    """The turns of every leg, in the order played."""
+    legs = {}
+    for turn in ctx.cricket_turns:
+        legs.setdefault(turn["leg"], []).append(turn)
+    return [legs[k] for k in sorted(legs)]
+
+
+def _add_marks(marks, turn, numbers):
+    for field in turn["darts"]:
+        number, k = _cricket_marks(field)
+        if number in numbers:
+            marks[number] = min(3, marks.get(number, 0) + k)
+
+
+def _shutout(ctx):
+    """The player's side closed every number of a leg while no opponent had scored a point in it yet (in Cut-Throat:
+    given points to anyone)."""
+    own = _cricket_opponents(ctx)
+    if own is None or ctx.cricket_variant == "no_score":
+        return False
+    numbers = _cricket_numbers(ctx.cricket_variant)
+    for turns in _cricket_legs(ctx):
+        marks = {}
+        for turn in turns:
+            if turn["side"] != own:
+                if turn["points"] > 0:
+                    break
+                continue
+            _add_marks(marks, turn, numbers)
+            if all(marks.get(n, 0) >= 3 for n in numbers):
+                return True
+    return False
+
+
 def _four_course_meal(ctx):
     """One closed game of each kind: X01, Elimination, Killer and Target Battle."""
     kinds = {game_kind(m["game_mode"]) for m in _history_through(ctx)}
@@ -1500,6 +1547,10 @@ ACHIEVEMENTS = (
                 {"en": "Score 9 marks in one Cricket turn: three trebles that all close or score.",
                  "de": "In einer Cricket-Aufnahme 9 Marks werfen: drei Triples, die alle schliessen oder punkten."},
                 game_modes=CRICKET, label="9", check=_nine_marks, live=True),
+    Achievement("shutout", "cricket", "hard", {"en": "Shutout", "de": "Zu null"},
+                {"en": "Close every number of a Cricket leg before an opponent scores a point (not in No Score, not against a computer opponent).",
+                 "de": "In einem Cricket-Leg alle Zahlen schliessen, bevor ein Gegner einen Punkt macht (nicht in No Score, nicht gegen einen Computergegner)."},
+                game_modes=CRICKET, check=_shutout, live=True),
     Achievement("beast_mode", "easter_egg", "hidden", {"en": "Beast Mode", "de": "Beast Mode"},
                 {"en": "Hit three S6 in one turn.", "de": "Drei S6 in einer Aufnahme treffen."},
                 hidden=True, label="666", check=_beast_mode, live=True),
