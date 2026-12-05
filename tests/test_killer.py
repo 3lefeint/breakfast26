@@ -885,13 +885,18 @@ class TestBullOff:
         assert [e["player"] for e in client.events("starts")] == ["bo"]
         assert snap["last_turn"]["darts"] == [] and snap["turn_events"] == []
 
-    def test_the_players_after_the_starter_follow_the_seating(self):
+    def test_the_players_after_the_starter_follow_by_distance(self):
         game, _ = pre_game(throw_numbers=False)
-        play(game, FAR); play(game, NEAR); play(game, MID)        # bo starts
+        play(game, FAR); play(game, MID); play(game, NEAR)        # cy, bo, ana
+        snap = game.snapshot()
+        assert snap["order"] == ["cy", "bo", "ana"] and [p["name"] for p in snap["players"]] == ["cy", "bo", "ana"]
+        assert snap["current_player"] == "cy"
         play(game, hit(3, 1))
-        assert game.snapshot()["current_player"] == "cy"
+        assert game.snapshot()["current_player"] == "bo"
         play(game, hit(3, 1))
         assert game.snapshot()["current_player"] == "ana"
+        play(game, hit(3, 1))
+        assert game.snapshot()["current_player"] == "cy"
 
     def test_only_the_first_dart_of_a_visit_counts(self):
         game, _ = pre_game(throw_numbers=False)
@@ -908,13 +913,38 @@ class TestBullOff:
         assert client.events("bull_off_tie")
         play(game, FAR)
         assert game.snapshot()["current_player"] == "bo"
-        play(game, MID)
-        assert game.snapshot()["current_player"] == "bo" and game.snapshot()["phase"] == "playing"
+        play(game, MID)                                           # bo first, ana second
+        assert game.snapshot()["phase"] == "bull_off" and game.snapshot()["current_player"] == "cy"
+        assert [e["player"] for e in client.events("bull_off_tie")] == ["ana", "cy"]
+
+    def test_players_tied_for_a_later_place_throw_again_for_it(self):
+        game, client = pre_game(players=("ana", "bo", "cy", "dan"), throw_numbers=False)
+        for dart in (FAR, NEAR, FAR, MID):                        # bo, dan, then ana and cy tied
+            play(game, dart)
+        snap = game.snapshot()
+        assert snap["phase"] == "bull_off" and snap["current_player"] == "ana"
+        assert snap["players"][1]["bull_off_mm"] > 0 and snap["players"][0]["bull_off_mm"] is None
+        play(game, MID); play(game, NEAR)                         # cy before ana
+        snap = game.snapshot()
+        assert snap["phase"] == "playing" and snap["order"] == ["bo", "dan", "cy", "ana"]
+        assert snap["current_player"] == "bo"
+
+    def test_undo_of_the_last_bull_off_dart_takes_the_order_back(self):
+        game, _ = pre_game(throw_numbers=False)
+        play(game, FAR); play(game, MID); play(game, NEAR)
+        assert game.snapshot()["order"] == ["cy", "bo", "ana"]
+        assert game.undo()
+        snap = game.snapshot()
+        assert snap["phase"] == "bull_off" and snap["order"] == ["ana", "bo", "cy"] and snap["current_player"] == "cy"
 
     def test_a_miss_is_the_farthest(self):
         game, _ = pre_game(throw_numbers=False)
-        play(game, MISS); play(game, FAR); play(game, MISS)
-        assert game.snapshot()["current_player"] == "bo"
+        play(game, MISS); play(game, FAR); play(game, MISS)      # bo first, the two misses throw again
+        snap = game.snapshot()
+        assert snap["phase"] == "bull_off" and snap["current_player"] == "ana"
+        play(game, MISS); play(game, MID)
+        snap = game.snapshot()
+        assert snap["order"] == ["bo", "cy", "ana"] and snap["current_player"] == "bo"
 
     def test_the_distance_is_shown_in_millimetres(self):
         game, _ = pre_game(throw_numbers=False)
@@ -1007,12 +1037,12 @@ class TestThrownNumbers:
 
     def test_the_bull_off_winner_throws_first_and_starts_the_game(self):
         game, _ = pre_game()
-        play(game, FAR); play(game, MID); play(game, NEAR)          # cy starts
+        play(game, FAR); play(game, MID); play(game, NEAR)          # cy, bo, ana
         snap = game.snapshot()
         assert snap["phase"] == "numbers" and snap["current_player"] == "cy"
         play(game, hit(7, 1)); play(game, hit(12, 1)); play(game, hit(3, 1))
         assert game.snapshot()["current_player"] == "cy" and game.snapshot()["phase"] == "playing"
-        assert game.numbers == {"cy": 7, "ana": 12, "bo": 3}
+        assert game.numbers == {"cy": 7, "bo": 12, "ana": 3}
 
     def test_the_game_plays_with_the_thrown_numbers(self):
         game, _ = pre_game(bull_off=False)

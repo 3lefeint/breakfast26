@@ -7,8 +7,8 @@ not have to be a killer yet. At no life left a player is out and skipped. The la
 and the game ends right there, the remaining darts of the turn do not count.
 
 Before the game, two steps that are on by default and can be switched off:
-- *bull_off*: everybody throws one dart at the bull, the one closest to the center starts. Players tied
-  for the closest throw again.
+- *bull_off*: everybody throws one dart at the bull and the distances set the order, the closest one
+  starts. Players tied for a place throw again for it.
 - *throw_numbers*: everybody throws one dart, with the other hand, and gets the number it hits. A number
   that is taken, the bull and a miss do not count, the player throws again. A double makes the player a
   killer at once. Off, the numbers are drawn at random.
@@ -50,6 +50,8 @@ from .player_colors import assign_colors
 from .turn_game import TurnGame, TurnGameController, dart_positions
 
 log = logging.getLogger(__name__)
+
+_TIE = 1e-9         # bull-off distances closer than this are a tie, as in X01
 
 LIVES = 3
 MAX_PLAYERS = 20
@@ -114,7 +116,9 @@ class KillerGame(TurnGame):
         # The steps before the game: "bull_off", then "numbers", then "playing".
         self.phase = "bull_off" if self.bull_off else ("numbers" if self.throw_numbers else "playing")
         self.start_player = players[0]
-        self._pre = {"queue": list(players), "dist": {}}      # who throws now, and the bull-off distances
+        # Who throws now and the bull-off distances; in the bull-off also the players placed so far and the groups
+        # still to be placed (a group of more than one is tied and throws again), as in X01.
+        self._pre = {"queue": list(players), "dist": {}, "final": [], "todo": [list(players)]}
         self._current = self._pre_thrower() if self.phase != "playing" else players[0]
         self.turn_events = []            # what the darts of the turn in progress did
         self._published_events = set()
@@ -299,27 +303,47 @@ class KillerGame(TurnGame):
     def _pre_next(self):
         """The visit before the game is over: who throws next, or the game starts. Returns its events."""
         if self.phase == "bull_off":
-            queue = self._pre["queue"]
-            if len(self._pre["dist"]) < len(queue):
-                self._current = self._pre_thrower()
-                return []
-            best = min(self._pre["dist"][p] for p in queue)
-            leaders = [p for p in queue if self._pre["dist"][p] == best]
-            if len(leaders) > 1:
-                self._pre = {"queue": leaders, "dist": {}}
-                self._current = self._pre_thrower()
-                return [self._event("bull_off_tie", 1, leaders[0])]
-            self.start_player = leaders[0]
-            events = [self._event("starts", 1, leaders[0])]
-            # The bull-off darts are done: they leave the board, only the start is shown.
-            self._last_turn_throws, self._last_turn_events, self._last_turn_player = [], [], None
-            self._begin_numbers()
-            return events
+            return self._bull_off_next()
         if len(self.numbers) == len(self.order):
             self._begin_playing()
         else:
             self._current = self._pre_thrower()
         return []
+
+    def _bull_off_next(self):
+        """Everybody of the group that throws has thrown: place them by distance, or let the tied ones throw again.
+        With everybody placed the order is set, the closest one first, and the numbers or the game begin."""
+        pre = self._pre
+        todo = pre.get("todo") or [list(pre["queue"])]     # a game saved before the bull-off set the whole order
+        final = pre.setdefault("final", [])
+        group = todo[0]
+        if any(p not in pre["dist"] for p in group):
+            self._current = self._pre_thrower()
+            return []
+        split = []
+        for p in sorted(group, key=lambda p: pre["dist"][p]):
+            if split and abs(pre["dist"][split[-1][0]] - pre["dist"][p]) < _TIE:
+                split[-1].append(p)
+            else:
+                split.append([p])
+        todo[0:1] = split
+        for tied in (g for g in split if len(g) > 1):
+            for p in tied:
+                del pre["dist"][p]                  # they throw again
+        while todo and len(todo[0]) == 1:
+            final.append(todo.pop(0)[0])
+        pre["todo"] = todo
+        if todo:
+            pre["queue"] = todo[0]
+            self._current = self._pre_thrower()
+            return [self._event("bull_off_tie", 1, todo[0][0])]
+        self.order = final + [p for p in self.order if p not in final]
+        self.start_player = self.order[0]
+        events = [self._event("starts", 1, self.start_player)]
+        # The bull-off darts are done: they leave the board, only the start is shown.
+        self._last_turn_throws, self._last_turn_events, self._last_turn_player = [], [], None
+        self._begin_numbers()
+        return events
 
     def _bull_off_throw(self, player, throw):
         distance = self._bull_distance(throw)
@@ -375,6 +399,7 @@ class KillerGame(TurnGame):
             "elimination_order": self.elimination_order, "winner": self.winner,
             "state": self.state, "placements": self.placements,
             "phase": self.phase, "numbers": self.numbers, "start_player": self.start_player, "pre": self._pre,
+            "order": self.order,
         })
 
     def _load_state(self, snap):
@@ -391,6 +416,7 @@ class KillerGame(TurnGame):
         self.numbers = snap["numbers"]
         self.start_player = snap["start_player"]
         self._pre = snap["pre"]
+        self.order = snap.get("order") or self.order      # a game saved before the bull-off set the order
         self._current = snap["player"]
 
     def _replay_turn(self, quiet=False):
