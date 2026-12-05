@@ -1,4 +1,6 @@
 """The dart detection on synthetic pictures: a textured background and dark bars as darts, three cameras with the same view."""
+import math
+
 import cv2
 import numpy as np
 import pytest
@@ -571,7 +573,8 @@ def test_a_still_change_all_cameras_put_beside_the_board_is_a_miss_until_the_tak
     events, t = run(tr, [scene() for _ in range(20)])
     _areas_of_a_big_dart(monkeypatch, tr)                                        # a dart in the surround, outside the plane of the board
     real = detector.locate
-    monkeypatch.setattr(detector, "locate", lambda *a, **k: (lambda r: r and {**r, "agree": 1, "spread": 300.0, "off": r["cams"]})(real(*a, **k)))
+    monkeypatch.setattr(detector, "locate", lambda *a, **k: (lambda r: r and {**r, "agree": 1, "spread": 300.0, "off": r["cams"],
+                                                                              "tips": _far_beside(r["tips"])})(real(*a, **k)))
     events, t = run(tr, [scene([(0, 130)]) for _ in range(40)], start=t)
     assert [e.kind for e in events] == ["dart"] and tr.count == 1 and tr.status == "ready"
     throw = events[0].throw
@@ -757,6 +760,11 @@ def test_a_miss_that_sticks_in_the_surround_is_no_takeout_until_it_is_pulled():
     assert [e.kind for e in events] == ["takeout"] and tr.count == 0
 
 
+def _far_beside(tips):
+    """The cameras' points of a dart in the surround: each far beside the board, at another place."""
+    return {c: {**v, "mm": [250.0 * math.cos(2.0 * c), 250.0 * math.sin(2.0 * c)]} for c, v in tips.items()}
+
+
 def _beside_the_board(monkeypatch):
     """`locate` as for a dart in the surround, outside the plane of the board: every camera puts it beside the board, each at
     another place."""
@@ -766,7 +774,7 @@ def _beside_the_board(monkeypatch):
         r = real(*a, **k)
         if r is None:
             return None
-        return {**r, "field": "0", "agree": 1, "off": r["cams"], "spread": 300.0}
+        return {**r, "field": "0", "agree": 1, "off": r["cams"], "spread": 300.0, "tips": _far_beside(r["tips"])}
     monkeypatch.setattr(detector, "locate", locate)
 
 
@@ -861,3 +869,60 @@ def test_misses_that_fell_to_the_floor_are_no_takeout():
     _misses_only(tr, 2)
     events, t = run(tr, [scene(hand=True)] + [scene() for _ in range(14)], start=t)                        # a dart flew past
     assert not [e for e in events if e.kind == "takeout"] and tr.count == 2
+
+
+def _in_front_of_the_board(monkeypatch, inner_mm):
+    """`locate` as for a dart in the surround that one camera puts close to the board, `inner_mm` from the center, the others far beside it."""
+    real = detector.locate
+    places = {0: (-0.6 * inner_mm, -0.8 * inner_mm), 1: (250.0, 40.0), 2: (-230.0, 90.0)}
+
+    def locate(*a, **k):
+        r = real(*a, **k)
+        if r is None:
+            return None
+        tips = {c: {**v, "mm": list(places[c])} for c, v in r["tips"].items()}
+        off = sum(1 for c in tips if math.hypot(*places[c]) > detector.OFF_MM)
+        return {**r, "tips": tips, "field": "0", "agree": 1, "off": off, "spread": 300.0}
+    monkeypatch.setattr(detector, "locate", locate)
+
+
+def test_a_dart_in_the_surround_that_one_camera_puts_just_beyond_the_double_ring_is_a_miss(monkeypatch):
+    tr, t = _board_with([(0, 103)])
+    _in_front_of_the_board(monkeypatch, 180.0)
+    events, t = run(tr, [scene([(0, 103), (60, 60)]) for _ in range(20)], start=t)
+    darts = [e for e in events if e.kind == "dart"]
+    assert len(darts) == 1 and darts[0].info["why"] == "beside the board" and darts[0].throw["detection"]["outside"] and tr.count == 2
+
+
+def test_a_change_that_one_camera_puts_on_the_double_ring_is_no_miss_beside_the_board(monkeypatch):
+    tr, t = _board_with([(0, 103)])
+    _in_front_of_the_board(monkeypatch, 160.0)
+    events, t = run(tr, [scene([(0, 103), (60, 60)]) for _ in range(20)], start=t)
+    assert not [e for e in events if e.kind == "dart"] and tr.count == 1
+
+
+def _only_in_camera(frames, cam, draw):
+    out = {c: f.copy() for c, f in frames.items()}
+    draw(out[cam])
+    return out
+
+
+def _surround_dart(img):
+    cv2.line(img, (140, 5), (175, 45), (15, 15, 15), 9)                       # a dart in the surround, above the board, beside the rings
+    cv2.ellipse(img, (138, 8), (22, 10), 40, 0, 360, (15, 15, 15), -1)         # and its flight
+
+
+def test_a_dart_in_the_surround_that_only_one_camera_sees_is_an_uncertain_miss():
+    tr, t = _board_with([(0, 103)])
+    events, t = run(tr, [_only_in_camera(scene([(0, 103)]), 1, _surround_dart) for _ in range(30)], start=t)
+    darts = [e for e in events if e.kind == "dart"]
+    assert len(darts) == 1 and tr.count == 2 and darts[0].info["why"] == "beside the board, one camera"
+    d = darts[0].throw["detection"]
+    assert darts[0].throw["segment"]["name"] == "M20" and d["uncertain"] and d["outside"] and d["one_camera"]
+
+
+def test_a_dart_on_the_board_that_only_one_camera_sees_is_no_miss():
+    tr, t = _board_with([(0, 103)])
+    on_board = lambda img: cv2.line(img, (496, 330 - 96), (496, 330 - 216), (15, 15, 15), 7)     # at (60, 60) mm
+    events, t = run(tr, [_only_in_camera(scene([(0, 103)]), 1, on_board) for _ in range(30)], start=t)
+    assert not [e for e in events if e.kind == "dart"] and tr.count == 1
