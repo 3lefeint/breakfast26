@@ -808,6 +808,10 @@ def _white_horse(ctx):
     return False
 
 
+def _nine_marks(ctx):
+    return any(turn["marks"] == 9 for turn in ctx.own_cricket_turns)
+
+
 def _four_course_meal(ctx):
     """One closed game of each kind: X01, Elimination, Killer and Target Battle."""
     kinds = {game_kind(m["game_mode"]) for m in _history_through(ctx)}
@@ -1492,6 +1496,10 @@ ACHIEVEMENTS = (
                 {"en": "Hit three trebles on three different Cricket numbers in one turn, every one of them counting.",
                  "de": "In einer Aufnahme drei Triples auf drei verschiedene Cricket-Zahlen werfen, die alle zählen."},
                 game_modes=CRICKET, check=_white_horse, live=True),
+    Achievement("nine_marks", "cricket", "hard", {"en": "Nine Marks", "de": "Neun Marks"},
+                {"en": "Score 9 marks in one Cricket turn: three trebles that all close or score.",
+                 "de": "In einer Cricket-Aufnahme 9 Marks werfen: drei Triples, die alle schliessen oder punkten."},
+                game_modes=CRICKET, label="9", check=_nine_marks, live=True),
     Achievement("beast_mode", "easter_egg", "hidden", {"en": "Beast Mode", "de": "Beast Mode"},
                 {"en": "Hit three S6 in one turn.", "de": "Drei S6 in einer Aufnahme treffen."},
                 hidden=True, label="666", check=_beast_mode, live=True),

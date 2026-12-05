@@ -53,3 +53,21 @@ class TestWhiteHorse:
         misses(game)
         slow_close(game, 17, 16, 15, 25)
         assert "white_horse" not in earned(db)
+
+
+class TestNineMarks:
+    def test_one_number_three_times_while_the_opponent_is_open(self, db, engine):
+        game = new_game(db)
+        play(game, hit(20, 3), hit(20, 3), hit(20, 3))
+        misses(game)
+        slow_close(game, 19, 18, 17, 16, 15, 25)
+        assert "nine_marks" in earned(db)
+
+    def test_trebles_on_a_number_nobody_can_score_on_are_not_nine(self, db, engine):
+        game = new_game(db)
+        play(game, hit(20, 3), MISS, MISS)
+        play(game, hit(20, 3), MISS, MISS)
+        play(game, hit(20, 3), hit(19, 3), hit(18, 3))       # 6 marks
+        misses(game)
+        slow_close(game, 17, 16, 15, 25)
+        assert "nine_marks" not in earned(db)

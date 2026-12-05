@@ -711,3 +711,10 @@ id = "white_horse"
 mode = "cricket"
 difficulty = "very_hard"
 subject = "A rearing horse seen from the side."
+
+[[badge]]
+id = "nine_marks"
+mode = "cricket"
+difficulty = "hard"
+label = "9"
+subject = "A royal crown."
