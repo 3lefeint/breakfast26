@@ -202,6 +202,27 @@ No facts of its own besides `player` and `fun`.
 
 - `score`: Turn score
 
+### `cricket.match_start`: Match starts (Cricket)
+
+No facts of its own besides `player` and `fun`.
+
+### `cricket.number_closed`: Number closed (Cricket)
+
+- `number`: Number (25 is the bull)
+
+### `cricket.turn_marks`: Turn of 5 marks or more (Cricket)
+
+- `marks`: Marks of the turn
+
+### `cricket.leg_won`: Leg won (Cricket)
+
+- `leg`: Leg
+- `team`: Won by a team (its players are named before)
+
+### `cricket.match_won`: Match won (Cricket)
+
+- `team`: Won by a team (its players are named before)
+
 ### `tournament.advanced`: Player advances (Tournament)
 
 - `round`: Round (1 the first round, 0 the group stage)
@@ -394,6 +415,11 @@ takes the copy away so the original works again, and a standard scene cannot be 
 | `elimination-eliminated` | Player eliminated | Elimination |
 | `elimination-match-won` | Match won | Elimination |
 | `elimination-turn-start` | Turn starts | Elimination |
+| `cricket-match-start` | Match starts | Cricket |
+| `cricket-number-closed` | Number closed | Cricket |
+| `cricket-turn-marks` | Turn of 5 marks or more | Cricket |
+| `cricket-leg-won` | Leg won | Cricket |
+| `cricket-match-won` | Match won | Cricket |
 <!-- /generated:standard -->
 
 ## Examples

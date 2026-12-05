@@ -29,10 +29,12 @@
     'elim.match_start': t('Match starts'), 'elim.dart_missed': t('Missed dart'), 'elim.turn_counted': t('Score read late'),
     'elim.turn_start': t('Turn starts'), 'elim.passed': t('Turn passed'), 'elim.life_lost': t('Life lost'),
     'elim.eliminated': t('Player eliminated'), 'elim.match_won': t('Match won'),
+    'cricket.match_start': t('Match starts'), 'cricket.number_closed': t('Number closed'),
+    'cricket.turn_marks': t('Turn of 5 marks or more'), 'cricket.leg_won': t('Leg won'), 'cricket.match_won': t('Match won'),
     'tournament.advanced': t('Player advances'),
     'achievement.earned': t('Achievement earned'),
   };
-  const GAME_LABEL = { X01: 'X01', Elimination: t('Elimination'), Tournament: t('Tournament'), Achievements: t('Achievements') };
+  const GAME_LABEL = { X01: 'X01', Elimination: t('Elimination'), Cricket: t('Cricket'), Tournament: t('Tournament'), Achievements: t('Achievements') };
   const FIELD_LABEL = {
     player: t('Player'),
     score: t('Score'), remaining: t('Remaining'), leg: t('Leg'), target: t('Target'), lives: t('Lives'),
@@ -43,11 +45,11 @@
     dart: t('Dart of the turn'), miss: t('Missed'), fun: t('Fun mode'),
     announce: t('Player calls on'), change: t('Player change calls on'), total: t('Turn total calls on'),
     checkout: t('Checkout'), id: t('Achievement'), tier: t('Tier'), difficulty: t('Difficulty'), secret: t('Secret'),
-    first: t('Earned for the first time'), round: t('Round'), final: t('Won the final'),
+    first: t('Earned for the first time'), round: t('Round'), final: t('Won the final'), marks: t('Marks'), team: t('Won by a team'),
   };
   const ANIMATION_LABEL = { confetti: t('Confetti'), flash: t('Flash'), banner: t('Banner') };
   const CHANNEL_LABEL = { voice: t('After the calls'), ambient: t('Next to the calls') };
-  const FLAGS = ['freipass', 'preview', 'close', 'last', 'announce', 'change', 'total', 'miss', 'fun', 'secret', 'first', 'final'];    // facts that are 1 or 0
+  const FLAGS = ['freipass', 'preview', 'close', 'last', 'announce', 'change', 'total', 'miss', 'fun', 'secret', 'first', 'final', 'team'];    // facts that are 1 or 0
   const SCOPE_LABEL = { match: t('once per match'), leg: t('once per leg') };
   const ICON = { trigger: '⚡', condition: '◆', action: '♪' };
   const MODE_LABEL = { all: t('all of'), any: t('any of'), none: t('none of') };
@@ -249,7 +251,7 @@
   const firstFact = () => (facts.has('score') ? 'score' : (numberFacts.find((f) => f !== 'fun') || 'fun'));
   let fields = $derived([...numberFacts, ...(node?.kind === 'compare' && !numberFacts.includes(node.field) ? [node.field] : [])]);
   const isFlag = (f) => FLAGS.includes(f);
-  const FIELD_DEFAULT = { score: 100, points: 60, turn_points: 120, dart1_points: 60, dart2_points: 60, remaining: 100, lives: 1, number: 20, multiplier: 3, dart: 1, checkout: 1, leg: 1, target: 60, next: 61 };
+  const FIELD_DEFAULT = { score: 100, points: 60, turn_points: 120, dart1_points: 60, dart2_points: 60, remaining: 100, lives: 1, number: 20, multiplier: 3, marks: 5, dart: 1, checkout: 1, leg: 1, target: 60, next: 61 };
   // What a fact means and which values it takes, shown beside the condition (not in the name of the node).
   const FIELD_NOTE = {
     score: t('0 to 180'), points: t('0 to 60'), turn_points: t('0 to 180, including this dart'), dart1_points: t('0 to 60, 0 until it is thrown'), dart2_points: t('0 to 60, 0 until it is thrown'), number: t('1 to 20, 25 is the bull (25 with field type 2 is the bullseye)'), dart: t('1 to 3'),

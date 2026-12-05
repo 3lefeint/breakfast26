@@ -27,6 +27,7 @@ import logging
 import random
 import threading
 
+from .scenes import SceneEngine
 from .bot import X01_SCATTER_MM, StatsWithoutBots, aim_cricket, darts_cricket, stage_for_level
 from .turn_game import TurnGame, TurnGameController, dart_positions, parse_field
 from .turn_match import MAX_SIDES, SideOrder, make_sides, side_name
@@ -88,6 +89,7 @@ class CricketGame(TurnGame):
         self._last_turn_events = []
         self._last_turn_player = None
         self._silent = False
+        self.scenes = None               # the SceneEngine, set by the controller
         self._one_dart_taken = False     # in the bull-off: the dart of this visit has counted
         self._counted_throw = None
         self.bull_off_darts = {}         # side -> where its dart of the bull-off sits, until the bull-off is over
@@ -400,7 +402,7 @@ class CricketGame(TurnGame):
         self._publish_turn(reset=True)
         if self.audio and not self._silent:
             with self._audio_batch():
-                self._call_after_turn(ended, marks, side)
+                self._call_after_turn(ended, marks, player)
 
     def _turn_stored(self, player, side, throws):
         """The turn goes to the stats: the marks that counted and the points it scored."""
@@ -441,9 +443,16 @@ class CricketGame(TurnGame):
 
     # ── the calls ────────────────────────────────────────────────────────────
 
+    def _scene(self, event, player, **facts):
+        """Tell the scenes about a moment of the game: its calls are the default scenes of the event (see
+        scenes_default.py)."""
+        if self.scenes is None:
+            self.scenes = SceneEngine(None, audio=self.audio)
+        self.scenes.fire(event, {"player": player, **facts})
+
     def _play_start_calls(self):
         with self._audio_batch():
-            self.audio.play("matchon")
+            self._scene("cricket.match_start", self.current_player)
             self._call_thrower()
 
     def _call_thrower(self):
@@ -464,35 +473,31 @@ class CricketGame(TurnGame):
                 self._call_thrower()
 
     def _call_events(self, events):
-        """A number closed by a dart: the number and `closed` (optional key)."""
-        if not self.audio.has_audio("closed"):
-            return
+        """A number closed by a dart (`cricket.number_closed`)."""
         with self._audio_batch():
             for e in events:
                 if e["kind"] == "marks" and e["closed"]:
-                    self.audio.play("bull" if e["number"] == BULL else str(e["number"]))
-                    self.audio.play("closed")
+                    self._scene("cricket.number_closed", e["player"], number=e["number"],
+                                name="bull" if e["number"] == BULL else str(e["number"]))
 
-    def _call_side(self, side):
-        for player in self.so.sides[side]:
-            self._announce(player)
+    def _side_won(self, event, side, **facts):
+        """A leg or the match won: in teams every player of the side is named first, the scene gets the first one."""
+        players = self.so.sides[side]
+        if len(players) > 1:
+            for player in players:
+                self._announce(player)
+        self._scene(event, players[0], team=1 if len(players) > 1 else 0, **facts)
 
-    def _call_after_turn(self, ended, marks, side):
-        """After a turn: a turn of 5 marks or more (`marks_5` to `marks_9`), a leg or the match won, then who is up."""
-        if marks >= 5 and self.audio.has_audio(f"marks_{marks}"):
-            self.audio.play(f"marks_{marks}")
+    def _call_after_turn(self, ended, marks, player):
+        """After a turn: a turn of 5 marks or more, a leg or the match won (the scenes of these moments), then who is
+        up."""
+        if marks >= 5:
+            self._scene("cricket.turn_marks", player, marks=marks)
         if ended == "match":
-            self._call_side(self.match_winner)
-            self.audio.play("matchshot")
+            self._side_won("cricket.match_won", self.match_winner)
             return
         if ended == "leg":
-            leg = self.so.leg - 1
-            self._call_side(self.leg_winners[-1])
-            if self.audio.has_audio(f"gameshot_l{leg}_n"):
-                self.audio.play(f"gameshot_l{leg}_n")
-            else:
-                self.audio.play("gameshot")
-                self.audio.play(f"leg_{leg}")
+            self._side_won("cricket.leg_won", self.leg_winners[-1], leg=self.so.leg - 1)
         self._call_thrower()
 
     # ── undo and corrections ─────────────────────────────────────────────────
@@ -647,6 +652,7 @@ class CricketController(TurnGameController):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.scenes = None                 # the SceneEngine, set after construction
         self._init_bots(aim_cricket, darts_cricket, scatter=X01_SCATTER_MM)
 
     def _dump(self, game):
@@ -671,6 +677,7 @@ class CricketController(TurnGameController):
             if self.bots:
                 self.bots.set_bots(bots)
             game.bot_players = set(bots)
+            game.scenes = self.scenes
             self.game = game
 
     def start(self, players, variant="standard", legs=1, bull_off=True, teams=None, max_rounds=None, bots=None):

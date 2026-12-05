@@ -11,7 +11,7 @@ both. A key that starts with `ambient_` plays beside the calls, at the ambient v
 """
 
 TOKENS = ("{player}", "{score}", "{next}")
-GAMES = ("X01", "Elimination")
+GAMES = ("X01", "Elimination", "Cricket")
 STEP_X, STEP_Y = 290, 110
 
 
@@ -136,6 +136,17 @@ DEFAULTS = [
      "graph": _flow((_trigger("elim.turn_start"), [_seq(_call("{player}"), then=[
          _seq(_compare("freipass", "==", 1), _chance(80), _call("freipass")),
          _seq(_compare("freipass", "==", 0), _call("filler_target"), _call("{next}"))])]))},
+    {"slug": "cricket-match-start", "name": "Match starts", "game": "Cricket",
+     "graph": _flow((_trigger("cricket.match_start"), [_seq(_call("matchon"))]))},
+    {"slug": "cricket-number-closed", "name": "Number closed", "game": "Cricket",
+     "graph": _flow((_trigger("cricket.number_closed"), [_seq(_call("{name}+closed"))]))},
+    {"slug": "cricket-turn-marks", "name": "Turn of 5 marks or more", "game": "Cricket",
+     "graph": _flow((_trigger("cricket.turn_marks"), [_seq(_call("marks_{marks}"))]))},
+    {"slug": "cricket-leg-won", "name": "Leg won", "game": "Cricket",
+     "graph": _flow((_trigger("cricket.leg_won"), [
+         _seq(_compare("team", "==", 0), _call("{player}")), _call("gameshot_l{leg}_n|gameshot+leg_{leg}")]))},
+    {"slug": "cricket-match-won", "name": "Match won", "game": "Cricket",
+     "graph": _flow((_trigger("cricket.match_won"), [_seq(_compare("team", "==", 0), _call("{player}")), _call("matchshot")]))},
 ]
 BY_SLUG = {d["slug"]: d for d in DEFAULTS}
 CALL_KEYS = sorted({n["key"] for d in DEFAULTS for n in d["graph"]["nodes"] if n.get("kind") == "call"} - set(TOKENS))

@@ -17,7 +17,7 @@
                          'correct_dart:1': t('Correct dart 1'), 'correct_dart:2': t('Correct dart 2'), 'correct_dart:3': t('Correct dart 3') };
   const SYMBOL_LABEL = { reset: t('Reset'), start: t('Start'), undo: t('Undo'), next_player: t('Next Player'), next_game: t('Next Game'), cancel: t('Cancel'), sound: t('Sound'), fun: t('Fun'),
                          folder: t('Folder'), back: t('Back'), page_prev: t('Previous page'), page_next: t('Next page') };
-  const SHOW_LABEL = { player: t('Player on turn'), remaining: t('Remaining score'), lives: t('Lives'),
+  const SHOW_LABEL = { player: t('Player on turn'), remaining: t('Remaining score'), lives: t('Lives'), points: t('Points'), open: t('Open numbers'),
                        darts: t('Darts in the turn'), round: t('Round') };
   const SOUND = 'sound:';
   // The icon that belongs to an action: its own file, or the one of its kind (a sound, a folder, dart 1 to 3).
