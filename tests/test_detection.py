@@ -462,6 +462,7 @@ def test_cameras_that_disagree_while_a_big_change_is_in_the_picture_still_block(
     real = detector.locate
     monkeypatch.setattr(detector, "locate", lambda *a, **k: (lambda r: r and {**r, "agree": 1, "spread": 300.0})(real(*a, **k)))
     monkeypatch.setattr(detector, "changed_area", lambda *a, **k: 8000)          # not yet an arm (13000), but far more than a dart
+    monkeypatch.setattr(detector, "empty_change", lambda *a, **k: 8000)          # on the edges too: no light
     events, t = run(tr, [scene([(0, 103)]) for _ in range(14)], start=t)
     assert tr.status == "blocked" and tr.count == 0 and not [e for e in events if e.kind == "unclear"]
     events, t = run(tr, [scene([(0, 103)]) for _ in range(400)], start=t)          # the patience runs out, as it does for an arm
@@ -530,9 +531,9 @@ def test_a_second_dart_next_to_a_counted_one_is_not_counted():
     tr.ref = prepared(scene())
     now = prepared(scene([(0, 130), (60, 100)]))
     first = detector.locate(m, tr.ref, now, exclude=(60, 100))
-    assert tr._second_dart(first, now, m.masks) is not None
+    assert tr._second_dart(first, tr.ref, now, m.masks) is not None
     tr.throws, tr.count = [detector.to_throw({"x": 70.0, "y": 100.0, "field": m.field(70.0, 100.0)})], 1
-    assert tr._second_dart(first, now, m.masks) is None
+    assert tr._second_dart(first, tr.ref, now, m.masks) is None
 
 
 def test_two_darts_in_one_look_never_go_beyond_the_most_darts_on_the_board():
@@ -541,8 +542,9 @@ def test_two_darts_in_one_look_never_go_beyond_the_most_darts_on_the_board():
 
 
 def _areas_of_a_big_dart(monkeypatch, tr):
-    real = detector.changed_area
+    real, real_edges = detector.changed_area, detector.empty_change
     monkeypatch.setattr(detector, "changed_area", lambda *a, **k: 15000 if tr.count == 0 else real(*a, **k))
+    monkeypatch.setattr(detector, "empty_change", lambda *a, **k: 15000 if tr.count == 0 else real_edges(*a, **k))   # on the edges too
 
 
 def test_a_dart_as_big_as_a_hand_in_the_picture_is_counted_and_marked_uncertain(monkeypatch):
@@ -575,7 +577,7 @@ def test_a_still_change_all_cameras_put_beside_the_board_is_a_miss_until_the_tak
     throw = events[0].throw
     assert throw["segment"]["name"] == "M20" and throw["detection"]["uncertain"] and throw["detection"]["outside"]
     monkeypatch.setattr(detector, "locate", real)
-    events, t = run(tr, [scene() for _ in range(20)], start=t)
+    events, t = run(tr, _pulling(14) + [scene() for _ in range(20)], start=t)
     assert [e.kind for e in events] == ["takeout"] and tr.count == 0
 
 
@@ -747,7 +749,8 @@ def test_a_miss_that_sticks_in_the_surround_is_no_takeout_until_it_is_pulled():
     tr.count = 1
     stuck = {c: f.copy() for c, f in _surround(scene()).items()}
     for f in stuck.values():
-        cv2.line(f, (300, 2), (330, 44), (15, 15, 15), 7)                    # the dart in the surround, above the board
+        cv2.line(f, (140, 5), (175, 45), (15, 15, 15), 9)                    # the dart in the surround, above the board, beside the rings
+        cv2.ellipse(f, (138, 8), (22, 10), 40, 0, 360, (15, 15, 15), -1)      # and its flight
     events, t = run(tr, [scene(hand=True)] + [_surround(stuck, dx=2) for _ in range(14)], start=t)
     assert [e.kind for e in events if e.kind == "takeout"] == [] and tr.count >= 1
     events, t = run(tr, [scene(hand=True)] + [_surround(scene(), dx=2) for _ in range(14)], start=t)
@@ -798,3 +801,63 @@ def test_a_counted_miss_goes_with_the_last_dart_on_the_board():
     tr.throws[1]["coords"] = {"x": -0.68, "y": -1.28}
     events, t = run(tr, [scene(hand=True)] + [scene() for _ in range(20)], start=t)
     assert tr.count == 0 and "takeout" in [e.kind for e in events]
+
+
+def _light_step(frames, step=40):
+    """The pictures with a soft brightness step over a large part of the board (the exposure follows a flight close to a camera):
+    a big change in the plain picture, none in the edges."""
+    out = {}
+    for c, f in frames.items():
+        glow = np.zeros(f.shape[:2], np.float32)
+        cv2.circle(glow, (400, 330), 220, step, -1)
+        glow = cv2.GaussianBlur(glow, (0, 0), 60)
+        out[c] = np.clip(f.astype(np.float32) + glow[..., None], 0, 255).astype(np.uint8)
+    return out
+
+
+def test_light_that_steps_is_no_hand_and_does_not_block_the_board():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [scene() for _ in range(20)])
+    plain = detector.changed_area(tr.model.masks[0], tr.ref[0], detector.prepare(_light_step(scene())[0]))
+    assert plain > Settings().max_area // 2                                       # the plain picture sees far more than a dart
+    events, t = run(tr, [scene(hand=True)] + [_light_step(scene()) for _ in range(14)], start=t)
+    assert tr.status == "ready" and tr.count == 0 and not [e for e in events if e.kind in ("blocked", "dart")]
+    events, t = run(tr, [scene(hand=True)] + [_light_step(scene([(0, 130)])) for _ in range(14)], start=t)
+    assert [e.kind for e in events] == ["dart"] and events[0].throw["segment"]["name"] == "S20"     # a dart in the same light is counted
+
+
+def test_the_darts_pulled_after_the_surround_moved_for_good_are_a_takeout():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [_surround(scene()) for _ in range(20)])
+    events, t = run(tr, [scene(hand=True)] + [_surround(scene([(0, 103)])) for _ in range(14)], start=t)
+    assert tr.count == 1
+    events, t = run(tr, [scene(hand=True)] + [_surround(scene(), dx=4) for _ in range(14)], start=t)     # pulling moved it by 4 px
+    assert [e.kind for e in events] == ["takeout"] and tr.count == 0
+
+
+def _pulling(n):
+    """A hand that moves in front of the board for `n` pictures (about n / 20 seconds)."""
+    return [scene(hand=True) if i % 2 else scene(hand=(0,)) for i in range(n)]
+
+
+def _misses_only(tr, n):
+    for _ in range(n):
+        tr.throws.append({"segment": {"name": "M20", "number": 20, "multiplier": 0}, "coords": {"x": 0.0, "y": 1.25}, "detection": {}})
+        tr.sup0.append(None)
+    tr.count = n
+
+
+def test_a_turn_of_misses_only_is_taken_out_after_a_hand_pulled_them():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [scene() for _ in range(20)])
+    _misses_only(tr, 3)
+    events, t = run(tr, _pulling(14) + [scene() for _ in range(14)], start=t)                             # 0.7 s of a hand
+    assert [e.kind for e in events] == ["takeout"] and tr.count == 0
+
+
+def test_misses_that_fell_to_the_floor_are_no_takeout():
+    tr = BoardTracker(model(), Settings())
+    events, t = run(tr, [scene() for _ in range(20)])
+    _misses_only(tr, 2)
+    events, t = run(tr, [scene(hand=True)] + [scene() for _ in range(14)], start=t)                        # a dart flew past
+    assert not [e for e in events if e.kind == "takeout"] and tr.count == 2

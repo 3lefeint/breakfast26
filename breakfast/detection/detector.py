@@ -68,6 +68,35 @@ def empty_change(mask, empty_hp, current_hp, shift=2, threshold=THRESHOLD):
     return max((int(stats[k, cv2.CC_STAT_AREA]) for k in range(1, n)), default=0)
 
 
+def edge_strength(hp):
+    """How sharp the picture is at each pixel (gray levels per pixel): where an edge that moves by a fraction of a pixel, or flickers in
+    the light, changes the picture the most."""
+    g = hp.astype(np.float32)
+    gx, gy = cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)
+    return np.sqrt(gx * gx + gy * gy) / 8.0
+
+
+def edge_band(hp, strength, width):
+    """The pixels within about `width` / 2 of a strong edge (sharper than `strength`) of a high-pass picture: the shining rim of the
+    surround, which a little light or a small move turns into a long thin change."""
+    return cv2.dilate((edge_strength(hp) > strength).astype(np.uint8), np.ones((width, width), np.uint8))
+
+
+def edge_change(mask, ref_hp, current_hp, tolerance, band=None, threshold=THRESHOLD):
+    """Area in pixels of the biggest blob that differs between two high-pass pictures when a pixel may differ by `tolerance` times
+    how sharp the picture is there (a sharp edge that shifts a little is no change), leaving out `band` (see `edge_band`). A dart
+    on a plain part of the picture is a change at the plain threshold."""
+    d = cv2.absdiff(ref_hp, current_hp).astype(np.float32)
+    sharp = np.maximum(cv2.dilate(edge_strength(ref_hp), np.ones((3, 3), np.uint8)), edge_strength(current_hp))
+    bw = ((d > threshold + tolerance * sharp) & (mask > 0)).astype(np.uint8) * 255
+    if band is not None:
+        bw[band > 0] = 0
+    bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    bw = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, np.ones((CLOSE[1], CLOSE[0]), np.uint8))
+    n, _, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
+    return max((int(stats[k, cv2.CC_STAT_AREA]) for k in range(1, n)), default=0)
+
+
 def level(mask, ref, current):
     """`current` with its brightness moved to that of `ref`: a camera whose exposure steps (a bright flight comes into the picture) turns
     the whole picture a few gray levels brighter or darker, and that is no change on the board. The step is the median difference inside
