@@ -246,6 +246,16 @@ CREATE TABLE IF NOT EXISTS killer_results (
     number     INTEGER NOT NULL,
     UNIQUE(match_id, player)
 );
+CREATE TABLE IF NOT EXISTS match_sides (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id   TEXT NOT NULL,
+    player     TEXT NOT NULL,
+    side       INTEGER NOT NULL,
+    team       INTEGER NOT NULL DEFAULT 0,
+    legs_won   INTEGER,
+    won        INTEGER,
+    UNIQUE(match_id, player)
+);
 CREATE INDEX IF NOT EXISTS idx_killer_turns_match  ON killer_turns  (match_id);
 CREATE INDEX IF NOT EXISTS idx_field_training_turns_match ON field_training_turns (match_id);
 CREATE INDEX IF NOT EXISTS idx_checkout_training_turns_match ON checkout_training_turns (match_id);
@@ -1917,6 +1927,50 @@ class StatsDB:
                     " VALUES (?, ?, ?, ?, ?)", (match_id, player, placement, lives_left, number))
             self._conn.commit()
 
+    # ── Sides and teams (turn_match.py) ───────────────────────────────────────
+
+    def record_sides(self, match_id: str, sides: list):
+        """The sides of a match, each a list of players: one row per player with the index of the side, `team` set
+        when the match is played in teams (a side has more than one player)."""
+        team = int(any(len(s) > 1 for s in sides))
+        with self._lock:
+            for i, side in enumerate(sides):
+                for player in side:
+                    self._ensure_player(player)
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO match_sides (match_id, player, side, team) VALUES (?, ?, ?, ?)",
+                        (match_id, player, i, team))
+            self._conn.commit()
+
+    def record_side_results(self, match_id: str, legs_won: list, winner: int | None):
+        """The legs every side won and which side won the match (None: the result is taken back)."""
+        with self._lock:
+            for i, legs in enumerate(legs_won):
+                self._conn.execute(
+                    "UPDATE match_sides SET legs_won = ?, won = ? WHERE match_id = ? AND side = ?",
+                    (None if winner is None else legs, None if winner is None else int(i == winner), match_id, i))
+            self._conn.commit()
+
+    def match_sides(self, match_id: str) -> list:
+        """The sides of a match in their order, each {"players", "legs_won", "won"}; empty for a match without them."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT player, side, legs_won, won FROM match_sides WHERE match_id = ? ORDER BY side, id",
+                (match_id,)).fetchall()
+        sides = {}
+        for r in rows:
+            entry = sides.setdefault(r["side"], {"players": [], "legs_won": r["legs_won"], "won": r["won"]})
+            entry["players"].append(r["player"])
+        return [sides[k] for k in sorted(sides)]
+
+    def team_wins(self) -> dict:
+        """{player: matches won in a team}, apart from the wins of singles matches."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT player, COUNT(*) AS n FROM match_sides s JOIN matches m ON m.match_id = s.match_id"
+                " WHERE s.team = 1 AND s.won = 1 AND m.ended_at IS NOT NULL GROUP BY player").fetchall()
+        return {r["player"]: r["n"] for r in rows}
+
     def delete_killer_results(self, match_id: str):
         log.debug("DB write: delete_killer_results match_id=%s", match_id)
         with self._lock:
@@ -2142,7 +2196,7 @@ class StatsDB:
                       "field_training_games", "field_training_turns", "checkout_training_games",
                       "checkout_training_turns", "black_belt_games", "black_belt_darts", "warm_up_games",
                       "warm_up_darts", "killer_games", "killer_turns", "killer_events", "killer_results",
-                      "dart_positions", "achievements_earned")
+                      "match_sides", "dart_positions", "achievements_earned")
     STALE_MATCH_DAYS = 7
 
     def delete_match_rows(self, match_id: str):
@@ -2705,10 +2759,10 @@ class StatsDB:
                      "black_belt_games", "black_belt_darts", "warm_up_games", "warm_up_darts", "killer_turns",
                      "dart_positions")
     # Tables with a row per player and match, one row for each player of a match.
-    _MERGE_RESULT_TABLES = ("elimination_results", "target_battle_results", "killer_results")
+    _MERGE_RESULT_TABLES = ("elimination_results", "target_battle_results", "killer_results", "match_sides")
     _MATCH_TABLES = ("turns", "elimination_turns", "elimination_results", "target_battle_turns",
                      "target_battle_results", "killer_turns", "killer_results", "field_training_games",
-                     "checkout_training_games", "black_belt_games", "warm_up_games")
+                     "checkout_training_games", "black_belt_games", "warm_up_games", "match_sides")
 
     def _matches_of(self, player):
         sql = " UNION ".join(f"SELECT match_id FROM {t} WHERE player = ?" for t in self._MATCH_TABLES)

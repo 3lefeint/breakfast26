@@ -5,6 +5,8 @@
 ### Added
 - X01 tournament: practice throws before every match until *Start match* is pressed; a switch in the setup, on by default. (#303)
 - Board page: *Recordings* lists the sessions with saved pictures of the dart detection and exports the chosen ones as a zip. (#185)
+- Turn games: a shared base for legs to win, the bull-off and teams of equal size, with the sides and team wins kept
+  in the statistics. (#235)
 
 ### Changed
 - Dart detection: clips and event pictures are only saved when *Save pictures* is on in the settings of the Board page; it is off by default, and the saved pictures can be deleted there. (#185)
