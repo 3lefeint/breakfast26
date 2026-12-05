@@ -17,6 +17,7 @@
 - Achievement White Horse: three different trebles in one Cricket turn, all of them counting. (#240)
 - Achievement Nine Marks: 9 marks in one Cricket turn. (#240)
 - Achievement Shutout: every number of a Cricket leg closed before an opponent scores. (#240)
+- Achievement Nothing Given Away: win a Cricket match in which no opponent closes a number first. (#240)
 
 ### Changed
 - Dart detection: clips and event pictures are only saved when *Save pictures* is on in the settings of the Board page; it is off by default, and the saved pictures can be deleted there. (#185)

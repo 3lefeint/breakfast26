@@ -724,3 +724,9 @@ id = "shutout"
 mode = "cricket"
 difficulty = "hard"
 subject = "A closed padlock."
+
+[[badge]]
+id = "nothing_given_away"
+mode = "cricket"
+difficulty = "medium"
+subject = "A closed gift box tied with a ribbon."
