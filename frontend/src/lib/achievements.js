@@ -26,6 +26,7 @@ const GROUPS = [
   ['x01', 'X01'],
   ['elimination', t('Elimination')],
   ['killer', t('Killer')],
+  ['cricket', t('Cricket')],
   ['target_battle', t('Target Battle')],
   ['field_training', t('Field Training')],
   ['black_belt', t('Black Belt')],

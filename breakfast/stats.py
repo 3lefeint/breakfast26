@@ -2017,6 +2017,21 @@ class StatsDB:
             self._conn.commit()
         self._turn_stored(match_id)
 
+    def cricket_turn_rows(self, match_id: str) -> list:
+        """Every turn of a Cricket match in the order played: player, side, leg, marks, points and the fields of its
+        darts (upper case, misses included)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT player, side, leg, marks, points, dart1, dart2, dart3 FROM cricket_turns"
+                " WHERE match_id = ? ORDER BY id", (match_id,)).fetchall()
+        return [{"player": r["player"], "side": r["side"], "leg": r["leg"], "marks": r["marks"], "points": r["points"],
+                 "darts": tuple(d.upper() for d in (r["dart1"], r["dart2"], r["dart3"]) if d)} for r in rows]
+
+    def cricket_variant(self, match_id: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT variant FROM cricket_games WHERE match_id = ?", (match_id,)).fetchone()
+        return row["variant"] if row else None
+
     def delete_last_cricket_turn(self, match_id: str, player: str):
         """Undo insert_cricket_turn() for the player's most recent turn."""
         with self._lock:
@@ -3087,9 +3102,11 @@ class StatsDB:
                 " OR EXISTS (SELECT 1 FROM target_battle_results c WHERE c.match_id = m.match_id AND c.player = ?)"
                 " OR EXISTS (SELECT 1 FROM killer_turns k WHERE k.match_id = m.match_id AND k.player = ?)"
                 " OR EXISTS (SELECT 1 FROM killer_results l WHERE l.match_id = m.match_id AND l.player = ?)"
+                " OR EXISTS (SELECT 1 FROM cricket_turns c WHERE c.match_id = m.match_id AND c.player = ?)"
+                " OR EXISTS (SELECT 1 FROM match_sides s WHERE s.match_id = m.match_id AND s.player = ?)"
                 " OR f.player = ?"
                 " OR EXISTS (SELECT 1 FROM black_belt_games z WHERE z.match_id = m.match_id AND z.player = ?))"
-                " ORDER BY m.started_at, m.match_id", (since,) + (player,) * 9).fetchall()
+                " ORDER BY m.started_at, m.match_id", (since,) + (player,) * 11).fetchall()
         return [dict(r) for r in rows]
 
     def turns_for_achievements(self, match_id: str, player: str, game_mode: str) -> list:
