@@ -319,6 +319,29 @@ pitch = "-3Hz"
 variants = ["own goal", "that's an own goal"]
 pitch = "-3Hz"
 
+
+[[group]]
+name = "Cricket"
+rate = "+10%"
+pitch = "+3Hz"
+volume = "+0%"
+
+[group.keys.closed]
+# After the number when a dart closes it ("20 closed", "bull closed").
+variants = ["closed", "is closed"]
+[group.keys.marks_5]
+# A turn with 5 marks that counted.
+variants = ["five marks"]
+[group.keys.marks_6]
+variants = ["six marks"]
+[group.keys.marks_7]
+variants = ["seven marks"]
+[group.keys.marks_8]
+variants = ["eight marks"]
+[group.keys.marks_9]
+# The best turn there is: three trebles that all counted.
+variants = ["nine marks", "the maximum, nine marks"]
+
 # ─────────────────────────────────────────────────────────────────────────
 # Players — the names come from the accounts of the players in Breakfast Cloud, a pack has none.
 # ─────────────────────────────────────────────────────────────────────────

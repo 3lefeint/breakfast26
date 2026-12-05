@@ -377,6 +377,7 @@ class CricketGame(TurnGame):
         """Record the turn and move on: the next player, the next leg, or the end of the match."""
         player = self._turn_start["player"]
         side = self.so.side_of(player)
+        marks = self.turn_marks.get(player, 0)
         self._push_history(self._turn_start, turn_recorded=self.stats_db is not None, throws=throws)
         self._last_turn_throws, self._last_turn_events, self._last_turn_player = throws, list(self.turn_events), player
         self._publish_last_turn([self.value_of(t) for t in throws])
@@ -399,7 +400,7 @@ class CricketGame(TurnGame):
         self._publish_turn(reset=True)
         if self.audio and not self._silent:
             with self._audio_batch():
-                self._call_after_turn(ended)
+                self._call_after_turn(ended, marks, side)
 
     def _turn_stored(self, player, side, throws):
         """The turn goes to the stats: the marks that counted and the points it scored."""
@@ -438,22 +439,61 @@ class CricketGame(TurnGame):
         if self.audio and calls:
             threading.Timer(START_CALLS_DELAY_S, self._play_start_calls).start()
 
-    # ── the calls (#239) ─────────────────────────────────────────────────────
+    # ── the calls ────────────────────────────────────────────────────────────
 
     def _play_start_calls(self):
-        pass
+        with self._audio_batch():
+            self.audio.play("matchon")
+            self._call_thrower()
 
     def _call_thrower(self):
-        pass
+        """Whoever is up now: in the bull-off to the bull, in the game it is their turn."""
+        player = self.current_player
+        if not player:
+            return
+        self._announce(player)
+        self.audio.play("bull_off" if self.phase == "bull_off" else "filler_after_name")
 
     def _call_bull_off(self, result, next_up):
-        pass
+        """A bull-off dart: a tie throws again; the next thrower is called when no visit is open (a dart set by
+        hand), else when the darts are pulled."""
+        with self._audio_batch():
+            if result == "tie":
+                self.audio.play("bull_off_tie")
+            if next_up and self.state == "playing":
+                self._call_thrower()
 
     def _call_events(self, events):
-        pass
+        """A number closed by a dart: the number and `closed` (optional key)."""
+        if not self.audio.has_audio("closed"):
+            return
+        with self._audio_batch():
+            for e in events:
+                if e["kind"] == "marks" and e["closed"]:
+                    self.audio.play("bull" if e["number"] == BULL else str(e["number"]))
+                    self.audio.play("closed")
 
-    def _call_after_turn(self, ended):
-        pass
+    def _call_side(self, side):
+        for player in self.so.sides[side]:
+            self._announce(player)
+
+    def _call_after_turn(self, ended, marks, side):
+        """After a turn: a turn of 5 marks or more (`marks_5` to `marks_9`), a leg or the match won, then who is up."""
+        if marks >= 5 and self.audio.has_audio(f"marks_{marks}"):
+            self.audio.play(f"marks_{marks}")
+        if ended == "match":
+            self._call_side(self.match_winner)
+            self.audio.play("matchshot")
+            return
+        if ended == "leg":
+            leg = self.so.leg - 1
+            self._call_side(self.leg_winners[-1])
+            if self.audio.has_audio(f"gameshot_l{leg}_n"):
+                self.audio.play(f"gameshot_l{leg}_n")
+            else:
+                self.audio.play("gameshot")
+                self.audio.play(f"leg_{leg}")
+        self._call_thrower()
 
     # ── undo and corrections ─────────────────────────────────────────────────
 
