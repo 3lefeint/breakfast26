@@ -14,6 +14,8 @@
   calibration and asks for a click on the 20 where that does not fit. (#231)
 - Dart detection: saving the cameras, their resolutions or the detection setting restarts only the dart detection, also
   during a match. (#231)
+- Dart detection: the tip of a dart is found at the edge of its point instead of where the change fades out, so each camera
+  no longer puts it 1 to 2 mm too close to itself. (#230)
 
 ### Fixed
 - Dart detection: the first setup opens the cameras chosen by USB port. (#231)
