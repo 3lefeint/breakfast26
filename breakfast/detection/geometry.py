@@ -18,6 +18,7 @@ ANGLES = (9, 99, 189, 279)          # wires 20|1, 6|10, 3|19, 11|14 on the outer
 FACE_R = 175.0                      # the board face for the empty-board check: the double ring and a few millimetres beyond
 RING_R = (170.0, 162.0, 107.0, 99.0, 15.9, 6.35)
 NOMINAL_RADII = {99.0: 99.0, 107.0: 107.0, 162.0: 162.0, 170.0: 170.0}   # triple in/out, double in/out
+BASE_WIDTH = 800                    # picture width the pixel values of the detection were tuned at
 
 
 def board_pt(r, deg):
@@ -26,9 +27,11 @@ def board_pt(r, deg):
 
 class BoardModel:
     def __init__(self, homographies, radii=None, size=(800, 600)):
-        """homographies: camera index -> 3x3 matrix, board millimetres to pixels."""
-        self.size = (int(size[0]), int(size[1]))
+        """homographies: camera index -> 3x3 matrix, board millimetres to pixels. size: (width, height) of the pictures of every
+        camera, or camera index -> (width, height)."""
         self.H = {int(c): np.array(h, dtype=np.float64) for c, h in homographies.items()}
+        sizes = size if isinstance(size, dict) else {c: size for c in self.H}
+        self.sizes = {int(c): (int(s[0]), int(s[1])) for c, s in sizes.items() if int(c) in self.H}
         self.inv = {c: np.linalg.inv(h) for c, h in self.H.items()}
         self.radii = dict(NOMINAL_RADII)
         self.radii.update({float(k): float(v) for k, v in (radii or {}).items()})
@@ -39,11 +42,25 @@ class BoardModel:
     @classmethod
     def from_file(cls, path):
         m = json.loads(Path(path).read_text())
-        return cls(m["H"], m.get("radii"), m.get("size", (800, 600)))
+        return cls(m["H"], m.get("radii"), m.get("sizes") or m.get("size", (800, 600)))
 
     def to_json(self, **extra):
         return {"H": {str(c): self.H[c].tolist() for c in self.cams}, "radii": {str(k): v for k, v in self.radii.items()},
-                "size": list(self.size), **extra}
+                "sizes": {str(c): list(self.sizes[c]) for c in self.cams}, "size": list(self.sizes[self.cams[0]]), **extra}
+
+    def scale(self, cam):
+        """How much wider the camera's picture is than the one the pixel values of the detection were tuned at (1.0 at 800 pixels)."""
+        return self.sizes[cam][0] / BASE_WIDTH
+
+    def resized(self, sizes):
+        """The same model for pictures of other sizes (camera -> (width, height)): the pixels of every camera scaled with its
+        picture, so a picture that was only made smaller (or bigger) keeps its fit."""
+        H = {}
+        for c in self.cams:
+            w0, h0 = self.sizes[c]
+            w1, h1 = sizes.get(c, (w0, h0))
+            H[c] = np.diag([w1 / w0, h1 / h0, 1.0]) @ self.H[c]
+        return BoardModel(H, self.radii, {c: sizes.get(c, self.sizes[c]) for c in self.cams})
 
     # ------------------------------------------------------------------ geometry
 
@@ -94,7 +111,9 @@ class BoardModel:
 
     def _mask(self, cam, margin=25, up=130):
         """Where a dart can show up in the picture: the board circle projected, plus room above (the dart sticks out)."""
-        w, h = self.size
+        w, h = self.sizes[cam]
+        k = self.scale(cam)
+        margin, up = int(margin * k), int(up * k)
         pts = np.array([self.to_pixel(cam, *board_pt(R_OUT, a)) for a in range(0, 360, 10)])
         x0 = max(0, int(pts[:, 0].min()) - margin)
         x1 = min(w, int(pts[:, 0].max()) + margin)
@@ -106,7 +125,7 @@ class BoardModel:
 
     def _face(self, cam, radius_mm=FACE_R):
         """The board face in the picture, a little beyond the double ring: where a dart that sticks in the board shows."""
-        m = np.zeros((self.size[1], self.size[0]), np.uint8)
+        m = np.zeros((self.sizes[cam][1], self.sizes[cam][0]), np.uint8)
         return cv2.fillPoly(m, [self.outline(cam, radius_mm)], 255)
 
     def outline(self, cam, radius_mm=None):

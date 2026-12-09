@@ -159,6 +159,16 @@ def test_the_manual_adjustment_goes_through_to_the_worker(worker_port):
     server.wire(None, None)
 
 
+def test_auto_calibrate_and_its_click_on_the_20_go_through_to_the_worker(worker_port):
+    wire(worker_port)
+    c = TestClient(server.app)
+    assert c.post("/api/detection/calibrate").json() == {"ok": True}
+    assert c.post("/api/detection/calibrate/click", json={"cam": 1, "x": 410, "y": 120}).json() == {"ok": True}
+    assert c.post("/api/detection/calibrate/cancel").json() == {"ok": True}
+    assert {("POST", "/api/calibrate"), ("POST", "/api/calibrate/click"), ("POST", "/api/calibrate/cancel")} <= set(CALLS)
+    server.wire(None, None)
+
+
 def test_the_numbers_of_the_corrections_come_from_the_worker(worker_port):
     wire(worker_port)
     c = TestClient(server.app)
@@ -284,6 +294,8 @@ def camera_folder(tmp_path, monkeypatch):
         (folder / port).write_text("")
     monkeypatch.setattr(devices, "VIDEO_DIR", str(folder))
     monkeypatch.setattr(devices, "snapshot", lambda path: b"\xff\xd8" + path.encode() if path.endswith("1.1.1") else None)
+    monkeypatch.setattr(devices, "formats", lambda path: ["640x480", "800x600", "1280x720"] if path.endswith("1.1.1") else [])
+    monkeypatch.setattr(server, "_camera_formats", {})
     config = tmp_path / "config.toml"
     config.write_text("")
     server.wire(GameState(), EliminationController(FakeMqttPub(), "autodarts"), config_path=str(config))
@@ -293,17 +305,41 @@ def camera_folder(tmp_path, monkeypatch):
 
 def test_the_cameras_are_listed_with_the_ones_plugged_in_and_empty_slots_without_a_choice(camera_folder):
     c, _ = camera_folder
-    assert c.get("/api/detection/cameras").json() == {"slots": [{"index": i, "port": None, "found": False} for i in range(3)], "found": ["1.1.1", "1.1.3"]}
-    assert c.get("/api/config").json()["cameras"]["ports"] is None
+    assert c.get("/api/detection/cameras").json() == {
+        "slots": [{"index": i, "port": None, "found": False, "resolution": "800x600"} for i in range(3)], "found": ["1.1.1", "1.1.3"],
+        "formats": {"1.1.1": ["640x480", "800x600", "1280x720"], "1.1.3": []}, "detect_full": False}
+    cams = c.get("/api/config").json()["cameras"]
+    assert cams["ports"] is None and cams["resolutions"] == ["800x600"] * 3 and cams["detect_full"] is False
 
 
 def test_a_saved_choice_shows_which_camera_is_missing(camera_folder):
     c, config = camera_folder
-    assert c.patch("/api/config", json={"cameras": {"ports": ["1.1.1", "1.1.2", "1.1.3"]}}).json() == {"saved": True, "restart_required": ["cameras.ports"]}
+    assert c.patch("/api/config", json={"cameras": {"ports": ["1.1.1", "1.1.2", "1.1.3"]}}).json() == {"saved": True, "restart_required": []}
     assert "1.1.2" in config.read_text()
     assert c.get("/api/config").json()["cameras"]["ports"] == ["1.1.1", "1.1.2", "1.1.3"]
     slots = c.get("/api/detection/cameras").json()["slots"]
     assert [(s["port"], s["found"]) for s in slots] == [("1.1.1", True), ("1.1.2", False), ("1.1.3", True)]
+
+
+def test_new_cameras_resolutions_or_detection_size_restart_only_the_detection(camera_folder, monkeypatch):
+    from breakfast import source_direct
+    c, config = camera_folder
+    restarts = []
+    monkeypatch.setattr(source_direct, "restart_detection", lambda changes: restarts.append(changes) or True)
+    body = {"cameras": {"ports": ["1.1.1", "1.1.2", "1.1.3"], "resolutions": ["1280x720", "800x600", "800x600"], "detect_full": True}}
+    assert c.patch("/api/config", json=body).json() == {"saved": True, "restart_required": []}
+    assert restarts == [body["cameras"]]
+    cams = c.get("/api/config").json()["cameras"]
+    assert cams["resolutions"] == ["1280x720", "800x600", "800x600"] and cams["detect_full"] is True
+    assert c.get("/api/detection/cameras").json()["slots"][0]["resolution"] == "1280x720"
+    assert c.patch("/api/config", json=body).json()["saved"] and len(restarts) == 1          # nothing changed: no restart
+
+
+@pytest.mark.parametrize("resolutions", [["1280x720", "800x600"], ["1280x720", "800x600", "big"], ["1280*720", "800x600", "800x600"], "800x600"])
+def test_a_resolution_that_is_not_one_per_camera_is_refused(camera_folder, resolutions):
+    c, config = camera_folder
+    assert c.patch("/api/config", json={"cameras": {"resolutions": resolutions}}).json() == {"saved": False, "error": "Choose a resolution for every camera"}
+    assert config.read_text() == ""
 
 
 @pytest.mark.parametrize("ports", [["1.1.1", "1.1.1", "1.1.3"], ["1.1.1", "1.1.3"], ["1.1.1", "x", "1.1.3"], "1.1.1"])

@@ -28,6 +28,7 @@ class CameraSource:
         self.on_status = on_status or (lambda status: None)
         self._ctx = multiprocessing.get_context("spawn")
         self._proc = None
+        self._again = False         # the worker was stopped on purpose (new settings): start it again at once
 
     def start(self):
         threading.Thread(target=self._supervise, daemon=True, name="detection supervisor").start()
@@ -56,8 +57,22 @@ class CameraSource:
                         log.exception("board message handler failed")
             self.set_connected(False)
             self.on_status({"ok": False, "status": "stopped", "count": 0, "cameras": []})
-            pause = next_pause(pause, time.monotonic() - started)
-            log.log(logging.WARNING if pause <= RESTART_S else logging.INFO, "detection worker stopped, restarting in %.0f s", pause)
+            if self._again:
+                self._again, pause = False, RESTART_S / 2
+                log.info("detection worker restarting with new camera settings")
+            else:
+                pause = next_pause(pause, time.monotonic() - started)
+                log.log(logging.WARNING if pause <= RESTART_S else logging.INFO, "detection worker stopped, restarting in %.0f s", pause)
             if self._proc.is_alive():
                 self._proc.terminate()
             time.sleep(pause)
+
+    def restart(self, changes):
+        """Start the worker again with `changes` to its settings (the `[cameras]` keys that were saved): the cameras are opened anew.
+        The darts on the board are counted again from the next still picture."""
+        self.cfg.update(changes)
+        proc = self._proc
+        if proc is None or not proc.is_alive():
+            return
+        self._again = True
+        proc.terminate()

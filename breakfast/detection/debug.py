@@ -57,7 +57,7 @@ def _analyse(model, befores, afters):
     cams, founds = {}, {}
     afters = {cam: detector.level(model.masks[cam], befores[cam], afters[cam]) for cam in model.cams}
     for cam in model.cams:
-        found = founds[cam] = detector.explain_tip(model.masks[cam], befores[cam], afters[cam])
+        found = founds[cam] = detector.explain_tip(model.masks[cam], befores[cam], afters[cam], k=model.scale(cam))
         row = {"area": found["area"], "tip": None, "mm": None, "off": None, "how": found["reason"]}
         if found["tip"] is not None:
             mm = model.to_board(cam, *found["tip"])

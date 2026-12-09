@@ -166,8 +166,8 @@ def test_the_fit_starts_from_other_sizes_of_the_model_too(monkeypatch):
     started = []
     corners = np.array([board_pt(170, a) for a in (9, 99, 189, 279)])
     monkeypatch.setattr(calibration, "score", lambda emap, H, radii: -float(np.abs(calibration.project(H, corners) - target).mean()))
-    monkeypatch.setattr(calibration, "edge_map", lambda gray, sigma: gray)
-    monkeypatch.setattr(calibration, "_search_h", lambda gray, start, radii, scales, anchor=None, limit=None: (started.append(start) or (start, 0.0)))
+    monkeypatch.setattr(calibration, "edge_map", lambda gray, sigma, k=1.0: gray)
+    monkeypatch.setattr(calibration, "_search_h", lambda gray, start, radii, scales, anchor=None, limit=None, k=1.0: (started.append(start) or (start, 0.0)))
     frames = {0: np.zeros((600, 800, 3), np.uint8)}
     try:
         calibration.fit(frames, {0: ref}, {170.0: 170.0, 162.0: 162.0, 107.0: 107.0, 99.0: 99.0})

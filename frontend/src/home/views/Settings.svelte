@@ -418,6 +418,8 @@
     addIfDiffers('telemetry', 'enabled', cfg.telemetry.enabled);
     addIfDiffers('cameras', 'enabled', cfg.cameras.enabled);
     if (cfg.cameras.ports && JSON.stringify(cfg.cameras.ports) !== JSON.stringify(loadedCfg.cameras?.ports)) (updates.cameras ??= {}).ports = cfg.cameras.ports;
+    if (cfg.cameras.resolutions && JSON.stringify(cfg.cameras.resolutions) !== JSON.stringify(loadedCfg.cameras?.resolutions)) (updates.cameras ??= {}).resolutions = cfg.cameras.resolutions;
+    addIfDiffers('cameras', 'detect_full', cfg.cameras.detect_full);
     addIfDiffers('updates', 'check', cfg.updates.check);
     addIfDiffers('updates', 'auto_install', cfg.updates.auto_install);
     addIfDiffers('web', 'joke_of_the_day', cfg.web.joke_of_the_day);
@@ -462,7 +464,7 @@
     'caller.turn_total': t('Call turn total'), 'caller.checkout_limit': t('Repeat same Checkout limit'),
     'caller.announce_change': t('Call player change'), 'caller.call_player': t('Call player names'),
     'caller.ambient_volume': t('Ambient volume (0 = off)'), 'caller.call_misses': t('Call a Miss'), 'caller.fun': t('Fun mode'),
-    'cameras.enabled': t('Dart detection (experimental)'), 'cameras.ports': t('Board cameras'),
+    'cameras.enabled': t('Dart detection (experimental)'),
     'record.file': t('Recording file'), 'web.port': t('Web UI port'),
   };
   const labelOf = (key) => KEY_LABELS[key] ?? key;
@@ -959,7 +961,7 @@
       <div class="settings-row"><label for="sDirBoardMgr">{t('Board manager URL')}</label><input type="text" id="sDirBoardMgr" placeholder={t('(auto-resolved from Autodarts cloud)')} bind:value={cfg.direct.board_manager_url}></div>
       <Toggle bind:checked={cfg.cameras.enabled} label={t('Dart detection (experimental)')} wide />
       <p class="note">{t('Reads the darts from the board cameras instead of the board manager. The cameras must not be in use by the board manager. Cannot be switched while a match is running.')}</p>
-      {#if cfg.cameras.enabled}<CameraSettings bind:ports={cfg.cameras.ports} />{/if}
+      {#if cfg.cameras.enabled}<CameraSettings bind:ports={cfg.cameras.ports} bind:resolutions={cfg.cameras.resolutions} bind:detectFull={cfg.cameras.detect_full} />{/if}
     </div>
 
     <div class="settings-section">

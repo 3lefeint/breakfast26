@@ -15,23 +15,28 @@ MIN_RESPONSE = 0.5      # correlation below this: the picture is not the empty b
 LEVELS = ("ok", "warn", "bad")
 
 
-def _signal(prepared, mask):
-    g = detector.highpass(prepared).astype(np.float32) - 128.0
+def _signal(prepared, mask, k=1.0):
+    g = detector.highpass(prepared, k).astype(np.float32) - 128.0
     return g * (mask > 0)
 
 
 def measure(model, reference, prepared):
     """Per camera {dx, dy, px, response, level}: how far the picture lies from the reference (both `detector.prepare`d empty-board
-    pictures, camera -> picture). `level` is ok, warn, bad or unknown."""
+    pictures, camera -> picture). `level` is ok, warn, bad or unknown. The limits are pixels of a picture 800 pixels wide: in a wider
+    one they grow with it (`BoardModel.scale`), the shift is given in the pixels of the picture."""
     out = {}
     for cam in model.cams:
         if cam not in reference or cam not in prepared:
             continue
         h, w = prepared[cam].shape[:2]
+        if reference[cam].shape[:2] != (h, w):              # the reference is of another resolution: it says nothing
+            out[cam] = {"dx": 0.0, "dy": 0.0, "px": 0.0, "response": 0.0, "level": "unknown"}
+            continue
+        k = model.scale(cam)
         window = cv2.createHanningWindow((w, h), cv2.CV_32F)
-        (dx, dy), response = cv2.phaseCorrelate(_signal(reference[cam], model.masks[cam]), _signal(prepared[cam], model.masks[cam]), window)
+        (dx, dy), response = cv2.phaseCorrelate(_signal(reference[cam], model.masks[cam], k), _signal(prepared[cam], model.masks[cam], k), window)
         px = float(np.hypot(dx, dy))
-        level = "unknown" if response < MIN_RESPONSE else "bad" if px >= BAD_PX else "warn" if px >= WARN_PX else "ok"
+        level = "unknown" if response < MIN_RESPONSE else "bad" if px >= BAD_PX * k else "warn" if px >= WARN_PX * k else "ok"
         out[cam] = {"dx": round(float(dx), 2), "dy": round(float(dy), 2), "px": round(px, 2), "response": round(float(response), 2), "level": level}
     return out
 

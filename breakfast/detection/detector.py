@@ -5,7 +5,12 @@ tip (see `find_tip`), and the board model maps that pixel to a point on the boar
 position are the median's); the fusion weighted by the uncertainty of every pixel only gives the `sigma`, because on the reviewed
 throws it was wrong more often than the median. Ported from the evaluation tools in `data/detection/detect.py`, which measured it against the
 hand reviews of the throws.
+
+The pixel values below were tuned on pictures 800 pixels wide. Every function takes `k`, how much wider the picture is
+(`BoardModel.scale`): lengths grow with `k`, areas with `k` squared, so a sharper camera sees the same dart the same way. At `k` = 1
+nothing changes.
 """
+import functools
 import math
 import statistics
 
@@ -30,26 +35,50 @@ AXIS_MIN = 25               # fewer changed pixels than this give no line: the l
 EXCLUDE_PX = 12             # a blob that reaches within this many pixels of an excluded point is left out (see `explain_tip`)
 
 
-def prepare(frame):
+def odd(n):
+    """The odd whole number nearest to `n` (at least 1): the size of a filter kernel."""
+    n = max(1, int(round(n)))
+    return n if n % 2 else n + 1
+
+
+def px(value, k):
+    """A length in pixels at the scale `k`, as a whole number (at least 1 for a value of at least 1)."""
+    return max(1 if value >= 1 else 0, int(round(value * k)))
+
+
+@functools.lru_cache(maxsize=16)
+def _kernels(k):
+    """(opening kernel, closing kernel) at the scale `k`: 3 x 3 and `CLOSE` at 1."""
+    return np.ones((odd(3 * k), odd(3 * k)), np.uint8), np.ones((odd(CLOSE[1] * k), odd(CLOSE[0] * k)), np.uint8)
+
+
+def _clean(bw, k):
+    """Opening (specks go) and closing (the parts of one dart join) of a black and white picture."""
+    opening, closing = _kernels(k)
+    return cv2.morphologyEx(cv2.morphologyEx(bw, cv2.MORPH_OPEN, opening), cv2.MORPH_CLOSE, closing)
+
+
+def prepare(frame, k=1.0):
     """The gray, blurred picture the differences are made of."""
-    return cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+    n = odd(5 * k)
+    return cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (n, n), 0)
 
 
-def highpass(prepared):
+def highpass(prepared, k=1.0):
     """The picture without its slow brightness changes (daylight, a shadow far from the dart): what is left is edges and thin
     things like darts. Used to compare a picture with the empty board taken a long time ago."""
     g = prepared.astype(np.float32)
-    return np.clip(g - cv2.GaussianBlur(g, (0, 0), 12) + 128, 0, 255).astype(np.uint8)
+    return np.clip(g - cv2.GaussianBlur(g, (0, 0), 12 * k) + 128, 0, 255).astype(np.uint8)
 
 
-def empty_change(mask, empty_hp, current_hp, shift=2, threshold=THRESHOLD):
+def empty_change(mask, empty_hp, current_hp, shift=2, threshold=THRESHOLD, k=1.0):
     """Area in pixels of the biggest blob that differs from the empty board (both high-pass pictures, see `highpass`), when the board
     may have moved by up to `shift` pixels: pulling the darts moves it a little, and an edge that moved one pixel is no change. Each
     pixel is compared with the empty board around it; a dart is still a change."""
     # only the part of the picture the mask covers, with a margin wider than the closing: the closing takes the edge of the cut as
     # changed, and a blob that reaches a cut too close to the mask grows there
     x, y, w, h = cv2.boundingRect(mask)
-    m = shift + max(CLOSE)
+    m = shift + odd(max(CLOSE) * k)
     x0, y0 = max(0, x - m), max(0, y - m)
     x1, y1 = min(mask.shape[1], x + w + m), min(mask.shape[0], y + h + m)
     mask, empty_hp, current_hp = mask[y0:y1, x0:x1], empty_hp[y0:y1, x0:x1], current_hp[y0:y1, x0:x1]
@@ -62,10 +91,9 @@ def empty_change(mask, empty_hp, current_hp, shift=2, threshold=THRESHOLD):
             best = d if best is None else np.minimum(best, d)
     best = cv2.bitwise_and(best, best, mask=mask)
     _, bw = cv2.threshold(best, threshold, 255, cv2.THRESH_BINARY)
-    bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    bw = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, np.ones((CLOSE[1], CLOSE[0]), np.uint8))
+    bw = _clean(bw, k)
     n, _, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
-    return max((int(stats[k, cv2.CC_STAT_AREA]) for k in range(1, n)), default=0)
+    return max((int(stats[q, cv2.CC_STAT_AREA]) for q in range(1, n)), default=0)
 
 
 def edge_strength(hp):
@@ -76,32 +104,40 @@ def edge_strength(hp):
     return np.sqrt(gx * gx + gy * gy) / 8.0
 
 
-def edge_band(hp, strength, width):
-    """The pixels within about `width` / 2 of a strong edge (sharper than `strength`) of a high-pass picture: the shining rim of the
-    surround, which a little light or a small move turns into a long thin change."""
-    return cv2.dilate((edge_strength(hp) > strength).astype(np.uint8), np.ones((width, width), np.uint8))
+def edge_band(hp, strength, width, k=1.0):
+    """The pixels within about `width` / 2 of a strong edge (sharper than `strength`, gray levels per pixel at 800 pixels) of a
+    high-pass picture: the shining rim of the surround, which a little light or a small move turns into a long thin change. `width` is
+    in pixels at 800 pixels too."""
+    n = px(width, k)
+    return cv2.dilate((edge_strength(hp) * k > strength).astype(np.uint8), np.ones((n, n), np.uint8))
 
 
-def edge_change(mask, ref_hp, current_hp, tolerance, band=None, threshold=THRESHOLD):
+def _sharpness(ref_hp, current_hp, k):
+    """How sharp either picture is at each pixel (the reference one a little widened), in gray levels per pixel at the scale of 800
+    pixels: an edge spreads over `k` times as many pixels in a wider picture, so its gray levels per pixel are `k` times smaller."""
+    n = odd(3 * k)
+    return np.maximum(cv2.dilate(edge_strength(ref_hp), np.ones((n, n), np.uint8)), edge_strength(current_hp)) * k
+
+
+def edge_change(mask, ref_hp, current_hp, tolerance, band=None, threshold=THRESHOLD, k=1.0):
     """Area in pixels of the biggest blob that differs between two high-pass pictures when a pixel may differ by `tolerance` times
     how sharp the picture is there (a sharp edge that shifts a little is no change), leaving out `band` (see `edge_band`). A dart
     on a plain part of the picture is a change at the plain threshold."""
     d = cv2.absdiff(ref_hp, current_hp).astype(np.float32)
-    sharp = np.maximum(cv2.dilate(edge_strength(ref_hp), np.ones((3, 3), np.uint8)), edge_strength(current_hp))
+    sharp = _sharpness(ref_hp, current_hp, k)
     bw = ((d > threshold + tolerance * sharp) & (mask > 0)).astype(np.uint8) * 255
     if band is not None:
         bw[band > 0] = 0
-    bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    bw = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, np.ones((CLOSE[1], CLOSE[0]), np.uint8))
+    bw = _clean(bw, k)
     n, _, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
-    return max((int(stats[k, cv2.CC_STAT_AREA]) for k in range(1, n)), default=0)
+    return max((int(stats[q, cv2.CC_STAT_AREA]) for q in range(1, n)), default=0)
 
 
-def without_shine(ref_hp, current_hp, tolerance, threshold=THRESHOLD):
+def without_shine(ref_hp, current_hp, tolerance, threshold=THRESHOLD, k=1.0):
     """`current_hp` with every pixel that differs from `ref_hp` by less than `tolerance` times how sharp the picture is there (see
     `edge_change`) set back to `ref_hp`: the shine of a rim and a sharp edge that shifts a little are gone, a dart on a plain part stays."""
     d = cv2.absdiff(ref_hp, current_hp).astype(np.float32)
-    sharp = np.maximum(cv2.dilate(edge_strength(ref_hp), np.ones((3, 3), np.uint8)), edge_strength(current_hp))
+    sharp = _sharpness(ref_hp, current_hp, k)
     return np.where(d > threshold + tolerance * sharp, current_hp, ref_hp).astype(current_hp.dtype)
 
 
@@ -118,113 +154,117 @@ def level(mask, ref, current):
     return cv2.subtract(current, step) if step > 0 else cv2.add(current, -step)
 
 
-def _shaft_end(px, py):
+def _shaft_end(xs, py, k=1.0):
     """The lower end of the shaft among the changed pixels of a blob and the line it lies on (x0, y0, vx, vy), or None if they give
     no line. A line is fitted to the lower
     part of the dart (twice, the second time without the pixels far from the first); the tip is the last changed pixel on that line
     going down from the body, and it lies on the line. A shadow or a speck next to the tip, which the closing joins to the blob, is
     off the line and does not move the tip."""
-    if len(py) < AXIS_MIN:
+    least = AXIS_MIN * k * k
+    if len(py) < least:
         return None
-    low = py >= py.max() - AXIS_SPAN
-    pts = np.stack([px[low], py[low]], axis=1).astype(np.float32)
-    if len(pts) < AXIS_MIN:
+    low = py >= py.max() - AXIS_SPAN * k
+    pts = np.stack([xs[low], py[low]], axis=1).astype(np.float32)
+    if len(pts) < least:
         return None
     for _ in range(2):
         vx, vy, x0, y0 = (float(v) for v in cv2.fitLine(pts, cv2.DIST_HUBER, 0, 0.01, 0.01).ravel())
         if vy < 0:
             vx, vy = -vx, -vy
-        kept = pts[np.abs((pts[:, 0] - x0) * vy - (pts[:, 1] - y0) * vx) <= AXIS_KEEP]
-        if len(kept) < AXIS_MIN:
+        kept = pts[np.abs((pts[:, 0] - x0) * vy - (pts[:, 1] - y0) * vx) <= AXIS_KEEP * k]
+        if len(kept) < least:
             break
         pts = kept
     if vy < 0.5:                                            # nearly flat in the picture: no shaft that points down
         return None
-    across = np.abs((px - x0) * vy - (py - y0) * vx)
-    along = np.sort(((px - x0) * vx + (py - y0) * vy)[across <= AXIS_NEAR])
+    across = np.abs((xs - x0) * vy - (py - y0) * vx)
+    along = np.sort(((xs - x0) * vx + (py - y0) * vy)[across <= AXIS_NEAR * k])
     if len(along) < 5:
         return None
     end = float(np.median(along))
     for a in along[along >= end]:
-        if a - end > AXIS_GAP:
+        if a - end > AXIS_GAP * k:
             break
         end = float(a)
     return (x0 + end * vx, y0 + end * vy), (x0, y0, vx, vy)
 
 
-def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA, exclude=None, need_line=False):
+def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude=None, need_line=False, k=1.0):
     """How the tip of the biggest changed blob is found, step by step: `changed` (the changed pixels), `blob` (the biggest blob after
     the closing), `area`, `bbox`, `line` (of the shaft, None if the blob gives none) and `tip` (None with a `reason` if there is no
     blob that can be a dart). `before` and `after` come from `prepare`. `exclude` (a pixel): the blob around it is left out, the
-    biggest other one is taken (the second of two darts that landed in one look). `need_line`: a blob without a shaft line has no tip."""
+    biggest other one is taken (the second of two darts that landed in one look). `need_line`: a blob without a shaft line has no tip.
+    `min_area`: in pixels of this picture (default `MIN_AREA` at the scale `k`)."""
+    if min_area is None:
+        min_area = MIN_AREA * k * k
+    opening, closing = _kernels(k)
     diff = cv2.absdiff(before, after)
     diff = cv2.bitwise_and(diff, diff, mask=mask)
     _, bw = cv2.threshold(diff, threshold, 255, cv2.THRESH_BINARY)
-    opened = cv2.morphologyEx(bw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    bw = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, np.ones((CLOSE[1], CLOSE[0]), np.uint8))
+    opened = cv2.morphologyEx(bw, cv2.MORPH_OPEN, opening)
+    bw = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, closing)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
     out = {"changed": opened > 0, "blob": None, "area": 0, "line": None, "tip": None, "reason": None}
     blobs = range(1, n)
     if exclude is not None:
-        x, y = int(round(exclude[0])), int(round(exclude[1]))
-        near = lab[max(0, y - EXCLUDE_PX):max(0, y + EXCLUDE_PX + 1), max(0, x - EXCLUDE_PX):max(0, x + EXCLUDE_PX + 1)]
-        blobs = [k for k in blobs if k not in set(np.unique(near).tolist())]
+        x, y, e = int(round(exclude[0])), int(round(exclude[1])), px(EXCLUDE_PX, k)
+        near = lab[max(0, y - e):max(0, y + e + 1), max(0, x - e):max(0, x + e + 1)]
+        blobs = [q for q in blobs if q not in set(np.unique(near).tolist())]
     if not blobs:
         out["reason"] = "no change"
         return out
-    k = max(blobs, key=lambda q: int(stats[q, cv2.CC_STAT_AREA]))
-    out["blob"], out["area"] = lab == k, int(stats[k, cv2.CC_STAT_AREA])
-    out["bbox"] = [int(stats[k, 0]), int(stats[k, 1]), int(stats[k, 2]), int(stats[k, 3])]
+    big = max(blobs, key=lambda q: int(stats[q, cv2.CC_STAT_AREA]))
+    out["blob"], out["area"] = lab == big, int(stats[big, cv2.CC_STAT_AREA])
+    out["bbox"] = [int(stats[big, 0]), int(stats[big, 1]), int(stats[big, 2]), int(stats[big, 3])]
     if out["area"] < min_area:
         out["reason"] = "blob too small"
         return out
-    py, px = np.nonzero(out["blob"] & out["changed"])
-    end = _shaft_end(px, py)
+    py, xs = np.nonzero(out["blob"] & out["changed"])
+    end = _shaft_end(xs, py, k)
     if end is None and need_line:
         out["reason"] = "no shaft"
         return out
     if end is None:
         ys, xs = np.nonzero(out["blob"])
         ymax = ys.max()
-        out["tip"] = (float(xs[ys >= ymax - 3].mean()), float(ymax))
+        out["tip"] = (float(xs[ys >= ymax - 3 * k].mean()), float(ymax))
     else:
         out["tip"], out["line"] = end
     return out
 
 
-def find_tip(mask, before, after, threshold=THRESHOLD, min_area=MIN_AREA, exclude=None, need_line=False):
+def find_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude=None, need_line=False, k=1.0):
     """(tip pixel, info) of the biggest changed blob, or (None, reason). `before` and `after` come from `prepare`. The tip is the
-    lower end of the shaft (`_shaft_end`); a blob that gives no line has it at its lowest point. `exclude`, `need_line`: see `explain_tip`."""
-    found = explain_tip(mask, before, after, threshold, min_area, exclude, need_line)
+    lower end of the shaft (`_shaft_end`); a blob that gives no line has it at its lowest point. `exclude`, `need_line`, `min_area`:
+    see `explain_tip`."""
+    found = explain_tip(mask, before, after, threshold, min_area, exclude, need_line, k)
     if found["tip"] is None:
         return None, found["reason"]
     return found["tip"], {"area": found["area"], "bbox": found["bbox"]}
 
 
-def changed_area(mask, before, after, threshold=THRESHOLD):
+def changed_area(mask, before, after, threshold=THRESHOLD, k=1.0):
     """Area in pixels of the biggest changed blob between two prepared pictures (0 for none)."""
     diff = cv2.bitwise_and(cv2.absdiff(before, after), cv2.absdiff(before, after), mask=mask)
     _, bw = cv2.threshold(diff, threshold, 255, cv2.THRESH_BINARY)
-    bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    bw = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, np.ones((CLOSE[1], CLOSE[0]), np.uint8))
+    bw = _clean(bw, k)
     n, _, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
-    return max((int(stats[k, cv2.CC_STAT_AREA]) for k in range(1, n)), default=0)
+    return max((int(stats[q, cv2.CC_STAT_AREA]) for q in range(1, n)), default=0)
 
 
-def appeared(mask, ref, empty, current, threshold=THRESHOLD, ref_hp=None):
+def appeared(mask, ref, empty, current, threshold=THRESHOLD, ref_hp=None, k=1.0):
     """Whether the biggest change between `ref` and `current` is something that *appeared*: the share of its pixels that also
     differ from the empty board. A dart that was taken out leaves a blob that looks like the empty board again (share near 0),
     a new dart does not (share near 1). 1.0 if there is no blob."""
     base = ref if ref_hp is None else ref_hp
     diff = cv2.bitwise_and(cv2.absdiff(base, current), cv2.absdiff(base, current), mask=mask)
     _, bw = cv2.threshold(diff, threshold, 255, cv2.THRESH_BINARY)
-    bw = cv2.morphologyEx(bw, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    bw = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, np.ones((CLOSE[1], CLOSE[0]), np.uint8))
+    bw = _clean(bw, k)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
     if n <= 1:
         return 1.0
-    k = max(range(1, n), key=lambda q: int(stats[q, cv2.CC_STAT_AREA]))
-    blob = lab == k
+    big = max(range(1, n), key=lambda q: int(stats[q, cv2.CC_STAT_AREA]))
+    blob = lab == big
     vs_empty = cv2.absdiff(empty, current) > threshold
     return float((vs_empty & blob).sum()) / max(1, int(blob.sum()))
 
@@ -251,12 +291,13 @@ def locate(model, befores, afters, min_cams=1, masks=None, exclude=None, need_li
     pts, tips = [], {}
     masks = masks or model.masks
     for cam in model.cams:
+        k = model.scale(cam)
         avoid = None if exclude is None else model.to_pixel(cam, *exclude)
-        tip, info = find_tip(masks[cam], befores[cam], afters[cam], exclude=avoid, need_line=need_line)
+        tip, info = find_tip(masks[cam], befores[cam], afters[cam], exclude=avoid, need_line=need_line, k=k)
         if tip is None:
             continue
         mm = model.to_board(cam, *tip)
-        pts.append((mm, model.pixel_cov(cam, tip, SIGMA_PX)))
+        pts.append((mm, model.pixel_cov(cam, tip, SIGMA_PX * k)))
         tips[cam] = {"px": [round(tip[0], 1), round(tip[1], 1)], "mm": [round(mm[0], 1), round(mm[1], 1)], "area": info["area"]}
     if len(pts) < min_cams or not pts:
         return None
@@ -283,13 +324,14 @@ def support(mask_shape, model, cam, x_mm, y_mm, empty_hp, current_hp, threshold=
     """The share of changed pixels (against the empty board, high-pass pictures) in a window around where a dart at the board point
     would stand in this camera's picture: the dart and its shaft above the tip. Real darts give 0.2 and more, an empty spot 0."""
     h, w = mask_shape
+    k = model.scale(cam)
     changed = cv2.absdiff(empty_hp, current_hp) > threshold
     best = 0.0
     for dx in (-10.0, -5.0, 0.0, 5.0, 10.0):                 # a dart can be pushed a little by the next one: the best place nearby counts
         for dy in (-10.0, -5.0, 0.0, 5.0, 10.0):
-            px, py = model.to_pixel(cam, x_mm + dx, y_mm + dy)
-            x0, x1 = max(0, int(px - 14)), min(w, int(px + 14))
-            y0, y1 = max(0, int(py - 75)), min(h, int(py + 6))
+            tx, ty = model.to_pixel(cam, x_mm + dx, y_mm + dy)
+            x0, x1 = max(0, int(tx - 14 * k)), min(w, int(tx + 14 * k))
+            y0, y1 = max(0, int(ty - 75 * k)), min(h, int(ty + 6 * k))
             if x1 > x0 and y1 > y0:
                 best = max(best, float(changed[y0:y1, x0:x1].mean()))
     return best

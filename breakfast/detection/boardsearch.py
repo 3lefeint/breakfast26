@@ -8,9 +8,10 @@ The single fields alternate between light and dark, ten times around the center,
    multiple of 18 degrees.
 3. Random starts around the best fits, each moved by a pattern search until the pattern lies best. Starts that end in the same place
    count as agreeing: that is the measure of how sure the finding is.
-4. One click on the 20 tells which of the 20 positions is the right one.
+4. One click on the 20 tells which of the 20 positions is the right one, or a model of the camera from before does (`turn_like`).
 
-The result is the start for `calibration.fit`, which moves it onto the rings and wires.
+The search runs on the picture made 800 pixels wide (its pixel values are tuned for that); the result is scaled back to the whole
+picture and is the start for `calibration.fit`, which moves it onto the rings and wires.
 """
 import functools
 import math
@@ -19,7 +20,7 @@ import cv2
 import numpy as np
 
 from breakfast.detection import calibration
-from breakfast.detection.geometry import ANGLES, R_OUT, BoardModel, board_pt
+from breakfast.detection.geometry import ANGLES, BASE_WIDTH, R_OUT, BoardModel, board_pt
 
 WORK_W = 200                                   # width of the small picture the search for the center runs on
 CENTER_RADII = (5, 8, 12, 16)                  # circles (pixels of that picture) around a point whose alternation is measured
@@ -39,6 +40,8 @@ MIN_INSIDE = 0.85                              # share of the pattern that must 
 MIN_PATTERN = 0.04                             # strength of the field pattern; below: no board in the picture
 MIN_AGREE = 3                                  # starts that must end in the same place
 SAME_PX = 10.0                                 # two findings are the same board if the reference points are this close
+TURN_MATCH_DEG = 6.0                           # a model from before tells where the 20 is when it points this close to a wire's middle ...
+CENTER_MATCH = 0.5                             # ... and its center is within this share of the board's radius of the found one
 
 
 def normalize(frame):
@@ -212,7 +215,19 @@ def refine_center(img, x, y, reach=24, step=4):
 
 def find_board(frame, seed=0, progress=None):
     """Look for the board in one picture of the empty board. Returns {H, score, agree} (H: board millimetres to pixels, right up to a
-    turn by a multiple of 18 degrees; agree: how many of the best starts ended there), or None if the picture shows no board."""
+    turn by a multiple of 18 degrees; agree: how many of the best starts ended there), or None if the picture shows no board. A picture
+    of another width is searched at 800 pixels and the result scaled back."""
+    h, w = frame.shape[:2]
+    if w == BASE_WIDTH:
+        return _find_board(frame, seed, progress)
+    small = cv2.resize(frame, (BASE_WIDTH, max(1, round(h * BASE_WIDTH / w))), interpolation=cv2.INTER_AREA)
+    found = _find_board(small, seed, progress)
+    if found is not None:
+        found["H"] = np.diag([w / small.shape[1], h / small.shape[0], 1.0]) @ found["H"]
+    return found
+
+
+def _find_board(frame, seed=0, progress=None):
     report = progress or (lambda fraction: None)
     gray = normalize(frame)
     width = frame.shape[1]
@@ -265,8 +280,26 @@ def turn_for_click(H, click):
     return _turn(H, -18.0 * round(angle / 18.0))
 
 
+def turn_like(H, before, before_size, size):
+    """`H` (a finding, right up to a multiple of 18 degrees) turned to where a model of the camera from before (`before`, made for
+    pictures of `before_size`) has the 20, for pictures of `size`. Returns (H, sure): `sure` is False when that model does not tell it
+    well (the camera was turned or moved, or is another one): its 20 lies near a wire of the finding, or its center far from the found one.
+    Then a click on the 20 decides."""
+    S = np.diag([size[0] / before_size[0], size[1] / before_size[1], 1.0])
+    old = S @ np.asarray(before, float)
+    twenty = calibration.project(old, np.array([board_pt(135.0, 0)]))[0]
+    turned = turn_for_click(H, twenty)
+    v = np.linalg.inv(turned) @ np.array([twenty[0], twenty[1], 1.0])
+    off = abs(math.degrees(math.atan2(v[0] / v[2], v[1] / v[2])))
+    center = calibration.project(turned, np.array([[0.0, 0.0]]))[0]
+    radius = float(np.linalg.norm(calibration.project(turned, np.array([board_pt(R_OUT, 0)]))[0] - center))
+    moved = float(np.linalg.norm(calibration.project(old, np.array([[0.0, 0.0]]))[0] - center))
+    return turned, bool(off <= TURN_MATCH_DEG and moved <= CENTER_MATCH * radius)
+
+
 def start_model(homographies, size):
-    """The board model to start the fit from: one homography per camera, the nominal ring radii."""
+    """The board model to start the fit from: one homography per camera, the nominal ring radii. `size`: (width, height) of all
+    pictures or camera -> (width, height)."""
     return BoardModel(homographies, None, size)
 
 
@@ -289,19 +322,20 @@ def fit_model(homographies, frames, progress=None):
     of the empty board. The fit of `calibration` moves the reference points onto the rings and wires and finds the ring radii. On a
     camera whose picture is too dark for the edges the fit can end on something else; there the field pattern, which the search used,
     does not agree with it, and the camera keeps the search result; so does one whose points the fit moved far (the search is within a few pixels, so a long move is the fit
-    following something else). Returns (model, report)."""
-    size = (frames[0].shape[1], frames[0].shape[0])
+    following something else). Pixel values are those of a picture 800 pixels wide. Returns (model, report)."""
+    sizes = {c: (f.shape[1], f.shape[0]) for c, f in frames.items()}
     grays = {c: cv2.cvtColor(normalize(f), cv2.COLOR_GRAY2BGR) for c, f in frames.items()}
-    new, report = calibration.calibrate(start_model(homographies, size), grays, progress, limit=FIT_LIMIT_PX)
+    new, report = calibration.calibrate(start_model(homographies, sizes), grays, progress, limit=FIT_LIMIT_PX)
     kept = []
     H = {}
     for c, start in homographies.items():
-        img = cv2.GaussianBlur(cv2.cvtColor(grays[c], cv2.COLOR_BGR2GRAY).astype(np.float32) / 255, (0, 0), 1.5)
+        k = sizes[c][0] / BASE_WIDTH
+        img = cv2.GaussianBlur(cv2.cvtColor(grays[c], cv2.COLOR_BGR2GRAY).astype(np.float32) / 255, (0, 0), 1.5 * k)
         before, after = pattern_score(img, start), pattern_score(img, new.H[c])
-        if after < KEEP_RATIO * before or report["moved_px"].get(str(c), 0.0) > FIT_TRUST_PX:
+        if after < KEEP_RATIO * before or report["moved_px"].get(str(c), 0.0) > FIT_TRUST_PX * k:
             H[c] = start
             kept.append(c)
         else:
             H[c] = new.H[c]
     report["kept_search_result"] = kept
-    return BoardModel(H, new.radii, size), report
+    return BoardModel(H, new.radii, sizes), report

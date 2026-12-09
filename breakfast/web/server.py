@@ -899,14 +899,23 @@ async def detection_frame(cam: int, raw: bool = False):
     return Response(content=body, status_code=code, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
+_camera_formats: dict = {}            # USB port -> the picture sizes the camera offers (asked once per port)
+
+
 @app.get("/api/detection/cameras")
 async def detection_cameras():
-    """The three cameras of the board by USB port (`[cameras] ports`, empty slots without it) and the cameras that are plugged in now.
-    Works without the detection running: it reads the config and the folder the udev rule fills."""
-    ports = (cfg_mod.load(_config_path).get("cameras", {}).get("ports") if _config_path else None)
-    ports = ports if camera_devices.valid_ports(ports) else [None, None, None]
+    """The three cameras of the board by USB port (`[cameras] ports`, empty slots without it) with the picture size of each, the cameras
+    that are plugged in now and the sizes each of them offers (MJPG at 30 pictures per second), and whether the darts are looked for in
+    the whole picture. Works without the detection running: it reads the config and the folder the udev rule fills."""
+    cams = (cfg_mod.load(_config_path).get("cameras", {}) if _config_path else {})
+    ports = cams.get("ports") if camera_devices.valid_ports(cams.get("ports")) else [None, None, None]
+    sizes = [camera_devices.size_key(s) for s in camera_devices.sizes(cams)]
     plugged = await asyncio.to_thread(camera_devices.found)
-    return {"slots": [{"index": i, "port": p, "found": p in plugged} for i, p in enumerate(ports)], "found": plugged}
+    for port in plugged:
+        if not _camera_formats.get(port):
+            _camera_formats[port] = await asyncio.to_thread(camera_devices.formats, camera_devices.path_of(port))
+    return {"slots": [{"index": i, "port": p, "found": p in plugged, "resolution": sizes[i]} for i, p in enumerate(ports)],
+            "found": plugged, "formats": {p: _camera_formats.get(p, []) for p in plugged}, "detect_full": camera_devices.detect_full(cams)}
 
 
 @app.get("/api/detection/cameras/frame/{port}")
@@ -978,6 +987,36 @@ async def detection_drift_accept():
     if code == 409:
         return {"error": "The board is not empty."}
     return {"ok": True} if code == 200 else {"error": "dart detection not reachable"}
+
+
+@app.post("/api/detection/calibrate")
+async def detection_calibrate():
+    """Auto calibrate and use the result at once: the board is looked for anew in every camera's picture (it must be empty). A camera
+    whose model from before does not tell where the 20 is waits for a click on the 20 (`/api/detection/calibrate/click`)."""
+    if not _detection_port:
+        return {"error": "dart detection is off"}
+    code, _, _ = await asyncio.to_thread(_detection_call, "POST", "/api/calibrate")
+    return {"ok": True} if code == 200 else {"error": "dart detection not reachable"}
+
+
+@app.post("/api/detection/calibrate/click")
+async def detection_calibrate_click(request: Request):
+    """Auto calibrate waits for it: the player clicked on the 20 in a camera's picture, {"cam": 0, "x": 410, "y": 120} in picture pixels."""
+    if not _detection_port:
+        return {"error": "dart detection is off"}
+    code, _, _ = await asyncio.to_thread(_detection_call, "POST", "/api/calibrate/click", 10, await request.body())
+    if code == 409:
+        return {"error": "Auto calibrate is not waiting for this camera."}
+    return {"ok": True} if code == 200 else {"error": "dart detection not reachable"}
+
+
+@app.post("/api/detection/calibrate/cancel")
+async def detection_calibrate_cancel():
+    """Stop an auto calibrate that waits for a click on the 20; nothing changes."""
+    if not _detection_port:
+        return {"error": "dart detection is off"}
+    code, _, _ = await asyncio.to_thread(_detection_call, "POST", "/api/calibrate/cancel")
+    return {"ok": True} if code in (200, 409) else {"error": "dart detection not reachable"}
 
 
 @app.post("/api/detection/setup/search")
@@ -2729,7 +2768,9 @@ async def get_config():
             "url": raw.get("telemetry", {}).get("url"),
         },
         "cameras": {"enabled": raw.get("cameras", {}).get("enabled") is True,
-                    "ports": raw.get("cameras", {}).get("ports") if camera_devices.valid_ports(raw.get("cameras", {}).get("ports")) else None},
+                    "ports": raw.get("cameras", {}).get("ports") if camera_devices.valid_ports(raw.get("cameras", {}).get("ports")) else None,
+                    "resolutions": [camera_devices.size_key(s) for s in camera_devices.sizes(raw.get("cameras", {}))],
+                    "detect_full": camera_devices.detect_full(raw.get("cameras", {}))},
         "updates": {"check": raw.get("updates", {}).get("check") is not False,
                     "auto_install": raw.get("updates", {}).get("auto_install") is True},
         "runtime_fields": list(cfg_mod.RUNTIME_FIELDS),
@@ -2786,6 +2827,14 @@ async def patch_config(body: dict):
     ports = updates.get("cameras", {}).get("ports")
     if ports is not None and not camera_devices.valid_ports(ports):
         return {"saved": False, "error": "Choose three different cameras"}
+    resolutions = updates.get("cameras", {}).get("resolutions")
+    if resolutions is not None and not camera_devices.valid_resolutions(resolutions):
+        return {"saved": False, "error": "Choose a resolution for every camera"}
+    if "detect_full" in updates.get("cameras", {}) and not isinstance(updates["cameras"]["detect_full"], bool):
+        return {"saved": False, "error": "detect_full must be true or false"}
+    stored_cams = current.get("cameras", {})
+    camera_changes = {k: v for k, v in updates.get("cameras", {}).items()
+                      if k in ("ports", "resolutions", "detect_full") and stored_cams.get(k) != v}
 
     if "cameras.enabled" in changed_non_runtime and _running_game():
         return {"saved": False, "error": "The dart detection cannot be switched while a match is running"}
@@ -2804,6 +2853,10 @@ async def patch_config(body: dict):
 
     if "telemetry" in updates and telemetry_mod.get():
         telemetry_mod.get().settings_changed()
+
+    if camera_changes:                    # the dart detection opens the cameras anew with them; Breakfast goes on running
+        from breakfast import source_direct
+        source_direct.restart_detection(camera_changes)
 
     log.info("Config saved: keys=%s restart_required=%s", changed_keys, changed_non_runtime)
     return {"saved": True, "restart_required": changed_non_runtime}

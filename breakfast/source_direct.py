@@ -166,6 +166,18 @@ class _Reconnect:
         return delay
 
 
+_camera_source_running = None      # the CameraSource of the own dart detection while it runs
+
+
+def restart_detection(changes):
+    """Start the worker of the own dart detection again with changed `[cameras]` settings (ports, resolutions, detect_full). False
+    when the detection does not run in this process."""
+    if _camera_source_running is None:
+        return False
+    _camera_source_running.restart(changes)
+    return True
+
+
 def _camera_source(cameras_cfg, handle, set_connected, **kwargs):
     """The board source of the own dart detection, or None when it cannot be loaded (numpy or OpenCV missing): Breakfast then
     runs without darts from the board instead of ending."""
@@ -228,6 +240,8 @@ def _start_board_ws(state, mqtt_pub, elim_ctrl=None, board_ws_url=DEFAULT_BOARD_
             state.detection = {"enabled": True, "ok": False, "status": "unavailable", "count": 0, "cameras": []}
             return
         state.detection = {"enabled": True, "ok": False, "status": "starting", "count": 0, "cameras": []}
+        global _camera_source_running
+        _camera_source_running = source
         source.start()
         log.info("Dart detection from the cameras (no board manager)")
         return

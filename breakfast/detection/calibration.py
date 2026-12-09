@@ -3,6 +3,10 @@
 Start: the model in use (one homography per camera, the ring radii). It is moved until the projected rings and wires lie on the
 edges of the picture: coarse to fine over three blur sizes, a pattern search on the four reference points of every camera (pixels)
 and on the ring radii (mm). Ported from `data/detection/calib_auto.py`, which agreed with 51 wire crossings clicked by hand.
+The pixel values (blur, steps, shifts) are those of a picture 800 pixels wide and grow with a wider one.
+
+A calibration belongs to the size of a camera's pictures. Every one that is saved is also kept in `calib_store.json` next to the
+model, per camera and size, so switching a camera back to a size it had brings its calibration back (`adapt`).
 """
 import json
 import math
@@ -12,18 +16,23 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from breakfast.detection.geometry import ANGLES, RING_R, R_OUT, BoardModel, board_pt
+from breakfast.detection.geometry import ANGLES, BASE_WIDTH, RING_R, R_OUT, BoardModel, board_pt
 
 FITTED = (162.0, 107.0, 99.0)                  # radii that are fitted; 170 stays the reference
 SCALES = ((4.0, 3.0, 0.4), (2.5, 1.5, 0.15), (1.5, 0.8, 0.05))       # blur of the edge map, start step px, end step px
 START_SIZES = (0.9, 0.94, 0.97, 1.0, 1.03, 1.06, 1.1)      # sizes of the whole model tried first (a model a tenth too small fits a ring next to the right one)
 START_SHIFTS = (-16, -8, 0, 8, 16)                       # and shifts in x and y (pixels)
 STARTS_KEPT = 6                                          # the best of these are moved by the search
-MAX_MOVE_PX = 50.0                             # a fit that moves a reference point farther than this is refused
+STORE_NAME = "calib_store.json"
 
 
-def edge_map(gray, sigma):
-    g = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), 1.0)
+def _scale(img):
+    """How much wider the picture is than one of 800 pixels."""
+    return img.shape[1] / BASE_WIDTH
+
+
+def edge_map(gray, sigma, k=1.0):
+    g = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), 1.0 * k)
     mag = np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3))
     mag = np.minimum(mag, np.percentile(mag, 99))
     return cv2.GaussianBlur(mag, (0, 0), sigma)
@@ -68,12 +77,12 @@ def _within(t, anchor, limit):
     return limit is None or float(np.abs(t - anchor).max()) <= limit
 
 
-def _search_h(gray, ref, radii, scales, anchor=None, limit=None):
+def _search_h(gray, ref, radii, scales, anchor=None, limit=None, k=1.0):
     ref = ref.copy()
     for sigma, step0, step1 in scales:
-        emap = edge_map(gray, sigma)
-        step = step0
-        while step >= step1:
+        emap = edge_map(gray, sigma * k, k)
+        step = step0 * k
+        while step >= step1 * k:
             improved = False
             for i in range(4):
                 for j in range(2):
@@ -93,36 +102,40 @@ def _search_h(gray, ref, radii, scales, anchor=None, limit=None):
 def fit(frames, ref0, radii0, progress=None, limit=None):
     """frames: camera -> BGR picture of the empty board; ref0: camera -> 4 reference points (pixels). Returns the reference points
     and the radii after the fit. `progress(fraction, text)` is called as it goes (the first part, the search of several starts per
-    camera, counts for 60 %, the three fine scales for the rest). `limit`: how far (pixels) a reference point may go from its start."""
+    camera, counts for 60 %, the three fine scales for the rest). `limit`: how far (pixels of a picture 800 pixels wide) a reference
+    point may go from its start."""
     report = progress or (lambda fraction, text: None)
     ref = {c: np.array(ref0[c], float).reshape(4, 2) for c in ref0}
+    ks = {c: _scale(frames[c]) for c in ref}
+    lim = {c: None if limit is None else limit * ks[c] for c in ref}
     radii = dict(radii0)
     anchor = {c: ref[c].copy() for c in ref}
     total = len(ref) * STARTS_KEPT
     done = 0
     for c in ref:                                                   # per camera: best of several starts, so a start a few wires away
         gray = cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY)          # or a ring next to the right one does not win
+        k = ks[c]
         center = project(homography_from(ref[c]), np.array([[0.0, 0.0]]))[0]
-        coarse = edge_map(gray, SCALES[0][0])
+        coarse = edge_map(gray, SCALES[0][0] * k, k)
         starts = []
         for size in START_SIZES:
             for dx in START_SHIFTS:
                 for dy in START_SHIFTS:
-                    start = center + (ref[c] - center) * size + [dx, dy]
-                    if _within(start, anchor[c], limit):
+                    start = center + (ref[c] - center) * size + [dx * k, dy * k]
+                    if _within(start, anchor[c], lim[c]):
                         starts.append((score(coarse, homography_from(start), radii), start))
         starts.sort(key=lambda s: -s[0])
         results = []
         for _, start in starts[:STARTS_KEPT]:
             report(0.6 * done / total, f"camera {c + 1}: first search {done % STARTS_KEPT + 1} of {STARTS_KEPT}")
-            results.append(_search_h(gray, start, radii, SCALES[:2], ref[c], limit))
+            results.append(_search_h(gray, start, radii, SCALES[:2], ref[c], lim[c], k))
             done += 1
         done += STARTS_KEPT - len(results)
         if results:
             ref[c] = max(results, key=lambda r: r[1])[0]
     for k, (sigma, step0, step1) in enumerate(SCALES):
         report(0.6 + 0.4 * k / len(SCALES), f"fine adjustment {k + 1} of {len(SCALES)}")
-        emaps = {c: edge_map(cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY), sigma) for c in frames}
+        emaps = {c: edge_map(cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY), sigma * ks[c], ks[c]) for c in frames if c in ref}
         step = step0
         while step >= step1:
             improved = False
@@ -130,9 +143,9 @@ def fit(frames, ref0, radii0, progress=None, limit=None):
                 for i in range(4):
                     for j in range(2):
                         best = score(emaps[c], homography_from(ref[c]), radii)
-                        for d in (step, -step):
+                        for d in (step * ks[c], -step * ks[c]):
                             t = ref[c].copy(); t[i, j] += d
-                            if not _within(t, anchor[c], limit):
+                            if not _within(t, anchor[c], lim[c]):
                                 continue
                             s = score(emaps[c], homography_from(t), radii)
                             if s > best + 1e-6:
@@ -231,26 +244,24 @@ def fit_points(points, model):
         report["rms_px"][str(c)] = round(float(np.sqrt(np.mean(np.square(e)))), 2) if e else None
         report["max_px"][str(c)] = round(max(e), 2) if e else None
     report["unusual"] = [{"ring": r, "delta_mm": round(float(radii[r] - r), 1)} for r in RING_IDS if abs(radii[r] - r) > 6.0]
-    return BoardModel(H, radii, model.size), report
+    return BoardModel(H, radii, model.sizes), report
 
 
 def calibrate(model, frames, progress=None, limit=None):
-    """Fit the model on the empty-board pictures. Returns (new model, report) or (None, report) if the fit moved too far.
-    `limit`: how far (pixels) a reference point may go from where the model has it."""
+    """Fit the model on the empty-board pictures, starting from `model` (see `fit`). Returns (new model, report).
+    `limit`: how far (pixels of a picture 800 pixels wide) a reference point may go from where the model has it."""
     ref0 = reference_points(model)
     ref, radii = fit(frames, ref0, model.radii, progress, limit)
     moves = {c: float(np.max(np.linalg.norm(np.array(ref[c]) - np.array(ref0[c]), axis=1))) for c in ref}
     scores = {}
     for c in ref:
-        emap = edge_map(cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY), 2.5)
+        k = _scale(frames[c])
+        emap = edge_map(cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY), 2.5 * k, k)
         scores[c] = (score(emap, model.H[c], model.radii), score(emap, homography_from(ref[c]), radii))
     report = {"moved_px": {str(c): round(v, 2) for c, v in moves.items()},
               "score_before_after": {str(c): [round(a, 2), round(b, 2)] for c, (a, b) in scores.items()},
-              "radii": {str(k): round(v, 2) for k, v in radii.items()}}
-    if max(moves.values()) > MAX_MOVE_PX:
-        report["refused"] = f"a reference point moved more than {MAX_MOVE_PX:.0f} px: is the board empty and are the cameras where they were?"
-        return None, report
-    new = BoardModel({c: homography_from(ref[c]) for c in ref}, radii, model.size)
+              "radii": {str(r): round(v, 2) for r, v in radii.items()}}
+    new = BoardModel({c: homography_from(ref[c]) for c in ref}, radii, model.sizes)
     return new, report
 
 
@@ -264,9 +275,81 @@ def revert(path):
     return BoardModel.from_file(path)
 
 
-def save(model, path, report=None):
-    """Write the model; the file it replaces is kept next to it as `.prev`."""
+def save(model, path, report=None, points=None, edited=None):
+    """Write the model; the file it replaces is kept next to it as `.prev`. Every camera's calibration is also kept in the store
+    under the size of its pictures, with the points of the adjustment page when they are given (camera -> {id: [x, y]})."""
     path = Path(path)
     if path.exists():
         shutil.copy2(path, path.with_suffix(".prev.json"))
     path.write_text(json.dumps(model.to_json(report=report), indent=1))
+    remember(path, model, points, edited)
+
+
+# ---------------------------------------------------------------------- calibrations per camera and size
+
+def size_key(size):
+    return f"{int(size[0])}x{int(size[1])}"
+
+
+def store_path(model_path):
+    return Path(model_path).with_name(STORE_NAME)
+
+
+def load_store(model_path):
+    """{camera: {size key: {H, points, edited}}} of the calibrations kept so far ({} without any)."""
+    try:
+        data = json.loads(store_path(model_path).read_text())
+        return {int(c): v for c, v in data.get("cams", {}).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def remember(model_path, model, points=None, edited=None):
+    """Keep every camera's calibration of `model` in the store, under the size of its pictures."""
+    store = load_store(model_path)
+    for c in model.cams:
+        entry = {"H": model.H[c].tolist()}
+        if points and c in points:
+            entry["points"] = points[c]
+            entry["edited"] = list((edited or {}).get(str(c), []))
+        store.setdefault(c, {})[size_key(model.sizes[c])] = entry
+    try:
+        store_path(model_path).write_text(json.dumps({"cams": {str(c): v for c, v in sorted(store.items())}}, indent=1))
+    except OSError:
+        pass
+
+
+def same_matrix(a, b):
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    return bool(np.allclose(a / a[2, 2], b / b[2, 2], rtol=1e-6, atol=1e-6))
+
+
+def adapt(model, sizes, store):
+    """The model for pictures of `sizes` (camera -> (width, height)): a camera whose size differs from the model's takes the
+    calibration the store keeps for that size; without one its model is the old one scaled to the new size (a start for auto calibrate
+    and fine adjustment, not good enough to count darts with). Returns (model, cameras without a calibration for their size)."""
+    H, out_sizes, missing = {}, {}, []
+    for c in model.cams:
+        size = tuple(sizes.get(c, model.sizes[c]))
+        out_sizes[c] = size
+        if size == model.sizes[c]:
+            H[c] = model.H[c]
+            continue
+        kept = store.get(c, {}).get(size_key(size))
+        if kept:
+            H[c] = np.array(kept["H"], float)
+            continue
+        w0, h0 = model.sizes[c]
+        H[c] = np.diag([size[0] / w0, size[1] / h0, 1.0]) @ model.H[c]
+        missing.append(c)
+    return BoardModel(H, model.radii, out_sizes), missing
+
+
+def kept_points(store, model):
+    """camera -> (points, edited) of the cameras whose calibration in the store is the one `model` has and comes with its points."""
+    out = {}
+    for c in model.cams:
+        kept = store.get(c, {}).get(size_key(model.sizes[c]))
+        if kept and kept.get("points") and same_matrix(kept["H"], model.H[c]):
+            out[c] = (kept["points"], kept.get("edited", []))
+    return out

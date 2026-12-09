@@ -338,7 +338,7 @@ def test_the_previous_model_can_be_taken_back(tmp_path):
     path = tmp_path / "calib_model.json"
     calibration.save(m, path)
     assert calibration.revert(path) is None
-    other = calibration.BoardModel({c: m.H[c] @ __import__('numpy').array([[1, 0, 10], [0, 1, 0], [0, 0, 1]]) for c in m.cams}, m.radii, m.size)
+    other = calibration.BoardModel({c: m.H[c] @ __import__("numpy").array([[1, 0, 10], [0, 1, 0], [0, 0, 1]]) for c in m.cams}, m.radii, m.sizes)
     calibration.save(other, path)
     back = calibration.revert(path)
     assert abs(back.to_pixel(0, 0, 0)[0] - m.to_pixel(0, 0, 0)[0]) < 0.5
@@ -664,6 +664,7 @@ def test_the_debug_view_marks_every_dart_of_the_turn_on_one_picture_per_camera()
     from breakfast.detection.worker import Worker
     w = object.__new__(Worker)
     w.model, w._debug, w._debug_lock = model(), {}, threading.Lock()
+    w.detect = w.model
     darts = [(0, 130), (50, 100)]
     w.turn = [{"entry": {"n": 7 + i, "count": i + 1, "field": "x"}, "before": scene(darts[:i]), "after": scene(darts[:i + 1])} for i in range(2)]
     w.turn.append({"entry": {"n": 9, "count": 3, "field": "S5"}, "before": None, "after": scene(darts)})    # counted late: no picture from before

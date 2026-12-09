@@ -33,11 +33,12 @@
   let loupeCanvas = $state(null);
   let stage = $state(null);
   let picture = $state(null);        // the loaded camera picture, drawn on the canvas below the overlay
+  let viewCam = null;                // the camera the zoom belongs to: another camera starts unzoomed (its picture may have another size)
 
   async function load(res) {
     state = res ?? (await fetch('/api/detection/model').then((r) => r.json()));
     if (state.error) { message = t(state.error); state = null; return; }
-    if (view.w === 800 && view.h === 600) fit();
+    if (viewCam !== cam) fit();
   }
   onMount(() => load());
 
@@ -60,8 +61,8 @@
     g.drawImage(picture, view.x, view.y, view.w, view.h, 0, 0, canvas.width, canvas.height);
   });
 
-  const width = $derived(state?.size?.[0] ?? 800);
-  const height = $derived(state?.size?.[1] ?? 600);
+  const width = $derived(state?.sizes?.[String(cam)]?.[0] ?? state?.size?.[0] ?? 800);
+  const height = $derived(state?.sizes?.[String(cam)]?.[1] ?? state?.size?.[1] ?? 600);
   const points = $derived(state?.points?.[String(cam)] ?? {});
   const flat = $derived(state?.H?.[String(cam)]?.flat() ?? null);
   const scale = $derived(svg ? svg.getBoundingClientRect().width / view.w : 1);       // screen pixels per picture pixel
@@ -69,7 +70,7 @@
   const anyEdited = $derived(!!state?.dirty || Object.values(state?.edited ?? {}).some((l) => l.length));
   let auto = $state(null);          // the status of the automatic fit while it runs: { fraction, text }
 
-  function fit() { view = { x: 0, y: 0, w: width, h: height }; }
+  function fit() { view = { x: 0, y: 0, w: width, h: height }; viewCam = cam; }
   function zoomAt(factor, cx, cy) {                              // cx, cy: a point in picture pixels that stays where it is
     const w = Math.min(width, Math.max(width / 40, view.w / factor));
     const h = w * height / width;
@@ -218,7 +219,7 @@
 
   <div class="bar">
     {#each [0, 1, 2] as c (c)}
-      <button type="button" class="chip" class:on={cam === c} onclick={() => { cam = c; selected = null; }}>{t('Camera')} {c + 1}</button>
+      <button type="button" class="chip" class:on={cam === c} onclick={() => { cam = c; selected = null; fit(); }}>{t('Camera')} {c + 1}</button>
     {/each}
     <span class="gap"></span>
     <button type="button" class="chip" onclick={() => zoomAt(1.5, view.x + view.w / 2, view.y + view.h / 2)}>+</button>
@@ -234,7 +235,7 @@
   {/if}
 
   {#if state && flat}
-    <div class="stage" bind:this={stage}>
+    <div class="stage" bind:this={stage} style="aspect-ratio: {width} / {height}">
     <canvas bind:this={canvas} aria-hidden="true"></canvas>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <svg bind:this={svg} viewBox="{view.x} {view.y} {view.w} {view.h}" tabindex="0" role="application" aria-label={t('Calibration of the camera')}
@@ -293,7 +294,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .chip:disabled { opacity: 0.5; cursor: default; }
   .msg { margin-left: 0.5rem; }
-  .stage { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 10px; border: 1px solid var(--glass-border); overflow: hidden; }
+  .stage { position: relative; width: 100%; background: #000; border-radius: 10px; border: 1px solid var(--glass-border); overflow: hidden; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; user-select: none; cursor: crosshair; }
   .ring { fill: none; stroke: #46ff46; stroke-opacity: 0.9; stroke-width: 1; vector-effect: non-scaling-stroke; }

@@ -1,6 +1,10 @@
 """The detection process. Reads the cameras, follows the board and sends state messages (the shape of the board manager's
 `state` messages) through a queue to Breakfast. It also serves a small diagnostics page (live pictures with the board model,
 the last events, buttons for the baseline and the automatic calibration) and keeps the pictures of every event for later analysis.
+
+Two board models: `model` is the calibration, for the pictures as the cameras give them; `detect` is the one the darts are looked for
+with, for the pictures made 800 pixels wide (or the same, with `[cameras] detect_full`). A camera that has no calibration for the size
+of its pictures pauses the detection until it is calibrated (`uncalibrated`).
 """
 import json
 import logging
@@ -14,16 +18,17 @@ from pathlib import Path
 
 import cv2
 
-from breakfast.detection import calibration, debug, detector, devices, drift, labels, setup, tuning
+from breakfast.detection import boardsearch, calibration, debug, detector, devices, drift, labels, setup, tuning
 from breakfast.detection.cameras import CameraGroup
 from breakfast.detection.clips import ClipRecorder
-from breakfast.detection.geometry import BoardModel
+from breakfast.detection.geometry import BASE_WIDTH, BoardModel
 from breakfast.detection.tracker import BoardTracker, Settings
 
 log = logging.getLogger("breakfast.detection")
 DEFAULT_DEVICES = devices.DEFAULT_DEVICES
 MODEL_WAIT_S = 2.0                      # how often a missing board model is looked for again
 KEEP_BUNDLES = 600                      # event folders kept per session
+FIRST_PICTURES_S = 5.0                  # how long the start waits for the first picture of every camera (its size)
 
 
 def state_message(tracker, event_name):
@@ -39,15 +44,24 @@ class Worker:
         self.out = out
         self.base = Path(cfg.get("dir", "detection"))
         self.model_path = model_path(cfg)
-        self.model = BoardModel.from_file(self.model_path)
         names = {f.name for f in fields(Settings)}
         self.settings = Settings(**{k: v for k, v in cfg.get("tracker", {}).items() if k in names})
         self.settings_path = self.base / "tracker_settings.json"
         tuning.apply(self.settings, tuning.load(self.settings_path))        # what was set on the Board page wins over config.toml
-        self.tracker = BoardTracker(self.model, self.settings)
-        self.cams = CameraGroup(devices.device_paths(cfg), cfg.get("width", 800), cfg.get("height", 600), cfg.get("fps", 30))
+        paths = devices.device_paths(cfg)
+        wanted = devices.sizes(cfg, len(paths))
+        self.detect_full = devices.detect_full(cfg)
+        self.cams = CameraGroup(paths, fps=cfg.get("fps", 30), sizes=wanted)
         self._push_controls()
         self.cams.start()
+        self.store = calibration.load_store(self.model_path)
+        found = self.cams.frame_sizes(FIRST_PICTURES_S)                  # a camera may give another size than it was asked for
+        self.model, self.uncalibrated = self._model_for({c: found.get(c, tuple(wanted[c])) for c in range(len(paths))})
+        self.detect = self._detection_model(self.model)
+        self.tracker = BoardTracker(self.detect, self.settings)
+        if self.uncalibrated:
+            log.warning("no calibration for the picture size of %s: the dart detection pauses until it is calibrated",
+                        ", ".join(f"camera {c + 1} ({calibration.size_key(self.model.sizes[c])})" for c in self.uncalibrated))
         self.session = self.base / "events" / datetime.now().strftime("session-%Y%m%d-%H%M%S")
         removed = tuning.clean_sessions(self.base / "events", keep=cfg.get("keep_sessions", 10), max_gb=cfg.get("events_max_gb", 2.0), current=self.session)
         if removed:
@@ -55,11 +69,14 @@ class Worker:
         clips = cfg.get("clips", {})
         self.clips = ClipRecorder(self.base / "clips", rate=clips.get("rate", 5.0), pre_s=clips.get("pre_s", 1.5),
                                   post_s=clips.get("post_s", 1.5), max_gb=clips.get("max_gb", 5.0)) if clips.get("enabled", True) else None
+        if self.clips:
+            self.clips.model = self.detect.to_json()
         self.events = []                # the last events for the page
         self.seq = 0
         self.lock = threading.Lock()
         self.busy = None                # name of a long job (calibration)
         self.progress = None            # {fraction, text} of that job
+        self.pending = None             # auto calibrate waits for a click on the 20: {H, need, frames, preview}
         self.points = None              # the 17 points per camera of the adjustment page, {camera: {id: [x, y]}}
         self.edited = {}                # camera -> ids of the points that were moved by hand
         self.dirty = False              # the points hold an automatic fit that has not been saved yet
@@ -76,6 +93,42 @@ class Worker:
         self.turn = []                  # the darts counted since the board was last empty, each like `problem`, for the debug view
         self._debug = {}                # view -> (key, time, info, pictures): what the debug view was given last
         self._debug_lock = threading.Lock()
+
+    # ------------------------------------------------------------------ the two models
+
+    def _model_for(self, sizes):
+        """(calibration model, cameras without a calibration) for pictures of `sizes` (camera -> (width, height)), from the saved model
+        and the calibrations kept per size."""
+        return calibration.adapt(BoardModel.from_file(self.model_path), sizes, self.store)
+
+    def _detection_model(self, model):
+        """The model the darts are looked for with: for pictures 800 pixels wide, or the calibration itself with `detect_full`."""
+        if self.detect_full:
+            return model
+        sizes = {c: (BASE_WIDTH, max(1, round(h * BASE_WIDTH / w))) for c, (w, h) in model.sizes.items()}
+        return model if sizes == model.sizes else model.resized(sizes)
+
+    def _for_detection(self, frames):
+        """The pictures at the size of the detection model."""
+        out = {}
+        for c, f in frames.items():
+            size = self.detect.sizes.get(c)
+            out[c] = f if size is None or (f.shape[1], f.shape[0]) == size else cv2.resize(f, size, interpolation=cv2.INTER_AREA)
+        return out
+
+    def _check_sizes(self, frames):
+        """True when every picture has the size of the model. A camera that was opened again at another size makes the model follow
+        (with the calibration kept for that size, or none)."""
+        sizes = {c: (f.shape[1], f.shape[0]) for c, f in frames.items()}
+        if all(sizes.get(c, self.model.sizes[c]) == self.model.sizes[c] for c in self.model.cams):
+            return True
+        log.warning("picture size changed: %s", {c: calibration.size_key(v) for c, v in sizes.items()})
+        try:
+            model, missing = self._model_for({c: sizes.get(c, self.model.sizes[c]) for c in self.model.cams})
+        except (OSError, ValueError, KeyError):
+            return False
+        self._use_model(model, missing)
+        return False
 
     # ------------------------------------------------------------------ events
 
@@ -109,9 +162,11 @@ class Worker:
         """The board is empty: has a camera moved since the model was made? The first empty picture after a new model (or without any
         reference yet) becomes the reference."""
         try:
-            prepared = {c: detector.prepare(f) for c, f in frames.items()}
+            prepared = {c: detector.prepare(f, self.detect.scale(c)) for c, f in frames.items()}
             folder = self.base / "reference"
-            ref = None if self._reference_due else drift.load_reference(folder, self.model.cams)
+            ref = None if self._reference_due else drift.load_reference(folder, self.detect.cams)
+            if ref is not None and any(c in ref and ref[c].shape != p.shape for c, p in prepared.items()):
+                ref = None                                  # a reference of another picture size (the resolution changed) says nothing
             now = datetime.now().strftime("%H:%M:%S")
             if ref is None:
                 drift.save_reference(folder, prepared)
@@ -119,7 +174,7 @@ class Worker:
                 self.drift = {"level": "ok", "cams": {}, "t": now, "reference": now}
                 self.note("The empty board is the reference picture of the drift check now.")
                 return
-            result = drift.measure(self.model, ref, prepared)
+            result = drift.measure(self.detect, ref, prepared)
             level = drift.worst(result)
             was = (self.drift or {}).get("level")
             self.drift = {"level": level, "cams": {str(c): r for c, r in result.items()}, "t": now,
@@ -317,13 +372,19 @@ class Worker:
         except (OSError, ValueError, KeyError):
             pass
         self._reset_points()
+        kept = calibration.kept_points(self.store, self.model)          # a calibration taken back for its size: its own points
+        if kept:
+            for c, (points, edited) in kept.items():
+                self.points[c], self.edited[str(c)] = points, list(edited)
+            self._save_points()
 
     def adjustment(self):
         """What the adjustment page needs: the 17 points of every camera, which of them were moved by hand, the model fitted to them
         (a homography per camera, the ring radii) and how well it fits."""
         self._ensure_points()
         fitted, report = calibration.fit_points(self.points, self.model)
-        return {"size": list(self.model.size), "targets": calibration.targets(),
+        return {"size": list(self.model.sizes[self.model.cams[0]]), "sizes": {str(c): list(s) for c, s in self.model.sizes.items()},
+                "targets": calibration.targets(),
                 "points": {str(c): p for c, p in self.points.items()}, "edited": self.edited,
                 "H": {str(c): fitted.H[c].tolist() for c in fitted.cams}, "radii": {str(k): v for k, v in fitted.radii.items()},
                 "report": report, "dirty": self.dirty, "can_revert": self.model_path.with_suffix(".prev.json").exists()}
@@ -332,7 +393,7 @@ class Worker:
         self._ensure_points()
         if cam not in self.points or pid not in self.points[cam]:
             return None
-        w, h = self.model.size
+        w, h = self.model.sizes[cam]
         self.points[cam][pid] = [round(min(max(float(xy[0]), 0.0), w), 2), round(min(max(float(xy[1]), 0.0), h), 2)]
         if pid not in self.edited[str(cam)]:
             self.edited[str(cam)].append(pid)
@@ -347,29 +408,41 @@ class Worker:
         """Fit the model to the points and use it. The previous model is kept as `.prev.json`; the next still picture is the empty board."""
         self._ensure_points()
         fitted, report = calibration.fit_points(self.points, self.model)
-        calibration.save(fitted, self.model_path, {"source": "manual adjustment", **report})
+        self._save_model(fitted, {"source": "manual adjustment", **report}, self.points, self.edited)
         self._use_model(fitted)
         self.dirty = False
         self._save_points()                                  # the points stay where they are, now as the points of the model in use
         self.note("Manual calibration saved; the next steady camera image is taken as the empty board.")
 
     def apply_model(self, new, text):
-        calibration.save(new, self.model_path, {"source": "manual adjustment"})
+        self._save_model(new, {"source": "manual adjustment"})
         self._use_model(new)
         self.note(text)
 
-    def _use_model(self, new):
+    def _save_model(self, new, report, points=None, edited=None):
+        calibration.save(new, self.model_path, report, points, edited)
+        self.store = calibration.load_store(self.model_path)
+
+    def _use_model(self, new, uncalibrated=()):
+        """Count darts with a new calibration (`uncalibrated`: the cameras it has none for; the detection pauses while there is one)."""
         self.model = new
+        self.uncalibrated = sorted(uncalibrated)
+        self.detect = self._detection_model(new)
         self._reference_due = True                  # the model fits the picture of the empty board that comes next
-        self.tracker.model = new
-        self.tracker._small_mask = {c: cv2.resize(m, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_NEAREST) > 0 for c, m in new.masks.items()}
+        self.tracker.use_model(self.detect)
         self.tracker.reset()
+        if self.clips:
+            self.clips.model = self.detect.to_json()
 
     def revert_model(self):
         old = calibration.revert(self.model_path)
         if old is None:
             return False
-        self._use_model(old)
+        model, missing = calibration.adapt(old, self.model.sizes, self.store)
+        if not missing:
+            calibration.remember(self.model_path, model)
+            self.store = calibration.load_store(self.model_path)
+        self._use_model(model, missing)
         self._reset_points()
         self.note("The previous calibration is restored; the next steady camera image is taken as the empty board.")
         return True
@@ -380,55 +453,131 @@ class Worker:
             del self.notes[:-12]
 
     def calibrate(self, preview=False):
-        """Fit the model on the pictures of the empty board. With `preview` the result only moves the points of the adjustment page (to be
-        looked at, corrected and saved there); otherwise the model is saved and used at once."""
+        """Auto calibrate: look for the board anew in every camera's picture of the empty board (as the first setup does), turn each
+        finding to where the model in use has the 20, and fit the model on the pictures. A camera whose model does not tell where the 20
+        is (it was turned, moved or swapped) waits for a click on the 20 in its picture (`click`). With `preview` the result only moves
+        the points of the adjustment page (to be looked at, corrected and saved there); otherwise the model is saved and used at once."""
         if self.busy:
             return
         self.busy = "calibration"
         self.progress = {"fraction": 0.0, "text": "starting"}
+        threading.Thread(target=self._search, args=(preview,), daemon=True, name="auto calibrate").start()
 
-        def job():
-            try:
-                frames = self.cams.latest_frames()
-                if len(frames) < len(self.model.cams):
-                    self.note("Calibration: not every camera has an image.")
-                    return
-                self.note("Auto calibrate started (takes about a minute; the board must be empty).")
-                new, report = calibration.calibrate(self.model, frames, lambda f, text: setattr(self, "progress", {"fraction": round(f, 3), "text": text}))
-                log.info("calibration report: %s", json.dumps(report))
-                if new is None:
-                    self.note("Auto calibrate refused: " + report["refused"])
-                    return
-                if preview:
-                    self._ensure_points()
-                    self.points = calibration.model_points(new)
-                    self.edited = {str(c): [] for c in new.cams}
-                    self.dirty = True
-                    self._save_points()
-                    self.note("Auto calibrate moved the points; check them, correct what is off and save.")
+    def _search(self, preview):
+        waiting = False
+        try:
+            frames = self.cams.latest_frames()
+            cams = self.model.cams
+            if any(c not in frames for c in cams):
+                self.note("Calibration: not every camera has an image.")
+                return
+            self.note("Auto calibrate started (takes about a minute; the board must be empty).")
+            found, missing = {}, []
+            for i, c in enumerate(cams):
+                share = 0.6 / len(cams)
+                text = f"camera {c + 1}: looking for the board"
+                result = boardsearch.find_board(frames[c], progress=lambda f, i=i, text=text: setattr(
+                    self, "progress", {"fraction": round(share * (i + f), 3), "text": text}))
+                if result is None:
+                    missing.append(c)
                 else:
-                    calibration.save(new, self.model_path, report)
-                    self._use_model(new)
-                    self._reset_points()
-                    self.note("Auto calibrate done and saved.")
-            except Exception as e:
-                log.exception("calibration failed")
-                self.note(f"Auto calibrate failed: {e}")
-            finally:
-                self.busy = None
-                self.progress = None
+                    found[c] = result["H"]
+            log.info("auto calibrate: board found in cameras %s, not in %s", [c + 1 for c in sorted(found)], [c + 1 for c in missing])
+            if missing:
+                self.note("Auto calibrate: the board was not found in " + ", ".join(f"camera {c + 1}" for c in missing)
+                          + ". Make sure the board is empty, well lit and fully visible.")
+                return
+            need = []
+            for c in cams:
+                found[c], sure = boardsearch.turn_like(found[c], self.model.H[c], self.model.sizes[c], (frames[c].shape[1], frames[c].shape[0]))
+                if not sure:
+                    need.append(c)
+            with self.lock:
+                self.pending = {"H": found, "need": need, "frames": frames, "preview": preview}
+            if need:
+                waiting = True
+                self.progress = {"fraction": 0.6, "text": "click on the 20"}
+                self.note("Auto calibrate: click on the 20 in the picture of " + ", ".join(f"camera {c + 1}" for c in need) + ".")
+                return
+            self._fit_pending()
+        except Exception as e:
+            log.exception("calibration failed")
+            self.note(f"Auto calibrate failed: {e}")
+        finally:
+            if not waiting:
+                self._end_calibration()
 
-        threading.Thread(target=job, daemon=True).start()
+    def click(self, cam, x, y):
+        """The player clicked on the 20 in the picture of `cam` (picture pixels) while auto calibrate waits for it. Once every camera
+        that needs one has its click, the model is fitted."""
+        with self.lock:
+            p = self.pending
+            if p is None or cam not in p["need"]:
+                return False
+            p["H"][cam] = boardsearch.turn_for_click(p["H"][cam], (x, y))
+            p["need"] = [c for c in p["need"] if c != cam]
+            done = not p["need"]
+        if done:
+            def fit():
+                try:
+                    self._fit_pending()
+                except Exception as e:
+                    log.exception("calibration failed")
+                    self.note(f"Auto calibrate failed: {e}")
+                finally:
+                    self._end_calibration()
+            threading.Thread(target=fit, daemon=True, name="auto calibrate fit").start()
+        return True
+
+    def cancel_calibration(self):
+        """Stop an auto calibrate that waits for a click; nothing changes."""
+        with self.lock:
+            if self.pending is None or not self.pending["need"]:
+                return False
+        self._end_calibration()
+        self.note("Auto calibrate cancelled.")
+        return True
+
+    def _end_calibration(self):
+        with self.lock:
+            self.pending = None
+        self.busy = None
+        self.progress = None
+
+    def _fit_pending(self):
+        p = self.pending
+        self.progress = {"fraction": 0.6, "text": "fitting the model"}
+        new, report = boardsearch.fit_model(p["H"], p["frames"], lambda f, text: setattr(
+            self, "progress", {"fraction": round(0.6 + 0.4 * f, 3), "text": text}))
+        log.info("calibration report: %s", json.dumps(report))
+        if p["preview"]:
+            self._ensure_points()
+            self.points = calibration.model_points(new)
+            self.edited = {str(c): [] for c in new.cams}
+            self.dirty = True
+            self._save_points()
+            self.note("Auto calibrate moved the points; check them, correct what is off and save.")
+        else:
+            self._save_model(new, {"source": "auto calibrate", **report})
+            self._use_model(new)
+            self._reset_points()
+            self.note("Auto calibrate done and saved.")
 
     # ------------------------------------------------------------------ main loop
 
     def status(self):
         with self.lock:
             events, notes = list(self.events), list(self.notes)
-        return {"cameras": self.cams.status(), "board": {"status": board_status(self.tracker.status, self.cams.status()), "count": self.tracker.count, "moving": self.tracker.moving,
+            pending = self.pending
+        return {"cameras": self.cams.status(), "board": {"status": board_status(self.tracker.status, self.cams.status(), self.uncalibrated), "count": self.tracker.count, "moving": self.tracker.moving,
                 "throws": [t["segment"]["name"] for t in self.tracker.throws]}, "busy": self.busy, "progress": self.progress, "events": events[::-1],
                 "notes": notes[::-1], "settings": self.settings.__dict__, "load": {"feed_ms": round(self.feed_ms, 1), "looks_per_s": round(self.rate, 1)},
-                "clips": self.clips.count if self.clips else None, "drift": self.drift, "model": {"radii": {str(k): round(v, 2) for k, v in self.model.radii.items()}}}
+                "clips": self.clips.count if self.clips else None, "drift": self.drift,
+                "model": {"radii": {str(k): round(v, 2) for k, v in self.model.radii.items()},
+                          "sizes": {str(c): list(s) for c, s in self.model.sizes.items()},
+                          "detect_sizes": {str(c): list(s) for c, s in self.detect.sizes.items()}, "detect_full": self.detect_full},
+                "uncalibrated": [{"cam": c, "size": list(self.model.sizes[c])} for c in self.uncalibrated],
+                "calibrate": {"click": list(pending["need"])} if pending and pending["need"] else None}
 
     def debug_view(self, view, marks=True):
         """(info, camera -> JPEG) of a view of the debug page. `live`: the pictures of now with the board model; when something has
@@ -444,19 +593,21 @@ class Worker:
             info, pictures = {"cams": {}, "fused": None}, {}
             if view == "problem":
                 if problem:
-                    before = {c: detector.prepare(f) for c, f in problem["before"].items()}
-                    after = {c: detector.prepare(f) for c, f in problem["after"].items()}
-                    info, pictures = debug.explain(self.model, before, after, problem["after"])
+                    model = self.detect
+                    before = {c: detector.prepare(f, model.scale(c)) for c, f in problem["before"].items()}
+                    after = {c: detector.prepare(f, model.scale(c)) for c, f in problem["after"].items()}
+                    info, pictures = debug.explain(model, before, after, problem["after"])
                     info["event"] = problem["entry"]
             else:
-                frames, ref = self.cams.latest_frames(), self.tracker.ref
+                model = self.detect
+                frames, ref = self._for_detection(self.cams.latest_frames()), self.tracker.ref
                 changing = marks and (self.tracker.moving or self.tracker.motion > 0.1 * self.settings.motion_fraction or self._live_changed)
-                if changing and ref is not None and all(c in frames and c in ref for c in self.model.cams):
-                    info, pictures = debug.explain(self.model, ref, {c: detector.prepare(frames[c]) for c in self.model.cams}, frames)
+                if changing and ref is not None and all(c in frames and c in ref and ref[c].shape[:2] == frames[c].shape[:2] for c in model.cams):
+                    info, pictures = debug.explain(model, ref, {c: detector.prepare(frames[c], model.scale(c)) for c in model.cams}, frames)
                     self._live_changed = any(r["area"] for r in info["cams"].values())
                     info["marks"] = True
                 else:
-                    pictures, self._live_changed = debug.plain(self.model, frames), False
+                    pictures, self._live_changed = debug.plain(model, frames), False
                     info["marks"] = False
                 look = self.tracker.look
                 info.update(motion=self.tracker.motion, motion_peak=max((m for _, m in self._motion), default=0.0),
@@ -480,9 +631,11 @@ class Worker:
             if frames is None:
                 infos, pictures = [{"cams": {}, "fused": None} for _ in turn], {}
             else:
-                pairs = [({c: detector.prepare(f) for c, f in d["before"].items()}, {c: detector.prepare(f) for c, f in d["after"].items()})
+                model = self.detect
+                pairs = [({c: detector.prepare(f, model.scale(c)) for c, f in d["before"].items()},
+                          {c: detector.prepare(f, model.scale(c)) for c, f in d["after"].items()})
                          if d["before"] and d["after"] else None for d in turn]
-                infos, pictures = debug.explain_turn(self.model, pairs, frames)
+                infos, pictures = debug.explain_turn(model, pairs, frames)
             for d, info in zip(turn, infos):
                 info["event"] = d["entry"]
             out = {"darts": infos}
@@ -494,7 +647,11 @@ class Worker:
         f = frames.get(cam)
         if f is None:
             return None
-        if overlay:
+        with self.lock:
+            pending = self.pending
+        if overlay and pending is not None and cam in pending["H"]:            # auto calibrate: the board it found, the 20 where it is known
+            f = boardsearch.draw(f, pending["H"][cam], cam not in pending["need"])
+        elif overlay and (f.shape[1], f.shape[0]) == self.model.sizes.get(cam):
             f = self.model.draw(cam, f)
         ok, buf = cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 80])
         return buf.tobytes() if ok else None
@@ -514,10 +671,15 @@ class Worker:
                 time.sleep(0.005)
                 continue
             last = now
+            if not self._check_sizes(frames) or self.uncalibrated:      # no calibration for the size of a camera's pictures: no darts
+                if self._sent_status != "uncalibrated":
+                    self._send_status()
+                continue
+            frames = self._for_detection(frames)
             for ev in self.tracker.feed(now, frames):
                 self.handle(ev)
             self._motion = [(ts, m) for ts, m in self._motion if now - ts < 2.0] + [(now, self.tracker.motion)]
-            if self.tracker.status != self._sent_status:
+            if self._board_status() != self._sent_status:
                 self._send_status()
             if self.clips:
                 self.clips.offer(now, frames, self.tracker.moving or self.tracker.status == "blocked", {"count": self.tracker.count, "status": self.tracker.status})
@@ -530,12 +692,15 @@ class Worker:
     def _send_status(self):
         """The state of the cameras and the tracker for Breakfast; every 2 seconds, and at once when the tracker's status changes
         (so a blocked board shows on the TV view without delay). Returns whether the cameras are fine."""
-        ok = all(c["error"] is None and c["age_s"] is not None and c["age_s"] < 2.0 for c in self.cams.status())
-        self._sent_status = self.tracker.status
-        self.out.put({"type": "worker", "ok": ok, "status": board_status(self.tracker.status, self.cams.status()), "count": self.tracker.count,
+        ok = all(c["error"] is None and c["age_s"] is not None and c["age_s"] < 2.0 for c in self.cams.status()) and not self.uncalibrated
+        self._sent_status = self._board_status()
+        self.out.put({"type": "worker", "ok": ok, "status": board_status(self.tracker.status, self.cams.status(), self.uncalibrated), "count": self.tracker.count,
                       "drift": (self.drift or {}).get("level"),
                       "cameras": [{"error": c["error"], "fps": c["fps"]} for c in self.cams.status()]})
         return ok
+
+    def _board_status(self):
+        return "uncalibrated" if self.uncalibrated else self.tracker.status
 
     def _heartbeat(self):
         while not self.stop.is_set():
@@ -668,12 +833,15 @@ def serve(worker, port):
             pass
 
         def _send(self, code, body, ctype):
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                            # the browser left before the answer was sent (a reload, another page)
 
         def do_GET(self):
             path = self.path.split("?")[0]
@@ -737,6 +905,13 @@ def serve(worker, port):
                 worker.calibrate()
             elif self.path == "/api/model/auto":
                 worker.calibrate(preview=True)
+            elif self.path == "/api/calibrate/click":
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                ok = worker.click(int(body["cam"]), float(body["x"]), float(body["y"]))
+                return self._send(200 if ok else 409, json.dumps({"ok": ok}).encode(), "application/json")
+            elif self.path == "/api/calibrate/cancel":
+                ok = worker.cancel_calibration()
+                return self._send(200 if ok else 409, json.dumps({"ok": ok}).encode(), "application/json")
             elif self.path.startswith("/api/label") or self.path.startswith("/api/confirm"):
                 from urllib.parse import parse_qs, urlparse
                 q = parse_qs(urlparse(self.path).query)
@@ -760,9 +935,12 @@ def serve(worker, port):
     log.info("detection diagnostics page on port %d", port)
 
 
-def board_status(tracker_status, cameras):
-    """What Breakfast is told about the board: `no_cameras` while a camera cannot be opened or read, else the tracker's status."""
-    return "no_cameras" if any(c["error"] for c in cameras) else tracker_status
+def board_status(tracker_status, cameras, uncalibrated=()):
+    """What Breakfast is told about the board: `no_cameras` while a camera cannot be opened or read, `uncalibrated` while a camera has
+    no calibration for the size of its pictures, else the tracker's status."""
+    if any(c["error"] for c in cameras):
+        return "no_cameras"
+    return "uncalibrated" if uncalibrated else tracker_status
 
 
 def model_path(cfg):
