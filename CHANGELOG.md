@@ -19,6 +19,8 @@
 - Dart detection: each dart point is corrected for the height of the calibrated plane above the board surface, which moved
   it towards the camera that saw it. The height starts at 1.0 mm, is estimated from the counted darts and saved with the
   calibration; auto calibrate sets it back to 1.0 mm. (#249)
+- Breakfast Cloud: a guest of another site that cannot be merged into its local player is named once in the log after a
+  start instead of every five minutes.
 
 ### Fixed
 - Dart detection: auto calibrate no longer reports a board that is clearly in the picture as not found. (#250)

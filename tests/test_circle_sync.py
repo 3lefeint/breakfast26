@@ -510,6 +510,17 @@ def test_a_guest_without_a_local_player_stays_a_guest(setup):
     assert guest in db.guest_names()
 
 
+def test_a_guest_that_cannot_be_merged_is_logged_once(setup, caplog):
+    db, relay, sync = setup
+    guest = _online_guest(db, relay)
+    db.record_elimination_result("m-1", [("ben", 1, 2)])     # the local ben in the same match: no merge
+    with caplog.at_level("INFO", logger="breakfast.circle_sync"):
+        sync.run_once()
+        sync.run_once()
+    assert guest in db.guest_names()
+    assert sum("stays a guest of its own" in r.getMessage() for r in caplog.records) == 1
+
+
 def test_the_matches_of_an_adopted_guest_are_evaluated_for_him(setup):
     db, relay, sync = setup
     _online_guest(db, relay)

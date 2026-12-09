@@ -57,6 +57,7 @@ class CircleSync:
         self._running = False
         self._approved = None
         self._more = False                      # the last round left work that can go on at once
+        self._kept_guests = set()               # guests that could not be merged, told once in the log
 
     # ── the file ──────────────────────────────────────────────────────────────
 
@@ -406,8 +407,11 @@ class CircleSync:
             matches = self._db.finished_matches_of(guest)
             result = self._db.merge_players(guest, local)
             if "error" in result:
-                log.info("CircleSync: the guest %s stays a guest of its own: %s", guest, result["error"])
+                if guest not in self._kept_guests:
+                    log.info("CircleSync: the guest %s stays a guest of its own: %s", guest, result["error"])
+                    self._kept_guests.add(guest)
                 continue
+            self._kept_guests.discard(guest)
             log.info("CircleSync: the guest %s is %s here: %s matches", guest, local, result["matches"])
             for match_id in matches:            # as a guest he earned nothing: the matches count for him now, silently
                 try:
