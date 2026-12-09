@@ -54,7 +54,8 @@ class TestMeasure:
 
 class TestWorkerCheck:
     def stub(self, tmp_path):
-        stub = SimpleNamespace(base=tmp_path, model=model(), drift=None, _reference_due=False, notes=[])
+        m = model()
+        stub = SimpleNamespace(base=tmp_path, model=m, detect=m, drift=None, _reference_due=False, notes=[])
         stub.note = stub.notes.append
         return stub
 

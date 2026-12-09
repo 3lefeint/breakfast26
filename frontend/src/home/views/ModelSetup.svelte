@@ -3,6 +3,7 @@
   // The first setup of the dart detection at a new board, shown on the Board page while the detection has no board model: the board is
   // emptied, the detection looks for it in every camera's picture, the player clicks on the 20 in each picture and the model is fitted.
   import { apiJson } from '../../lib/api.js';
+  import { pictureClick } from '../../lib/pictureClick.js';
 
   let { status, tick, onchange = () => {} } = $props();
 
@@ -27,13 +28,7 @@
 
   async function click(i, ev) {
     if (!setup.cameras[i].found || setup.busy) return;
-    const img = ev.currentTarget;
-    const box = img.getBoundingClientRect();
-    // the picture is shown cropped to 4:3 and scaled: map the click back to picture pixels
-    const scale = Math.max(box.width / img.naturalWidth, box.height / img.naturalHeight);
-    const x = (ev.clientX - box.left - (box.width - img.naturalWidth * scale) / 2) / scale;
-    const y = (ev.clientY - box.top - (box.height - img.naturalHeight * scale) / 2) / scale;
-    await post('/api/detection/setup/click', { cam: i, x, y });
+    await post('/api/detection/setup/click', { cam: i, ...pictureClick(ev) });
   }
 </script>
 
@@ -94,7 +89,7 @@
   .cams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
   @media (max-width: 900px) { .cams { grid-template-columns: 1fr; } }
   figure { margin: 0; }
-  img { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--glass-border); background: #000; aspect-ratio: 4 / 3; object-fit: cover; }
+  img { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--glass-border); background: #000; aspect-ratio: auto 4 / 3; object-fit: contain; }
   img.pick { cursor: crosshair; border-color: var(--accent); }
   figcaption { color: var(--muted); font-size: 0.8rem; margin-top: 0.3rem; }
   figcaption.bad { color: var(--red); }

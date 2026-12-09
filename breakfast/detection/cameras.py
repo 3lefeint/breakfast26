@@ -140,8 +140,10 @@ class FolderCamera:
 class CameraGroup:
     """The cameras of the board; `frames()` returns the latest picture of every camera, or None while one is missing."""
 
-    def __init__(self, paths, width=800, height=600, fps=30, max_age_s=0.5):
-        self.cams = [FolderCamera(p, width, height, min(fps, 15)) if os.path.isdir(p) else V4L2Camera(p, width, height, fps) for p in paths]
+    def __init__(self, paths, width=800, height=600, fps=30, max_age_s=0.5, sizes=None):
+        """`sizes`: (width, height) per camera, in the order of `paths`; without it every camera gets `width` x `height`."""
+        sizes = sizes or [(width, height)] * len(paths)
+        self.cams = [FolderCamera(p, w, h, min(fps, 15)) if os.path.isdir(p) else V4L2Camera(p, w, h, fps) for p, (w, h) in zip(paths, sizes)]
         self.max_age_s = max_age_s
         self._last = {}
 
@@ -184,6 +186,16 @@ class CameraGroup:
 
     def latest_frames(self):
         return {i: c.latest()[0] for i, c in enumerate(self.cams) if c.latest()[0] is not None}
+
+    def frame_sizes(self, wait_s=0.0):
+        """(width, height) of the pictures every camera delivers, waiting up to `wait_s` for the first ones; a camera that has
+        none yet is left out. A camera may give another size than it was asked for."""
+        end = time.monotonic() + wait_s
+        while True:
+            frames = self.latest_frames()
+            if len(frames) == len(self.cams) or time.monotonic() >= end:
+                return {i: (f.shape[1], f.shape[0]) for i, f in frames.items()}
+            time.sleep(0.05)
 
 
 def _brightness(frame):

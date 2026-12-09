@@ -15,12 +15,12 @@ from pathlib import Path
 
 import cv2
 
-from breakfast.detection import boardsearch, calibration, tuning
+from breakfast.detection import boardsearch, calibration, devices, tuning
 from breakfast.detection.cameras import CameraGroup
 from breakfast.detection.tracker import Settings
 
 log = logging.getLogger("breakfast.detection")
-DEFAULT_DEVICES = ["/dev/cam0", "/dev/cam1", "/dev/cam2"]
+DEFAULT_DEVICES = devices.DEFAULT_DEVICES
 
 
 class SetupSession:
@@ -29,7 +29,8 @@ class SetupSession:
         names = {f.name for f in fields(Settings)}
         settings = Settings(**{k: v for k, v in cfg.get("tracker", {}).items() if k in names})
         tuning.apply(settings, tuning.load(Path(cfg.get("dir", "detection")) / "tracker_settings.json"))
-        self.cams = CameraGroup(cfg.get("devices") or DEFAULT_DEVICES, cfg.get("width", 800), cfg.get("height", 600), cfg.get("fps", 30))
+        paths = devices.device_paths(cfg)
+        self.cams = CameraGroup(paths, fps=cfg.get("fps", 30), sizes=devices.sizes(cfg, len(paths)))
         self.cams.set_controls(settings.exposure, settings.white_balance)
         self.cams.start()
         self.lock = threading.Lock()

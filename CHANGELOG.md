@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+- Dart detection: a resolution per camera in the camera settings, from the sizes the camera offers; a calibration is kept per
+  camera and resolution and comes back when a camera is switched back. Without one the detection pauses and the Board page
+  says which camera needs calibrating. (#231)
+- Dart detection: a setting to look for the darts in the whole picture instead of the one made 800 pixels wide. (#231)
+
+### Changed
+- Dart detection: auto calibrate looks for the board anew in every camera's picture instead of starting from the old
+  calibration, so it also works after a camera was swapped or moved; it takes the direction of the 20 from the old
+  calibration and asks for a click on the 20 where that does not fit. (#231)
+- Dart detection: saving the cameras, their resolutions or the detection setting restarts only the dart detection, also
+  during a match. (#231)
+
+### Fixed
+- Dart detection: the first setup opens the cameras chosen by USB port. (#231)
+
 ## [1.18.1] - 2026-12-05
 
 ### Fixed

@@ -9,6 +9,7 @@
   import ModelAdjust from './ModelAdjust.svelte';
   import DetectionSettings from './DetectionSettings.svelte';
   import ModelSetup from './ModelSetup.svelte';
+  import CalibrateClick from './CalibrateClick.svelte';
 
   let status = $state(null);
   let tick = $state(Date.now());
@@ -50,12 +51,13 @@
     load();
   }
 
-  const BOARD_STATE = { ready: () => t('Ready'), takeout: () => t('Takeout'), blocked: () => t('Blocked: something is in the way'), starting: () => t('Starting'), no_cameras: () => t('Camera error') };
+  const BOARD_STATE = { ready: () => t('Ready'), takeout: () => t('Takeout'), blocked: () => t('Blocked: something is in the way'), starting: () => t('Starting'), no_cameras: () => t('Camera error'), uncalibrated: () => t('Not calibrated') };
   const CAMERA_ERROR = { 'in use': () => t('in use by another program'), 'not found': () => t('not found') };
   const EVENT_KIND = { dart: () => t('Dart'), removed: () => t('Dart removed'), moved: () => t('Dart moved'), takeout: () => t('Takeout'), baseline: () => t('Reference'), empty: () => t('Empty board'), unclear: () => t('Unclear'), blocked: () => t('Blocked') };
   const NOT_RUNNING = { no_model: () => t('Not calibrated yet: the dart detection cannot start.') };
   let cams = $derived(status?.cameras ?? []);
   let board = $derived(status?.board ?? null);
+  const size = (s) => `${s[0]} × ${s[1]}`;
 </script>
 
 <PageHeader title={t('Board')} subtitle={t('Cameras and dart detection')} />
@@ -71,12 +73,21 @@
 {:else}
   <div class="section">
     <div class="state-row">
-      <span class="pill" class:ok={board.status === 'ready'} class:warn={board.status === 'blocked' || board.status === 'no_cameras'}>{(BOARD_STATE[board.status] ?? (() => board.status))()}</span>
+      <span class="pill" class:ok={board.status === 'ready'} class:warn={board.status === 'blocked' || board.status === 'no_cameras' || board.status === 'uncalibrated'}>{(BOARD_STATE[board.status] ?? (() => board.status))()}</span>
       <span class="darts">{t('Darts detected')}: <b>{board.count}</b> {#if board.throws.length}<span class="muted">({board.throws.join(', ')})</span>{/if}</span>
       <span class="spacer"></span>
       <button class="btn" disabled={busy} onclick={() => post('/api/detection/reset')}>{t('Reset board')}</button>
       <button class="btn" disabled={status.busy} onclick={() => (adjusting = !adjusting)}>{adjusting ? t('Back') : t('Manual calibration')}</button>
     </div>
+    {#if status.calibrate?.click?.length}
+      <CalibrateClick cams={status.calibrate.click} {tick} onchange={load} />
+    {/if}
+    {#if status.uncalibrated?.length && !status.busy}
+      <div class="drift" role="alert">
+        <span>{t('No calibration for the resolution of {cams}: the dart detection pauses until it is calibrated. Empty the board and click Auto calibrate, or use Manual calibration.', { cams: status.uncalibrated.map((u) => `${t('Camera')} ${u.cam + 1} (${size(u.size)})`).join(', ') })}</span>
+        <button class="btn" disabled={busy} onclick={() => post('/api/detection/calibrate')}>{t('Auto calibrate')}</button>
+      </div>
+    {/if}
     {#if status.drift && (status.drift.level === 'warn' || status.drift.level === 'bad') && !adjusting}
       <div class="drift" class:bad={status.drift.level === 'bad'} role="alert">
         <span>{t('The empty board looks different from when it was calibrated: a camera or the board may have moved.')}
@@ -101,7 +112,7 @@
       {#each cams as c, i (i)}
         <figure>
           <img src={`/api/detection/frame/${i}?t=${tick}`} alt={`${t('Camera')} ${i + 1}`}>
-          <figcaption class:bad={c.error}>{t('Camera')} {i + 1}: {c.error ? (CAMERA_ERROR[c.error]?.() ?? c.error) : `${c.fps} fps`}</figcaption>
+          <figcaption class:bad={c.error}>{t('Camera')} {i + 1}: {c.error ? (CAMERA_ERROR[c.error]?.() ?? c.error) : `${c.fps} fps`}{#if status.model?.sizes?.[i]} · {size(status.model.sizes[i])}{/if}</figcaption>
         </figure>
       {/each}
     </div>
@@ -193,7 +204,7 @@
   .cams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
   @media (max-width: 900px) { .cams { grid-template-columns: 1fr; } }
   figure { margin: 0; }
-  img { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--glass-border); background: #000; aspect-ratio: 4 / 3; object-fit: cover; }
+  img { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--glass-border); background: #000; aspect-ratio: auto 4 / 3; object-fit: contain; }
   figcaption { color: var(--muted); font-size: 0.8rem; margin-top: 0.3rem; }
   figcaption.bad { color: var(--red); }
   .two { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; }

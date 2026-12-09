@@ -32,6 +32,7 @@ class ClipRecorder:
         self.last_taken = 0.0
         self.count = 0
         self.last_name = None           # the folder name of the clip that was opened last
+        self.model = None               # the board model the pictures were looked at with (its JSON), kept with every clip
         self.session = self.root / datetime.now().strftime("session-%Y%m%d-%H%M%S")
         self._queue = queue.Queue(maxsize=200)
         self._stop = threading.Event()
@@ -76,7 +77,7 @@ class ClipRecorder:
         self.count += 1
         d = self.session / f"clip-{self.count:04d}-{datetime.now().strftime('%H%M%S')}"
         self.last_name = d.name
-        self.clip = {"dir": d, "sets": [], "events": [], "last_move": t}
+        self.clip = {"dir": d, "sets": [], "events": [], "last_move": t, "model": self.model}
         for item in list(self.pre):
             self._add(item)
         self.pre.clear()
@@ -94,7 +95,10 @@ class ClipRecorder:
 
     def _close(self):
         clip, self.clip = self.clip, None
-        self._queue.put((clip["dir"] / "clip.json", {"sets": clip["sets"], "events": clip["events"]}))
+        meta = {"sets": clip["sets"], "events": clip["events"]}
+        if clip["model"] is not None:
+            meta["model"] = clip["model"]
+        self._queue.put((clip["dir"] / "clip.json", meta))
         self._queue.put((None, str(clip["dir"])))           # marker: the size limit is checked after this clip
 
     # ------------------------------------------------------------------ writer thread

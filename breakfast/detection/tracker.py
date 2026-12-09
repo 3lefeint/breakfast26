@@ -11,6 +11,9 @@ Rules (all thresholds are in `Settings` and tuned at the board):
   by a few pixels, and no hand on the board. The picture is the new reference at once and the dart is counted as a miss.
 * No change: `ref` follows the picture slowly, so light changes do not pile up as differences.
 The first settled picture after the start is taken as the empty board.
+
+The pixel values of `Settings` are those of a picture 800 pixels wide; for a wider picture they grow with it, per camera
+(`BoardModel.scale`: lengths with the scale, areas with its square).
 """
 import logging
 import math
@@ -140,15 +143,30 @@ class BoardTracker:
         self._block = None          # the block that is going on: {t0, looks, info, frames}
         self._block_hit = False
         self.status = "starting"
-        small = {c: cv2.resize(m, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_NEAREST) > 0 for c, m in model.masks.items()}
-        self._small_mask = small
+        self.use_model(model)
+
+    def use_model(self, model):
+        """Follow the board with another model (a new calibration); the darts and the pictures of the board stay as they are."""
+        self.model = model
+        self._k = {c: model.scale(c) for c in model.cams}
+        self._small_mask = {c: cv2.resize(m, None, fx=0.25 / self._k[c], fy=0.25 / self._k[c], interpolation=cv2.INTER_NEAREST) > 0
+                            for c, m in model.masks.items()}
         self._surround = {c: cv2.bitwise_and(m, cv2.bitwise_not(model.faces[c])) for c, m in model.masks.items()}   # the picture around the board
+        self._band = (None, None)
 
     # ------------------------------------------------------------------ helpers
 
+    def _area(self, cam, value):
+        """An area of `Settings` in pixels of this camera's picture."""
+        return value * self._k[cam] ** 2
+
+    def _shape(self, cam):
+        return self.model.sizes[cam][1], self.model.sizes[cam][0]
+
     def _small(self, frame, cam):
         g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        return cv2.GaussianBlur(cv2.resize(g, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA), (3, 3), 0)
+        f = 0.25 / self._k[cam]
+        return cv2.GaussianBlur(cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), (3, 3), 0)
 
     def _motion(self, small):
         if self._prev is None:
@@ -201,7 +219,7 @@ class BoardTracker:
         if not self.count:
             self._face_seen = False
         elif not self._face_seen and any(e.kind == "dart" for e in events):
-            self._face_seen = not self._face_quiet({c: detector.highpass(p) for c, p in self.ref.items()})
+            self._face_seen = not self._face_quiet({c: detector.highpass(p, self._k[c]) for c, p in self.ref.items()})
         if self._block is not None and not self._block_hit:
             events = self._end_block(t) + events
         why = next((e.info["why"] for e in events if e.info.get("why")), self._block["info"].get("why") if self._block else None)
@@ -224,36 +242,37 @@ class BoardTracker:
 
     def _settled(self, t, frames):
         self._work_from = time.monotonic()
-        prepared = {c: detector.prepare(f) for c, f in frames.items()}
+        prepared = {c: detector.prepare(f, self._k[c]) for c, f in frames.items()}
         if self.ref is None:
             self.ref, self.empty, self.ref_raw = prepared, prepared, frames
-            self.empty_hp = {c: detector.highpass(p) for c, p in prepared.items()}
+            self.empty_hp = {c: detector.highpass(p, self._k[c]) for c, p in prepared.items()}
             self._handled = True
             self.status = "ready"
             return [Event("baseline", t, 0, info={"note": "empty board taken"}, after=frames)]
-        hp = {c: detector.highpass(p) for c, p in prepared.items()}
+        hp = {c: detector.highpass(p, self._k[c]) for c, p in prepared.items()}
         if any(not _is_bounce(th) for th in self.throws):   # the darts were taken out (checked first: three darts that go are a big change)
             if self._face_empty(hp) and self._surround_empty(hp):          # every dart goes, also one beside the board
                 return self._takeout(t, frames, prepared)
-            gone = {c: detector.changed_area(self.model.faces[c], self.empty_hp[c], hp[c]) for c in prepared}
+            gone = {c: detector.changed_area(self.model.faces[c], self.empty_hp[c], hp[c], k=self._k[c]) for c in prepared}
             misses_only = not any(not _not_on_board(th) for th in self.throws)     # the board looks empty after misses too: a hand must have pulled
             if self._is_empty(gone) and self._surround_empty(hp) and (not misses_only or self._pulled()):
                 return self._takeout(t, frames, prepared)
         # against `ref` the pictures are compared at its brightness: a camera whose exposure steps is no change on the board
         level = {c: detector.level(self.model.masks[c], self.ref[c], p) for c, p in prepared.items()}
-        changed = {c: detector.changed_area(self.model.masks[c], self.ref[c], level[c]) for c in prepared}
+        changed = {c: detector.changed_area(self.model.masks[c], self.ref[c], level[c], k=self._k[c]) for c in prepared}
         before, after = self.ref, level                     # the pictures a dart is looked for in
         light = False                                       # the change is light and shine, no hand: nothing blocks this look
-        if max(changed.values()) > self.s.max_area // 2:
+        if any(a > self._area(c, self.s.max_area) // 2 for c, a in changed.items()):
             # as big as a hand: measured once more on the edges, where a pixel may come from its neighbour. Light that steps (the exposure
             # follows a flight close to a camera) and the shine of edges are gone there; a hand is not. The play also hides a thin dart,
             # so it only says whether a hand is there: the dart is then looked for in the edge pictures without play.
-            ref_hp = {c: detector.highpass(p) for c, p in self.ref.items()}
-            edges = {c: detector.empty_change(self.model.masks[c], ref_hp[c], hp[c], self.s.edge_play_px) for c in prepared}
-            if max(edges.values()) <= self.s.max_area // 2:
+            ref_hp = {c: detector.highpass(p, self._k[c]) for c, p in self.ref.items()}
+            edges = {c: detector.empty_change(self.model.masks[c], ref_hp[c], hp[c], detector.px(self.s.edge_play_px, self._k[c]), k=self._k[c])
+                     for c in prepared}
+            if all(a <= self._area(c, self.s.max_area) // 2 for c, a in edges.items()):
                 light, before, after = True, ref_hp, hp
-                changed = {c: detector.changed_area(self.model.masks[c], ref_hp[c], hp[c]) for c in prepared}
-        big = not light and sum(1 for a in changed.values() if a > self.s.max_area) >= 2
+                changed = {c: detector.changed_area(self.model.masks[c], ref_hp[c], hp[c], k=self._k[c]) for c in prepared}
+        big = not light and sum(1 for c, a in changed.items() if a > self._area(c, self.s.max_area)) >= 2
         if big and self._surround_moved(hp):
             return self._surround_miss(t, frames, prepared, changed)
         if big:
@@ -267,15 +286,15 @@ class BoardTracker:
         else:
             self._big = None
         # one camera that sees far more than a dart (an arm right in front of it) is left out; the others still look at the board
-        covered = [] if light else [c for c, a in changed.items() if a > 2 * self.s.max_area]
+        covered = [] if light else [c for c, a in changed.items() if a > 2 * self._area(c, self.s.max_area)]
         waited, self._blocked = self._blocked, 0           # a look that ends blocked again goes on counting from where it was (see below)
-        seen = [c for c, a in changed.items() if a >= self.s.min_area and c not in covered]
+        seen = [c for c, a in changed.items() if a >= self._area(c, self.s.min_area) and c not in covered]
         if not seen:
             # nothing new: follow the light, and notice that the board is empty again
             self.ref, self.ref_raw = prepared, frames
             if self.count == 0:
                 self.empty = prepared
-                self.empty_hp = {c: detector.highpass(p) for c, p in prepared.items()}
+                self.empty_hp = {c: detector.highpass(p, self._k[c]) for c, p in prepared.items()}
             self._handled = True
             events = self._drop_unsupported(t, frames, prepared)   # nothing new: check that every counted dart is still there
             return events or self._recount(t, frames, prepared, hp)
@@ -287,7 +306,7 @@ class BoardTracker:
         if result is None:
             return self._unclear_change(t, frames, prepared, {"changed": changed})
         if result["cams"] >= 2 and result["agree"] < 2:
-            if not light and max(changed.values()) > self.s.max_area // 2:     # a big change, nearly an arm: the old rule, so it does not end up as a dart
+            if not light and any(a > self._area(c, self.s.max_area) // 2 for c, a in changed.items()):     # a big change, nearly an arm: the old rule
                 self._blocked = waited
                 return self._outside_or_blocked(t, frames, prepared, result, {"changed": changed, "spread": round(result["spread"], 1),
                                                                               "why": "the cameras disagree: a hand or an arm"})
@@ -310,7 +329,8 @@ class BoardTracker:
             self._unclear = 0
             return [Event("unclear", t, self.count, info={"changed": changed, "spread": round(result["spread"], 1), "accepted": True,
                                                           "why": "the cameras disagree"}, before=before, after=frames)]
-        shares = [detector.appeared(self.model.masks[c], self.ref[c], self.empty_hp[c], hp[c], ref_hp=detector.highpass(self.ref[c])) for c in seen]
+        shares = [detector.appeared(self.model.masks[c], self.ref[c], self.empty_hp[c], hp[c], ref_hp=detector.highpass(self.ref[c], self._k[c]),
+                                    k=self._k[c]) for c in seen]
         if self.count and float(np.median(shares)) < 0.5:
             return self._removed(t, frames, prepared, result, shares)
         self._unclear = 0
@@ -350,7 +370,7 @@ class BoardTracker:
         if result is None or result["agree"] < 2:
             return None
         agree = [c for c, tip in result["tips"].items()
-                 if math.dist(tip["mm"], (result["x"], result["y"])) <= detector.AGREE_MM and tip["area"] >= self.s.pair_area]
+                 if math.dist(tip["mm"], (result["x"], result["y"])) <= detector.AGREE_MM and tip["area"] >= self._area(c, self.s.pair_area)]
         if len(agree) < 2:
             return None
         if len(agree) < len(result["tips"]):                # the position from the cameras that agree only
@@ -385,8 +405,7 @@ class BoardTracker:
                 "uncertain": bool(uncertain)}
 
     def _support_of(self, x_mm, y_mm, hp):
-        h, w = self.model.size[1], self.model.size[0]
-        return {c: detector.support((h, w), self.model, c, x_mm, y_mm, self.empty_hp[c], hp[c]) for c in self.model.cams}
+        return {c: detector.support(self._shape(c), self.model, c, x_mm, y_mm, self.empty_hp[c], hp[c]) for c in self.model.cams}
 
     def _pushed(self, result, hp):
         """Index of the counted dart that the new change is only a push of (a bounce-out nudged it), or None. A new dart close to a counted
@@ -421,7 +440,7 @@ class BoardTracker:
         self._handled = True
         if self.count == 0:
             self.empty = prepared
-            self.empty_hp = {c: detector.highpass(p) for c, p in prepared.items()}
+            self.empty_hp = {c: detector.highpass(p, self._k[c]) for c, p in prepared.items()}
             self.status = "ready"
         event = Event("removed", t, self.count, info={"field": gone["segment"]["name"], "left": self.count}, after=frames)
         # the board is not looked at again while it stays still: the other darts are checked now, or a takeout that was read as
@@ -433,7 +452,7 @@ class BoardTracker:
         of the board) fills far more of its picture than a dart on the board. None: a hand or an arm. False: it looks like a dart,
         look again. True: all cameras that see it put it at the same place in `big_dart_looks` looks in a row, it is counted like any dart
         (marked as uncertain). A camera that sees far more than that is left out, as for a dart on the board; two of them are an arm."""
-        covered = [c for c, a in changed.items() if a > 2 * self.s.max_area]
+        covered = [c for c, a in changed.items() if a > 2 * self._area(c, self.s.max_area)]
         self._big_seen = None
         if len(changed) - len(covered) < 2:
             self._big = None
@@ -463,7 +482,7 @@ class BoardTracker:
             self._hidden = None
             return None
         appeared = sum(1 for c in seen if detector.appeared(self.model.masks[c], self.ref[c], self.empty_hp[c], hp[c],
-                                                            ref_hp=detector.highpass(self.ref[c])) >= 0.5)
+                                                            ref_hp=detector.highpass(self.ref[c], self._k[c]), k=self._k[c]) >= 0.5)
         best = None
         for c, tip in result["tips"].items():
             for th in placed:
@@ -507,19 +526,19 @@ class BoardTracker:
         if self.count >= self.s.max_darts or self.empty_hp is None:
             self._one = None
             return None
-        ref_hp = {c: detector.highpass(p) for c, p in self.ref.items()}
-        hp = {c: detector.highpass(p) for c, p in prepared.items()}
-        calm = {c: detector.without_shine(ref_hp[c], hp[c], self.s.one_cam_tolerance) for c in hp}
+        ref_hp = {c: detector.highpass(p, self._k[c]) for c, p in self.ref.items()}
+        hp = {c: detector.highpass(p, self._k[c]) for c, p in prepared.items()}
+        calm = {c: detector.without_shine(ref_hp[c], hp[c], self.s.one_cam_tolerance, k=self._k[c]) for c in hp}
         result = detector.locate(self.model, ref_hp, calm, min_cams=1)
         if result is None or result["cams"] != 1 or self._beside(result) != 1:
             self._one = None
             return None
         (cam, tip), = result["tips"].items()
-        if tip["area"] < self.s.one_cam_area or detector.appeared(self.model.masks[cam], self.ref[cam], self.empty_hp[cam], hp[cam],
-                                                                   ref_hp=ref_hp[cam]) < self.s.one_cam_appeared:
+        if tip["area"] < self._area(cam, self.s.one_cam_area) or detector.appeared(
+                self.model.masks[cam], self.ref[cam], self.empty_hp[cam], hp[cam], ref_hp=ref_hp[cam], k=self._k[cam]) < self.s.one_cam_appeared:
             self._one = None
             return None
-        if self._one and self._one[0] == cam and math.dist(self._one[1], tip["px"]) <= self.s.outside_px:
+        if self._one and self._one[0] == cam and math.dist(self._one[1], tip["px"]) <= self.s.outside_px * self._k[cam]:
             self._one = None
             return self._miss(t, frames, prepared, {"cams": 1, "agree": 1, "one_camera": True},
                               {**result, "outside": True, "why": "beside the board, one camera"})
@@ -537,7 +556,7 @@ class BoardTracker:
             return False
         tips = {c: v["px"] for c, v in result["tips"].items()}
         first = self._outside[0] if self._outside else None
-        if first is not None and first.keys() == tips.keys() and all(math.dist(tips[c], first[c]) <= self.s.outside_px for c in tips):
+        if first is not None and first.keys() == tips.keys() and all(math.dist(tips[c], first[c]) <= self.s.outside_px * self._k[c] for c in tips):
             self._outside[1] += 1
         else:
             self._outside = [tips, 1]
@@ -552,7 +571,7 @@ class BoardTracker:
             self._outside_tries = 0
             return None
         appeared = sum(1 for c in seen if detector.appeared(self.model.masks[c], self.ref[c], self.empty_hp[c], hp[c],
-                                                            ref_hp=detector.highpass(self.ref[c])) >= 0.5)
+                                                            ref_hp=detector.highpass(self.ref[c], self._k[c]), k=self._k[c]) >= 0.5)
         if appeared < 2:
             self._outside_tries = 0
             return None
@@ -595,16 +614,16 @@ class BoardTracker:
         a camera sees a change as big as a hand, it is gone in all but one camera when either picture may move by `surround_shift_px` (the
         camera that sees the dart itself keeps it), and no camera sees a hand on the board. The board does not move with the surround,
         and the light of the surround on it is no change in the high-pass pictures."""
-        ref_hp = {c: detector.highpass(p) for c, p in self.ref.items()}
-        if any(detector.changed_area(self.model.faces[c], ref_hp[c], hp[c]) > self.s.max_area for c in hp):
+        ref_hp = {c: detector.highpass(p, self._k[c]) for c, p in self.ref.items()}
+        if any(detector.changed_area(self.model.faces[c], ref_hp[c], hp[c], k=self._k[c]) > self._area(c, self.s.max_area) for c in hp):
             return False
-        if not any(detector.changed_area(self._surround[c], ref_hp[c], hp[c]) > self.s.max_area for c in hp):
+        if not any(detector.changed_area(self._surround[c], ref_hp[c], hp[c], k=self._k[c]) > self._area(c, self.s.max_area) for c in hp):
             return False
         # quiet in both directions: an edge that only moved is gone either way, a plain sleeve in front of the surround is not (beside
         # it the old picture holds a pixel as bright as the sleeve, but the sleeve holds nothing like the old picture)
-        shift = self.s.surround_shift_px
-        quiet = sum(1 for c in hp if detector.empty_change(self._surround[c], ref_hp[c], hp[c], shift) < self.s.empty_area
-                    and detector.empty_change(self._surround[c], hp[c], ref_hp[c], shift) < self.s.empty_area)
+        shift = {c: detector.px(self.s.surround_shift_px, self._k[c]) for c in hp}
+        quiet = sum(1 for c in hp if detector.empty_change(self._surround[c], ref_hp[c], hp[c], shift[c], k=self._k[c]) < self._area(c, self.s.empty_area)
+                    and detector.empty_change(self._surround[c], hp[c], ref_hp[c], shift[c], k=self._k[c]) < self._area(c, self.s.empty_area))
         return quiet >= max(1, len(hp) - 1)
 
     def _surround_miss(self, t, frames, prepared, changed):
@@ -648,8 +667,7 @@ class BoardTracker:
         board in every camera. Returns the events of the darts that went."""
         if not self.count:
             return []
-        hp = {c: detector.highpass(p) for c, p in prepared.items()}
-        h, w = self.model.size[1], self.model.size[0]
+        hp = {c: detector.highpass(p, self._k[c]) for c, p in prepared.items()}
         keep, keep_sup, events = [], [], []
         for th, sup in zip(self.throws, self.sup0):
             if _not_on_board(th):                           # a dart that never stuck or sticks beside the board is not on it to be checked
@@ -658,7 +676,7 @@ class BoardTracker:
                 continue
             x, y = th["coords"]["x"] * 170.0, th["coords"]["y"] * 170.0
             votes = sum(1 for c in self.model.cams
-                        if detector.support((h, w), self.model, c, x, y, self.empty_hp[c], hp[c]) >= self.s.support)
+                        if detector.support(self._shape(c), self.model, c, x, y, self.empty_hp[c], hp[c]) >= self.s.support)
             if votes >= min(2, len(self.model.cams)):
                 keep.append(th)
                 keep_sup.append(sup)
@@ -691,10 +709,10 @@ class BoardTracker:
         if not self.s.recount or self.empty_hp is None or self.count >= self.s.max_darts:
             self._missing = None
             return []
-        left, up, down = self.s.recount_window_px
-        h, w = self.model.size[1], self.model.size[0]
         masks = {}
         for c in self.model.cams:
+            left, up, down = (v * self._k[c] for v in self.s.recount_window_px)
+            h, w = self._shape(c)
             m = self.model.faces[c].copy()                  # the board only: a tip is always on it, and the surround may have moved
             for th in self.throws:
                 px, py = self.model.to_pixel(c, th["coords"]["x"] * 170.0, th["coords"]["y"] * 170.0)
@@ -705,7 +723,7 @@ class BoardTracker:
             self._missing = None
             return []
         votes = sum(1 for c in self.model.cams
-                    if detector.support((h, w), self.model, c, result["x"], result["y"], self.empty_hp[c], hp[c]) >= self.s.support)
+                    if detector.support(self._shape(c), self.model, c, result["x"], result["y"], self.empty_hp[c], hp[c]) >= self.s.support)
         if votes < min(2, len(self.model.cams)):
             self._missing = None
             return []
@@ -760,8 +778,8 @@ class BoardTracker:
 
     def _face_quiet(self, hp):
         """The board face looks like the empty one in every camera, also when pulling the darts moved the board a little."""
-        return all(detector.empty_change(self.model.faces[c], self.empty_hp[c], hp[c], self.s.empty_shift_px) < self.s.empty_area
-                   for c in hp)
+        return all(detector.empty_change(self.model.faces[c], self.empty_hp[c], hp[c], detector.px(self.s.empty_shift_px, self._k[c]), k=self._k[c])
+                   < self._area(c, self.s.empty_area) for c in hp)
 
     def _face_empty(self, hp):
         """The darts were taken out: the face is quiet again after a counted dart had changed it. A dart in the number ring may not
@@ -786,17 +804,17 @@ class BoardTracker:
         (light and a small move turn it into a long thin change, and a surround is seldom fixed), and a pixel may differ in
         proportion to how sharp the picture is there (see `detector.edge_change`); a dart in the surround stands out beside the rim."""
         if self._band[0] is not self.empty_hp:              # made once per empty board
-            self._band = (self.empty_hp, {c: detector.edge_band(h, self.s.surround_edge, self.s.surround_band_px)
+            self._band = (self.empty_hp, {c: detector.edge_band(h, self.s.surround_edge, self.s.surround_band_px, self._k[c])
                                           for c, h in self.empty_hp.items()})
         band = self._band[1]
         quiet = sum(1 for c in hp if detector.edge_change(self._surround[c], self.empty_hp[c], hp[c], self.s.surround_tolerance,
-                                                          band[c]) < self.s.empty_area)
+                                                          band[c], k=self._k[c]) < self._area(c, self.s.empty_area))
         return quiet >= max(1, len(hp) - 1)
 
     def _is_empty(self, gone):
         """The board looks like the empty one: all but at most one camera see no difference (one camera may see a reflection or a
         shadow)."""
-        quiet = sum(1 for a in gone.values() if a < self.s.min_area)
+        quiet = sum(1 for c, a in gone.items() if a < self._area(c, self.s.min_area))
         return quiet >= max(1, len(gone) - 1)
 
     def _takeout(self, t, frames, prepared):
@@ -805,7 +823,7 @@ class BoardTracker:
         self._forget(self.throws)
         self.count, self.throws, self.sup0, self._missing, self._outside = 0, [], [], None, None
         self.ref, self.ref_raw, self.empty = prepared, frames, prepared
-        self.empty_hp = {c: detector.highpass(p) for c, p in prepared.items()}
+        self.empty_hp = {c: detector.highpass(p, self._k[c]) for c, p in prepared.items()}
         self._handled = True
         self.status = "ready"
         return [Event("takeout", t, 0, info={"darts_removed": n}, after=frames)]
