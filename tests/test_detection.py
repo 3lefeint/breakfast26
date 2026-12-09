@@ -403,7 +403,8 @@ def test_the_field_comes_from_the_median_of_the_cameras_not_from_the_weighted_fu
     after[2] = shifted[2]
     result = detector.locate(model(), prepared(scene()), prepared(after))
     assert (result["x"], result["y"]) == tuple(result["median"])
-    assert abs(result["y"] - result["tips"][0]["mm"][1]) < 0.1 and result["used"] == 3
+    near = sorted(result["tips"][c]["mm"][1] for c in (0, 1))
+    assert near[0] - 0.05 <= result["y"] <= near[1] + 0.05 and result["used"] == 3
 
 
 def test_a_dart_that_only_two_cameras_saw_is_marked_uncertain_even_in_the_middle_of_a_field():
@@ -478,6 +479,17 @@ def test_the_tip_is_the_end_of_the_shaft_not_a_speck_next_to_it():
     cv2.rectangle(after, (391, 309), (394, 313), (15, 15, 15), -1)              # a speck below and beside the tip, joined to the blob
     tip, info = detector.find_tip(model().masks[0], detector.prepare(before), detector.prepare(after))
     assert abs(tip[0] - 400) <= 2 and tip[1] <= 307
+
+
+def test_the_tip_is_the_edge_of_the_point_not_where_its_blur_fades():
+    before = scene()[0]
+    after = before.copy()
+    cv2.line(after, (400, 300), (400, 180), (15, 15, 15), 7)                    # the dart: its last row is y = 303, its edge at 303.5
+    b, a = detector.prepare(before), detector.prepare(after)
+    found = detector.explain_tip(model().masks[0], b, a)
+    py, xs = np.nonzero(found["blob"] & found["changed"])
+    (_, end_y), _ = detector._shaft_end(xs, py)
+    assert abs(found["tip"][1] - 303.5) <= 0.4 and found["tip"][1] < end_y
 
 
 def test_the_tip_of_a_blob_without_a_shaft_is_its_lowest_point():

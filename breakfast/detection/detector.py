@@ -1,7 +1,7 @@
 """Locate one new dart from the pictures before and after it landed.
 
 Per camera: the difference image of before and after, the biggest changed blob is the dart, the lower end of its shaft is the
-tip (see `find_tip`), and the board model maps that pixel to a point on the board. The points of the cameras are fused by their median (the field and the
+tip (see `find_tip`, `_edge_of_point`), and the board model maps that pixel to a point on the board. The points of the cameras are fused by their median (the field and the
 position are the median's); the fusion weighted by the uncertainty of every pixel only gives the `sigma`, because on the reviewed
 throws it was wrong more often than the median. Ported from the evaluation tools in `data/detection/detect.py`, which measured it against the
 hand reviews of the throws.
@@ -32,6 +32,11 @@ AXIS_KEEP = 5.0             # pixels farther than this from the first fit are le
 AXIS_NEAR = 3.0             # changed pixels within this of the line belong to the shaft
 AXIS_GAP = 30.0             # the shaft ends where no changed pixel follows within this many pixels along the line
 AXIS_MIN = 25               # fewer changed pixels than this give no line: the lowest point of the blob is the tip
+EDGE_LEVEL = (10.0, 3.0)    # pixels above the shaft end whose strongest difference is the level of the point (see `_edge_of_point`)
+EDGE_SHARE = 0.5            # the tip is where the difference along the shaft falls below this share of that level
+EDGE_AHEAD = 6.0            # pixels below the shaft end that are searched for that
+EDGE_MOVE = 2.0             # the tip moves at most this many pixels along the shaft from the shaft end
+EDGE_STEP = 0.25            # sampling step along the shaft in pixels
 EXCLUDE_PX = 12             # a blob that reaches within this many pixels of an excluded point is left out (see `explain_tip`)
 
 
@@ -189,6 +194,36 @@ def _shaft_end(xs, py, k=1.0):
     return (x0 + end * vx, y0 + end * vy), (x0, y0, vx, vy)
 
 
+def _edge_of_point(before, after, tip, line, k=1.0):
+    """The tip on the shaft line at the edge of the point: where the difference along the line falls to `EDGE_SHARE` of its level
+    just above the shaft end (the strongest difference `EDGE_LEVEL` pixels above it, the most of three pixels across the line).
+    The shaft end itself is where the blurred difference falls below `THRESHOLD`, which lies further down the stronger the point
+    stands out, and so towards the camera. Moves the tip at most `EDGE_MOVE` pixels; keeps it when the point is too faint."""
+    _, _, vx, vy = line
+    far, near = EDGE_LEVEL[0] * k, EDGE_LEVEL[1] * k
+    steps = np.arange(-far - 4, EDGE_AHEAD * k + 0.01, EDGE_STEP, dtype=np.float32)
+    across = np.array([-1.0, 0.0, 1.0], np.float32)
+    mx = (tip[0] + steps[:, None] * vx + across[None, :] * vy).astype(np.float32)
+    my = (tip[1] + steps[:, None] * vy - across[None, :] * vx).astype(np.float32)
+    diff = cv2.absdiff(before, after).astype(np.float32)
+    prof = cv2.remap(diff, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).max(axis=1)
+    above = (steps >= -far) & (steps <= -near)
+    if not above.any():
+        return tip
+    cut = EDGE_SHARE * float(prof[above].max())
+    if cut <= THRESHOLD / 2:
+        return tip
+    start = int(np.argmax(steps >= -near))
+    below = np.nonzero(prof[start:] < cut)[0]
+    if not len(below) or start + below[0] == 0:
+        return tip
+    i = start + int(below[0])
+    a, b = float(prof[i - 1]), float(prof[i])
+    s = float(steps[i - 1]) + EDGE_STEP * (a - cut) / max(1e-6, a - b)
+    s = max(-EDGE_MOVE * k, min(EDGE_MOVE * k, s))
+    return (tip[0] + s * vx, tip[1] + s * vy)
+
+
 def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude=None, need_line=False, k=1.0):
     """How the tip of the biggest changed blob is found, step by step: `changed` (the changed pixels), `blob` (the biggest blob after
     the closing), `area`, `bbox`, `line` (of the shaft, None if the blob gives none) and `tip` (None with a `reason` if there is no
@@ -230,12 +265,13 @@ def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude
         out["tip"] = (float(xs[ys >= ymax - 3 * k].mean()), float(ymax))
     else:
         out["tip"], out["line"] = end
+        out["tip"] = _edge_of_point(before, after, *end, k)
     return out
 
 
 def find_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude=None, need_line=False, k=1.0):
     """(tip pixel, info) of the biggest changed blob, or (None, reason). `before` and `after` come from `prepare`. The tip is the
-    lower end of the shaft (`_shaft_end`); a blob that gives no line has it at its lowest point. `exclude`, `need_line`, `min_area`:
+    lower end of the shaft (`_shaft_end`), set to the edge of the point (`_edge_of_point`); a blob that gives no line has it at its lowest point. `exclude`, `need_line`, `min_area`:
     see `explain_tip`."""
     found = explain_tip(mask, before, after, threshold, min_area, exclude, need_line, k)
     if found["tip"] is None:
