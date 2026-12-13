@@ -51,6 +51,12 @@ class FakeWorker(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"{}")
             return
+        if self.path == "/api/labels/reset":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"total": {"darts": 3}, "since_reset": {"darts": 0, "start": "2026-12-13T18:00:00"}}).encode())
+            return
         if self.path in ("/api/settings", "/api/settings/reset"):
             CALLS.append(("BODY", body))
             self.send_response(200)
@@ -168,6 +174,17 @@ def test_the_numbers_of_the_corrections_come_from_the_worker(worker_port):
     server.wire(None, None)
     wire(None)
     assert c.get("/api/detection/labels").json()["error"]
+    server.wire(None, None)
+
+
+def test_the_correction_counter_is_reset_in_the_worker(worker_port):
+    wire(worker_port)
+    c = TestClient(server.app)
+    assert c.post("/api/detection/labels/reset").json()["since_reset"]["start"] == "2026-12-13T18:00:00"
+    assert ("POST", "/api/labels/reset") in CALLS
+    server.wire(None, None)
+    wire(None)
+    assert c.post("/api/detection/labels/reset").json()["error"]
     server.wire(None, None)
 
 

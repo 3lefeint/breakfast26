@@ -131,3 +131,50 @@ class TestWorkerLog:
         assert [r["kind"] for r in l] == ["bouncer", "mark"]
         assert l[0]["session"] == "session-1" and l[0]["clip"] == "clip-0007-190000" and l[0]["event"] == 4
         assert w.out.get_nowait()["data"]["event"] == "Dart confirmed"
+
+
+class TestCounterReset:
+    def _files(self, tmp_path):
+        darts = [{"t": t, "field": "S20", "detection": {"margin": m}} for t, m in
+                 (("2026-12-01T10:00:00", 0.5), ("2026-12-01T10:00:05", 3.0), ("2026-12-10T20:00:00", 0.5), ("2026-12-10T20:00:04", 5.0))]
+        (tmp_path / "darts.jsonl").write_text("".join(json.dumps(d) + "\n" for d in darts))
+        early = {**row("S20", "S1", margin=0.5), "t": "2026-12-01T10:00:10"}
+        late = {**row("S20", "T20", margin=0.5), "t": "2026-12-10T20:00:30"}
+        (tmp_path / "labels.jsonl").write_text("".join(json.dumps(r) + "\n" for r in (early, late)))
+
+    def test_before_the_first_reset_since_reset_is_the_total(self, tmp_path):
+        self._files(tmp_path)
+        c = labels.counters(tmp_path)
+        assert c["since_reset"]["start"] is None
+        assert {k: v for k, v in c["since_reset"].items() if k != "start"} == c["total"]
+        assert (c["total"]["darts"], c["total"]["wrong"]) == (4, 2)
+        assert c["total"]["since"] == "2026-12-01T10:00:00"                 # the first counted dart
+
+    def test_a_reset_counts_only_what_came_after_and_keeps_the_closed_period(self, tmp_path):
+        self._files(tmp_path)
+        before = (tmp_path / "darts.jsonl").read_text(), (tmp_path / "labels.jsonl").read_text()
+        closed = labels.reset_counter(tmp_path, now="2026-12-05T12:00:00")
+        assert (closed["start"], closed["end"]) == (None, "2026-12-05T12:00:00")
+        assert (closed["summary"]["darts"], closed["summary"]["wrong"]) == (2, 1)
+        c = labels.counters(tmp_path)
+        assert c["since_reset"]["start"] == "2026-12-05T12:00:00"
+        s = c["since_reset"]
+        assert (s["darts"], s["right"], s["wrong"], s["wrong_share"]) == (2, 1, 1, 0.5)
+        assert s["mistakes"] == {"ring": 1}
+        assert {b["from_mm"]: (b["darts"], b["wrong"]) for b in s["by_margin"]}[0.0] == (1, 1)
+        assert (c["total"]["darts"], c["total"]["wrong"]) == (4, 2)         # the total is never reset
+        assert ((tmp_path / "darts.jsonl").read_text(), (tmp_path / "labels.jsonl").read_text()) == before
+
+    def test_the_next_reset_closes_the_period_from_the_last_one(self, tmp_path):
+        self._files(tmp_path)
+        labels.reset_counter(tmp_path, now="2026-12-05T12:00:00")
+        second = labels.reset_counter(tmp_path, now="2026-12-11T08:00:00")
+        assert (second["start"], second["summary"]["darts"]) == ("2026-12-05T12:00:00", 2)
+        assert len(labels.read(tmp_path / "resets.jsonl")) == 2
+        assert labels.counters(tmp_path)["since_reset"]["darts"] == 0
+
+    def test_a_correction_after_the_reset_of_a_dart_before_it_counts_by_its_own_time(self, tmp_path):
+        self._files(tmp_path)
+        labels.reset_counter(tmp_path, now="2026-12-10T20:00:10")         # between the last dart and its correction
+        s = labels.counters(tmp_path)["since_reset"]
+        assert (s["darts"], s["wrong"]) == (0, 1)
