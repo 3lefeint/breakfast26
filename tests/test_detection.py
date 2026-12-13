@@ -508,6 +508,77 @@ def test_a_blob_without_a_shaft_has_no_tip_when_a_line_is_needed():
     assert tip is None and reason == "no shaft"
 
 
+def _shaft(x=400, top=180, end=300, width=7, shape=(H, W)):
+    """(changed pixels, blob) of a straight dart from `top` down to `end` and its tip with the line along it."""
+    blob = np.zeros(shape, bool)
+    blob[top:end + 1, x - width // 2:x + width // 2 + 1] = True
+    return blob.copy(), blob, (float(x), float(end)), (float(x), float(top), 0.0, 1.0)
+
+
+def test_the_tip_follows_the_pieces_of_the_point_beyond_the_shaft():
+    changed, blob, tip, line = _shaft()
+    changed[305:309, 399:401] = True                                            # the point, faded to two pieces on the line
+    changed[314:318, 400:402] = True
+    (x, y), _ = detector._extend(changed, blob, tip, line)
+    assert abs(x - 400.5) < 1 and 316 <= y <= 318
+
+
+def test_the_tip_does_not_follow_a_wire_across_the_line_or_a_speck():
+    changed, blob, tip, line = _shaft()
+    changed[305:307, 385:416] = True                                            # a wire across the line
+    assert detector._extend(changed, blob, tip, line) is None
+    changed, blob, tip, line = _shaft()
+    changed[305:307, 400:402] = True                                            # four pixels: a speck
+    assert detector._extend(changed, blob, tip, line) is None
+
+
+def test_the_tip_does_not_follow_a_piece_off_the_line_or_too_far_below():
+    changed, blob, tip, line = _shaft()
+    changed[305:309, 405:407] = True                                            # five pixels beside the line
+    assert detector._extend(changed, blob, tip, line) is None
+    changed, blob, tip, line = _shaft()
+    changed[312:316, 399:401] = True                                            # more than EXT_GAP below the tip
+    assert detector._extend(changed, blob, tip, line) is None
+
+
+def test_the_tip_moves_at_most_ext_max_along_the_shaft():
+    changed, blob, tip, line = _shaft()
+    changed[301:360, 399:402] = True                                            # a thin line far below the tip
+    (_, y), _ = detector._extend(changed, blob, tip, line)
+    assert abs(y - (300 + detector.EXT_MAX)) < 0.5
+
+
+def _locate_with(monkeypatch, found):
+    """detector.locate with the tip and the extended tip of each camera given: `found` is camera -> (tip, extended or None), board mm."""
+    m = model()
+    masks = {c: m.masks[c].copy() for c in m.cams}
+    by_mask = {id(masks[c]): c for c in m.cams}
+
+    def fake(mask, before, after, exclude=None, need_line=False, k=1.0):
+        if by_mask[id(mask)] not in found:
+            return None, "no change"
+        tip, ext = found[by_mask[id(mask)]]
+        return m.to_pixel(0, *tip), {"area": 500, "bbox": [0, 0, 1, 1], "extended": None if ext is None else m.to_pixel(0, *ext)}
+    monkeypatch.setattr(detector, "find_tip", fake)
+    return detector.locate(m, prepared(scene()), prepared(scene()), masks=masks)
+
+
+def test_a_camera_takes_its_extended_tip_when_it_is_closer_to_the_others(monkeypatch):
+    result = _locate_with(monkeypatch, {0: ((0, 112), (0, 104)), 1: ((0, 103), None), 2: ((0, 104), None)})
+    assert result["tips"][0]["extended"] and abs(result["tips"][0]["mm"][1] - 104) < 0.5
+    assert not result["tips"][1]["extended"]
+
+
+def test_a_camera_keeps_its_tip_when_the_extension_moves_it_away_from_the_others(monkeypatch):
+    result = _locate_with(monkeypatch, {0: ((0, 110), (0, 101)), 1: ((0, 110), None), 2: ((0, 111), None)})
+    assert not result["tips"][0]["extended"] and abs(result["tips"][0]["mm"][1] - 110) < 0.5 and result["field"] == "S20"
+
+
+def test_a_camera_alone_keeps_its_tip(monkeypatch):
+    result = _locate_with(monkeypatch, {0: ((0, 112), (0, 104))})
+    assert not result["tips"][0]["extended"] and abs(result["tips"][0]["mm"][1] - 112) < 0.5
+
+
 def test_locate_leaves_out_the_blob_at_an_excluded_point():
     m = model()
     result = detector.locate(m, prepared(scene()), prepared(scene([(0, 103), (60, 100)])), exclude=(0, 103))
@@ -607,6 +678,18 @@ def test_the_debug_view_explains_a_dart_with_its_tip_per_camera_and_a_picture():
         assert cv2.imdecode(np.frombuffer(pictures[cam], np.uint8), cv2.IMREAD_COLOR).shape == after[cam].shape
     info, pictures = debug.explain(m, prepared(before), prepared(before), before)
     assert info["fused"] is None and info["cams"][0]["tip"] is None and pictures[0]
+
+
+def test_the_debug_view_shows_the_tip_followed_along_the_point(monkeypatch):
+    from breakfast.detection import debug
+    m, before, after = model(), scene(), scene([(0, 130)])
+    monkeypatch.setattr(detector, "_extend", lambda changed, blob, tip, line, k=1.0: ((tip[0], tip[1] + 8), line))
+    info, pictures = debug.explain(m, prepared(before), prepared(after), after)
+    for cam in m.cams:
+        row = info["cams"][cam]
+        assert row["ext"]["tip"] == [row["tip"][0], round(row["tip"][1] + 8, 1)] and row["ext"]["used"] is False
+        assert row["ext"]["mm"][1] < row["mm"][1] - 4                               # 8 px lower in the picture: about 5 mm further down
+        assert pictures[cam]
 
 
 def _brighter(frames, cam, step):

@@ -778,9 +778,10 @@ async function tick(){
 }
 const COL=['#ff9f43','#6bff8f','#6bb5ff'];let radii=null,dbgTimer=null,shown=null,tab=0;
 const TABS=['Live','Darts','Problem'];
-const LEG=['red: changed pixels | cyan: the biggest blob | magenta: line of the shaft | white cross: tip. Board: one dot per camera (its number), white cross where they are combined.',
- 'Every dart in its own color: changed pixels, outline, line of the shaft and tip. Board: one dot per camera (its number), white cross where they are combined.',
- 'red: changed pixels | cyan: the biggest blob | magenta: line of the shaft | white cross: tip. Board: one dot per camera (its number), white cross where they are combined.'];
+const EXT=' Tip followed along the point: its line, a cross where the combined point uses it, an x where it does not; on the board a ring per camera, filled when used.';
+const LEG=['red: changed pixels | cyan: the biggest blob | magenta: line of the shaft | white cross: tip | orange: tip followed along the point. Board: one dot per camera (its number), white cross where they are combined.'+EXT,
+ 'Every dart in its own color: changed pixels, outline, line of the shaft and tip. Board: one dot per camera (its number), white cross where they are combined.'+EXT,
+ 'red: changed pixels | cyan: the biggest blob | magenta: line of the shaft | white cross: tip | orange: tip followed along the point. Board: one dot per camera (its number), white cross where they are combined.'+EXT];
 {const d=document.getElementById('tabs');TABS.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{tab=i;shown=undefined;dbgTick()};d.appendChild(b)})}
 {const d=document.getElementById('imgs');for(let i=0;i<3;i++){const f=document.createElement('figure');f.innerHTML=`<img id=ii${i}><figcaption id=ic${i}></figcaption>`;d.appendChild(f);const im=f.firstChild;im.onerror=()=>{im.style.visibility='hidden'};im.onload=()=>{im.style.visibility=''}}}
 {const d=document.getElementById('bs');for(let i=0;i<3;i++){const f=document.createElement('figure');f.id='bd'+i;f.innerHTML=`<canvas id=bc${i} width=520 height=520></canvas><figcaption id=bf${i} style="font-size:.85rem"></figcaption>`;d.appendChild(f)}}
@@ -794,7 +795,10 @@ function board(i,info,col){const cv=document.getElementById('bc'+i),g=cv.getCont
  const cl=(v)=>Math.max(-212,Math.min(212,v));
  g.font='bold 18px sans-serif';g.textAlign='center';
  for(const [c,row] of Object.entries(info.cams||{})){if(!row.mm)continue;const x=X(cl(row.mm[0])),y=Y(cl(row.mm[1]));g.fillStyle=col||'#bbb';g.beginPath();g.arc(x,y,11,0,7);g.fill();g.fillStyle='#111';g.fillText(c,x,y+6)}
+ for(const [c,row] of Object.entries(info.cams||{})){if(!row.ext||!row.mm)continue;const e=col||'#ff8c00',x0=X(cl(row.mm[0])),y0=Y(cl(row.mm[1])),x=X(cl(row.ext.mm[0])),y=Y(cl(row.ext.mm[1]));
+  g.strokeStyle=e;g.lineWidth=2;g.beginPath();g.moveTo(x0,y0);g.lineTo(x,y);g.stroke();g.beginPath();g.arc(x,y,9,0,7);if(row.ext.used){g.fillStyle=e;g.fill();g.fillStyle='#111'}else{g.stroke();g.fillStyle=e}g.font='bold 14px sans-serif';g.fillText(c,x,y+5)}
  const f=info.fused;if(f){const x=X(cl(f.x)),y=Y(cl(f.y));g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.moveTo(x-12,y);g.lineTo(x+12,y);g.moveTo(x,y-12);g.lineTo(x,y+12);g.stroke()}}
+function extText(row){return row.ext?` | followed along the point ${row.ext.tip[0]}, ${row.ext.tip[1]} px, board ${row.ext.mm[0]}, ${row.ext.mm[1]} mm (${row.ext.used?'used':'not used'})`:''}
 function dot(col){return `<span style="color:${col}">&#9679;</span>`}
 function together(f){return f?`combined: <b>${f.field=='0'?'miss':f.field}</b> at ${f.x}, ${f.y} mm<br>cameras ${f.cams}, agreeing ${f.agree}, off the board ${f.off}<br>farthest apart ${f.spread} mm<br>uncertainty ${f.sigma} mm, to the next wire ${f.margin} mm`:'no camera sees a change'}
 function images(base,bust){for(let i=0;i<3;i++)document.getElementById('ii'+i).src=base+i+'.jpg?'+bust}
@@ -802,12 +806,12 @@ function slots(n,one){document.getElementById('bs').classList.toggle('one',!!one
 function showOne(info,base,bust){
  images(base,bust);
  const marked=info.marks!==false&&Object.keys(info.cams||{}).length>0;
- for(let i=0;i<3;i++){const row=(info.cams||{})[i];document.getElementById('ic'+i).innerHTML=`camera ${i}`+(marked&&row?`: blob ${row.area} px`+(row.tip?` | tip ${row.tip[0]}, ${row.tip[1]} px (${row.how}) | board ${row.mm[0]}, ${row.mm[1]} mm`+(row.off?' | off the board':''):` | ${row.how||''}`):'')}
+ for(let i=0;i<3;i++){const row=(info.cams||{})[i];document.getElementById('ic'+i).innerHTML=`camera ${i}`+(marked&&row?`: blob ${row.area} px`+(row.tip?` | tip ${row.tip[0]}, ${row.tip[1]} px (${row.how}) | board ${row.mm[0]}, ${row.mm[1]} mm`+(row.off?' | off the board':'')+extText(row):` | ${row.how||''}`):'')}
  slots(marked?1:0,true);
  if(marked){board(0,info);document.getElementById('bf0').innerHTML=together(info.fused)}}
 function showDarts(d,bust){
  images('/debug/darts/',bust);
- for(let i=0;i<3;i++){document.getElementById('ic'+i).innerHTML=`camera ${i}`+d.darts.map((y,k)=>{const row=(y.cams||{})[i];return row?`<br>${dot(COL[k])} dart ${k+1}: blob ${row.area} px`+(row.tip?` | ${row.mm[0]}, ${row.mm[1]} mm`+(row.off?' (off the board)':''):` | ${row.how||''}`):''}).join('')}
+ for(let i=0;i<3;i++){document.getElementById('ic'+i).innerHTML=`camera ${i}`+d.darts.map((y,k)=>{const row=(y.cams||{})[i];return row?`<br>${dot(COL[k])} dart ${k+1}: blob ${row.area} px`+(row.tip?` | ${row.mm[0]}, ${row.mm[1]} mm`+(row.off?' (off the board)':'')+(row.ext?` → ${row.ext.mm[0]}, ${row.ext.mm[1]} mm (${row.ext.used?'used':'not used'})`:''):` | ${row.how||''}`):''}).join('')}
  slots(3,false);
  for(let i=0;i<3;i++){const x=d.darts[i],cap=document.getElementById('bf'+i);board(i,x||{},x&&COL[i]);
   if(!x){cap.textContent='dart '+(i+1)+': none yet';continue}
