@@ -5,6 +5,7 @@
   // (the board manager of Autodarts is the source) there is nothing to show here.
   import { onMount } from 'svelte';
   import { apiJson } from '../../lib/api.js';
+  import { confirmDialog, alertDialog } from '../../lib/confirm.js';
   import PageHeader from '../../lib/components/PageHeader.svelte';
   import ModelAdjust from './ModelAdjust.svelte';
   import DetectionSettings from './DetectionSettings.svelte';
@@ -15,7 +16,9 @@
   let tick = $state(Date.now());
   let busy = $state(false);
   let adjusting = $state(false);
-  let labels = $state(null);          // the numbers of the corrections
+  let counters = $state(null);        // the numbers of the corrections: { total, since_reset }
+  let labels = $derived(counters?.since_reset ?? null);
+  let total = $derived(counters?.total ?? null);
 
   async function load() {
     try {
@@ -28,11 +31,21 @@
   async function loadLabels() {
     try {
       const res = await fetch('/api/detection/labels').then((r) => r.json());
-      labels = res.error ? null : res;
+      counters = res.error || !res.total ? null : res;
     } catch (_) {
-      labels = null;
+      counters = null;
     }
   }
+  async function resetCounter() {
+    if (!(await confirmDialog(t('Start the correction counter again? The total stays, and the numbers until now are kept in the history.')))) return;
+    busy = true;
+    const res = await apiJson('POST', '/api/detection/labels/reset', {});
+    busy = false;
+    if (res.error) await alertDialog(t(res.error));
+    loadLabels();
+  }
+  // A time of the worker (ISO, local time) as day and time.
+  const when = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
   onMount(() => {
     load();
     loadLabels();
@@ -140,12 +153,20 @@
   </div>
   <div class="section">
     <div class="section-title">{t('Corrections')}</div>
+    {#snippet counterLine(c)}
+      {t('Darts counted')}: <b>{c.darts}</b> · {t('right')}: <b>{c.right}</b> · {t('corrected')}: <b>{c.wrong}</b>
+      {#if c.wrong_share != null}({Math.round(c.wrong_share * 100)} %){/if}
+      · {t('entered manually')}: <b>{c.unseen}</b>
+    {/snippet}
+    {#if total && total.darts != null}
+      <p class="note"><span class="muted">{t('Total')}{#if total.since} ({t('since {time}', { time: when(total.since) })}){/if}:</span> {@render counterLine(total)}</p>
+    {/if}
+    <div class="counter-head">
+      <span class="muted">{labels?.start ? t('Since last reset: {time}', { time: when(labels.start) }) : t('Since last reset: never')}</span>
+      <button class="btn" disabled={busy || !counters} onclick={resetCounter}>{t('Reset counter')}</button>
+    </div>
     {#if labels && labels.darts != null}
-      <p class="note">
-        {t('Darts counted')}: <b>{labels.darts}</b> · {t('right')}: <b>{labels.right}</b> · {t('corrected')}: <b>{labels.wrong}</b>
-        {#if labels.wrong_share != null}({Math.round(labels.wrong_share * 100)} %){/if}
-        · {t('entered manually')}: <b>{labels.unseen}</b>
-      </p>
+      <p class="note">{@render counterLine(labels)}</p>
     {/if}
     {#if !labels || !labels.looked_at}
       <p class="note muted">{t('No corrections yet. Every corrected dart is counted here.')}</p>
@@ -181,6 +202,7 @@
   details[open] > summary { margin-bottom: 0.9rem; }
   .muted { color: var(--muted); }
   .warn { color: var(--yellow, #e0a73a); }
+  .counter-head { display: flex; align-items: center; justify-content: space-between; gap: 0.9rem; flex-wrap: wrap; margin: 0.6rem 0 0.4rem; font-size: 0.9rem; }
   .state-row { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; margin-bottom: 1rem; }
   .spacer { flex: 1; }
   .pill { border-radius: 999px; padding: 0.2rem 0.8rem; background: var(--glass); border: 1px solid var(--glass-border); font-weight: 700; }

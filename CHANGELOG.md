@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- Dart detection: the Corrections section on the Board page shows the total next to a counter since the last reset, with a
+  Reset counter button; each reset keeps the closed period in `resets.jsonl`. (#258)
 - Dart detection: a resolution per camera in the camera settings, from the sizes the camera offers; a calibration is kept per
   camera and resolution and comes back when a camera is switched back. Without one the detection pauses and the Board page
   says which camera needs calibrating. (#231)

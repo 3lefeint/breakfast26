@@ -874,7 +874,7 @@ def serve(worker, port):
             elif path == "/api/settings":
                 self._send(200, json.dumps(tuning.describe(worker.settings)).encode(), "application/json")
             elif path == "/api/labels":
-                self._send(200, json.dumps(labels.summary_of(worker.base / "labels.jsonl", worker.base / "darts.jsonl")).encode(), "application/json")
+                self._send(200, json.dumps(labels.counters(worker.base)).encode(), "application/json")
             elif path == "/api/model":
                 self._send(200, json.dumps(worker.adjustment()).encode(), "application/json")
             elif path == "/debug/darts.json":
@@ -916,6 +916,13 @@ def serve(worker, port):
             if self.path == "/api/drift/accept":
                 ok = worker.take_reference()
                 return self._send(200 if ok else 409, b'{"ok":true}' if ok else b'{"ok":false}', "application/json")
+            if self.path == "/api/labels/reset":
+                try:
+                    labels.reset_counter(worker.base)
+                except OSError as e:
+                    log.warning("correction counter not reset: %s", e)
+                    return self._send(500, b'{"ok":false}', "application/json")
+                return self._send(200, json.dumps(labels.counters(worker.base)).encode(), "application/json")
             if self.path == "/api/reset":
                 worker.reset()
             elif self.path == "/api/bouncer":

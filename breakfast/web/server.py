@@ -927,6 +927,15 @@ async def detection_labels():
     return json.loads(body) if code == 200 else {"error": "dart detection not reachable"}
 
 
+@app.post("/api/detection/labels/reset")
+async def detection_labels_reset():
+    """Start the counter of the corrections since reset again; the closed period goes into the history of the worker."""
+    if not _detection_port:
+        return {"error": "dart detection is off"}
+    code, body, _ = await asyncio.to_thread(_detection_call, "POST", "/api/labels/reset")
+    return json.loads(body) if code == 200 else {"error": "dart detection not reachable"}
+
+
 @app.get("/api/detection/settings")
 async def detection_settings():
     """The settings of the own dart detection that can be changed while it runs, with their values and ranges."""

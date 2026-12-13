@@ -8,6 +8,7 @@ import json
 import math
 import sys
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from breakfast.dartboard import SEGMENT_ORDER
@@ -113,19 +114,58 @@ def summarize(rows):
     }
 
 
-def summary_of(path, darts_path=None):
+def _between(rows, start=None, end=None):
+    """The rows written from `start` on and before `end` (ISO times, compared as text). A row without a time is older than any reset:
+    it counts only when there is no start."""
+    if start is None and end is None:
+        return rows
+    return [r for r in rows if (start is None or (r.get("t") or "") >= start) and (end is None or (r.get("t") or "") < end)]
+
+
+def summary_of(path, darts_path=None, start=None, end=None):
     """The numbers of a labels file; with the log of the counted darts they are per counted dart: a dart that was not corrected
-    counts as right, and the rows by distance to the wire count every dart in that distance."""
-    s = summarize(read(path))
+    counts as right, and the rows by distance to the wire count every dart in that distance. With `start` and `end` only the rows of
+    that period count; a correction belongs to the period of its own time, also for a dart counted before it."""
+    s = summarize(_between(read(path), start, end))
     if darts_path is not None:
-        logged = read(darts_path)
+        logged = _between(read(darts_path), start, end)
         s["darts"] = len(logged)
         s["right"] = max(0, len(logged) - s["wrong"])
         s["wrong_share"] = round(s["wrong"] / len(logged), 3) if logged else None
         for m in s["by_margin"]:
             hi = 1e9 if m["to_mm"] is None else m["to_mm"]
             m["darts"] = sum(1 for r in logged if m["from_mm"] <= ((r.get("detection") or {}).get("margin", -1)) < hi)
+        s["since"] = min([t for t in (s["since"], *(r.get("t") for r in logged)) if t], default=None)
     return s
+
+
+def reset_point(base):
+    """When the counter since the last reset started (the end of the last row of `resets.jsonl`), None before the first reset."""
+    rows = [r for r in read(Path(base) / "resets.jsonl") if r.get("end")]
+    return rows[-1]["end"] if rows else None
+
+
+def counters(base):
+    """The two counters of the Board page: `total` over every dart, and `since_reset` from the last reset on (`start`, None before
+    the first reset, when it equals the total)."""
+    base = Path(base)
+    total = summary_of(base / "labels.jsonl", base / "darts.jsonl")
+    start = reset_point(base)
+    since = total if start is None else summary_of(base / "labels.jsonl", base / "darts.jsonl", start=start)
+    return {"total": total, "since_reset": {**since, "start": start}}
+
+
+def reset_counter(base, now=None):
+    """Start the counter since reset again: a row in `resets.jsonl` keeps the closed period (start, end and its numbers). Nothing in
+    `darts.jsonl` or `labels.jsonl` changes. Returns the row."""
+    base = Path(base)
+    end = now or datetime.now().isoformat(timespec="seconds")
+    start = reset_point(base)
+    row = {"start": start, "end": end, "summary": summary_of(base / "labels.jsonl", base / "darts.jsonl", start=start, end=end)}
+    base.mkdir(parents=True, exist_ok=True)
+    with open(base / "resets.jsonl", "a") as f:
+        f.write(json.dumps(row) + "\n")
+    return row
 
 
 if __name__ == "__main__":
