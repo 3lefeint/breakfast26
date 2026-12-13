@@ -306,19 +306,18 @@ class Worker:
         self.note("Marked: something was off here")
         return True
 
-    def label(self, index, field, confirm=False, point=None):
-        """What the player said about a dart of the turn (a correction in Breakfast, or a tap on "this one is right"): stored with the
-        detected field and the pictures it came from, a free label for measuring the detection. A confirmation clears the
-        uncertain mark and sends the state again."""
+    def label(self, index, field, point=None):
+        """A correction in Breakfast of a dart of the turn: stored with the detected field and the pictures it came from, a free
+        label for measuring the detection."""
         throws = self.tracker.throws
-        if index == len(throws) and field and not confirm:      # a dart the detection never counted, entered by hand: a label of its own
+        if index == len(throws) and field:      # a dart the detection never counted, entered by hand: a label of its own
             th = None
         elif not 0 <= index < len(throws):
             return False
         else:
             th = throws[index]
         row = {"t": datetime.now().isoformat(timespec="seconds"), "index": index, "detected": th["segment"]["name"] if th else "",
-               "corrected": field, "confirmed": bool(confirm), "detection": th.get("detection") if th else None,
+               "corrected": field, "detection": th.get("detection") if th else None,
                "detected_at": th.get("coords") if th else None, **self._context()}
         if th is None:
             row["unseen"] = True
@@ -326,10 +325,7 @@ class Worker:
             row["corrected_at"] = point          # where the player tapped on the board, board units: the detection error in mm
         self._write_label(row)
         self.note(f"Dart {index + 1}: " + (f"not counted, entered as {field}" if th is None else
-                  f"detected {row['detected']}, " + ("confirmed" if confirm else f"corrected to {field}")))
-        if confirm:
-            th["detection"]["uncertain"] = False
-            self.out.put(state_message(self.tracker, "Dart confirmed"))
+                  f"detected {row['detected']}, corrected to {field}"))
         return True
 
     def label_at(self, at, field, point=None):
@@ -341,7 +337,7 @@ class Worker:
         if th is None:
             return False
         row = {"t": datetime.now().isoformat(timespec="seconds"), "index": None, "detected": th["segment"]["name"], "corrected": field,
-               "confirmed": False, "detection": th.get("detection"), "detected_at": th.get("coords"), **self._context()}
+               "detection": th.get("detection"), "detected_at": th.get("coords"), **self._context()}
         if point:
             row["corrected_at"] = point
         self._write_label(row)
@@ -350,7 +346,7 @@ class Worker:
 
     def label_unseen(self, field, point=None):
         """A dart the detection never counted, entered by hand in Breakfast."""
-        row = {"t": datetime.now().isoformat(timespec="seconds"), "index": None, "detected": "", "corrected": field, "confirmed": False,
+        row = {"t": datetime.now().isoformat(timespec="seconds"), "index": None, "detected": "", "corrected": field,
                "detection": None, "detected_at": None, "unseen": True, **self._context()}
         if point:
             row["corrected_at"] = point
@@ -934,7 +930,7 @@ def serve(worker, port):
             elif self.path == "/api/calibrate/cancel":
                 ok = worker.cancel_calibration()
                 return self._send(200 if ok else 409, json.dumps({"ok": ok}).encode(), "application/json")
-            elif self.path.startswith("/api/label") or self.path.startswith("/api/confirm"):
+            elif self.path.startswith("/api/label"):
                 from urllib.parse import parse_qs, urlparse
                 q = parse_qs(urlparse(self.path).query)
                 index = int(q.get("index", ["-1"])[0])
@@ -943,8 +939,6 @@ def serve(worker, port):
                     ok = worker.label_at({"x": float(q["ax"][0]), "y": float(q["ay"][0])}, q.get("field", [""])[0], point=point)
                 elif "unseen" in q:
                     ok = worker.label_unseen(q.get("field", [""])[0], point=point)
-                elif self.path.startswith("/api/confirm"):
-                    ok = worker.label(index, worker.tracker.throws[index]["segment"]["name"] if 0 <= index < len(worker.tracker.throws) else "", confirm=True)
                 else:
                     ok = worker.label(index, q.get("field", [""])[0], point=point)
                 return self._send(200 if ok else 404, b'{"ok":true}' if ok else b'{"ok":false}', "application/json")

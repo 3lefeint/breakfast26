@@ -131,7 +131,6 @@
     <button class="btn-end-game" onclick={nextTurn}>{t('⏭ Next')}</button>
     {#if detectionOn}
       <button class="btn-end-game" onclick={() => detectNote('bouncer')}>{t('Bouncer')}</button>
-      <button class="btn-end-game" onclick={() => detectNote('mark')}>{t('Mark')}</button>
     {/if}
     {#if boardStopped}
       <button class="btn-end-game start" disabled={!$gameState.has_cloud_control} onclick={startBoard}><Icon name="board" size={20} />{t('Start')}</button>
