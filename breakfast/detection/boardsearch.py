@@ -7,7 +7,7 @@ The single fields alternate between light and dark, ten times around the center,
    picture and the best fits are kept. The pattern repeats every 18 degrees, so a result is right up to a turn of the board by a
    multiple of 18 degrees.
 3. Random starts around the best fits, each moved by a pattern search until the pattern lies best. Starts that end in the same place
-   count as agreeing: that is the measure of how sure the finding is.
+   count as agreeing: that is the measure of how sure the finding is when the pattern is weak; a strong pattern is enough on its own.
 4. One click on the 20 tells which of the 20 positions is the right one, or a model of the camera from before does (`turn_like`).
 
 The search runs on the picture made 800 pixels wide (its pixel values are tuned for that); the result is scaled back to the whole
@@ -38,7 +38,8 @@ REFINED = 25                                   # best starts that are moved by t
 SCALES = ((12, 2), (3, 0.5), (1, 0.1))         # pattern search steps in pixels (first, last)
 MIN_INSIDE = 0.85                              # share of the pattern that must lie in the picture (the board may be cut off a little)
 MIN_PATTERN = 0.04                             # strength of the field pattern; below: no board in the picture
-MIN_AGREE = 3                                  # starts that must end in the same place
+CLEAR_PATTERN = 0.15                           # a field pattern this strong is a board on its own; below it the starts must agree
+MIN_AGREE = 3                                  # starts that must end in the same place when the pattern is weaker
 SAME_PX = 10.0                                 # two findings are the same board if the reference points are this close
 TURN_MATCH_DEG = 6.0                           # a model from before tells where the 20 is when it points this close to a wire's middle ...
 CENTER_MATCH = 0.5                             # ... and its center is within this share of the board's radius of the found one
@@ -268,9 +269,14 @@ def _find_board(frame, seed=0, progress=None):
     found.sort(key=lambda f: -f[0])
     score, H = found[0]
     agree = sum(1 for s, h in found if same_board(H, h))
-    if score < MIN_PATTERN or agree < MIN_AGREE:
+    if not is_board(score, agree):
         return None
     return {"H": H, "score": round(score, 3), "agree": agree}
+
+
+def is_board(score, agree):
+    """Whether a finding is the board: a clear field pattern on its own, a weaker one only when enough starts ended at it."""
+    return score >= CLEAR_PATTERN or (score >= MIN_PATTERN and agree >= MIN_AGREE)
 
 
 def turn_for_click(H, click):
