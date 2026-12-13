@@ -16,6 +16,9 @@
   during a match. (#231)
 - Dart detection: the tip of a dart is found at the edge of its point instead of where the change fades out, so each camera
   no longer puts it 1 to 2 mm too close to itself. (#230)
+- Dart detection: each dart point is corrected for the height of the calibrated plane above the board surface, which moved
+  it towards the camera that saw it. The height starts at 1.0 mm, is estimated from the counted darts and saved with the
+  calibration; auto calibrate sets it back to 1.0 mm. (#249)
 
 ### Fixed
 - Dart detection: the first setup opens the cameras chosen by USB port. (#231)

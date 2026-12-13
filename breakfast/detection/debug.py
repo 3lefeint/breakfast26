@@ -60,7 +60,7 @@ def _analyse(model, befores, afters):
         found = founds[cam] = detector.explain_tip(model.masks[cam], befores[cam], afters[cam], k=model.scale(cam))
         row = {"area": found["area"], "tip": None, "mm": None, "off": None, "how": found["reason"]}
         if found["tip"] is not None:
-            mm = model.to_board(cam, *found["tip"])
+            mm = model.dart_point(cam, *found["tip"])
             row.update(tip=[round(found["tip"][0], 1), round(found["tip"][1], 1)], mm=[round(float(mm[0]), 1), round(float(mm[1]), 1)],
                        off=bool(math.hypot(*mm) > detector.OFF_MM), how="shaft line" if found["line"] is not None else "lowest point")
         cams[cam] = row

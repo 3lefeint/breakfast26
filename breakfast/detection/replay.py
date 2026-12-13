@@ -19,8 +19,7 @@ def replay_clip(model, folder, settings=None, tracker=None):
     folder = Path(folder)
     meta = json.loads((folder / "clip.json").read_text())
     if meta.get("model") and tracker is None:
-        m = meta["model"]
-        model = BoardModel(m["H"], m.get("radii"), m.get("sizes") or m.get("size", (800, 600)))
+        model = BoardModel.from_json(meta["model"])
     tracker = tracker or BoardTracker(model, settings)
     out = []
     for s in meta["sets"]:

@@ -22,6 +22,7 @@ from breakfast.detection import boardsearch, calibration, debug, detector, devic
 from breakfast.detection.cameras import CameraGroup
 from breakfast.detection.clips import ClipRecorder
 from breakfast.detection.geometry import BASE_WIDTH, BoardModel
+from breakfast.detection.planeheight import Estimator
 from breakfast.detection.tracker import BoardTracker, Settings
 
 log = logging.getLogger("breakfast.detection")
@@ -59,6 +60,7 @@ class Worker:
         self.model, self.uncalibrated = self._model_for({c: found.get(c, tuple(wanted[c])) for c in range(len(paths))})
         self.detect = self._detection_model(self.model)
         self.tracker = BoardTracker(self.detect, self.settings)
+        self.height = Estimator()       # the plane height of the calibration, estimated from the counted darts
         if self.uncalibrated:
             log.warning("no calibration for the picture size of %s: the dart detection pauses until it is calibrated",
                         ", ".join(f"camera {c + 1} ({calibration.size_key(self.model.sizes[c])})" for c in self.uncalibrated))
@@ -152,6 +154,7 @@ class Worker:
             ev.throw["detection"]["bundle"] = f"{entry['n']:04d}-{ev.kind}"       # which stored pictures belong to this dart
             if ev.kind == "dart":
                 self._log_dart(ev)
+                self._learn_height(ev)
         if self.clips:
             self.clips.note_event(time.monotonic(), {k: entry[k] for k in ("kind", "count", "field")})
         name = names.get(ev.kind)
@@ -229,6 +232,23 @@ class Worker:
                 f.write(json.dumps(row, default=str) + "\n")
         except OSError as e:
             log.warning("dart not logged: %s", e)
+
+    def _learn_height(self, ev):
+        """Give a counted dart to the plane height estimate; a new estimate is used and saved with the calibration."""
+        info = ev.info or {}
+        if self.uncalibrated or not info.get("tips") or info.get("hidden") or info.get("second") or info.get("outside"):
+            return
+        h = self.height.add(self.detect, {c: t["px"] for c, t in info["tips"].items()})
+        if h is None or abs(h - self.model.plane_height) < 0.01:
+            return
+        log.info("plane height %.2f mm (was %.2f), estimated from %d darts", h, self.model.plane_height, len(self.height.samples))
+        self.model.plane_height = self.detect.plane_height = h
+        if self.clips:
+            self.clips.model = self.detect.to_json()
+        try:
+            calibration.save_plane_height(self.model_path, h)
+        except (OSError, ValueError) as e:
+            log.warning("plane height not saved: %s", e)
 
     def _save_bundle(self, ev, entry):
         try:
@@ -431,6 +451,7 @@ class Worker:
         self._reference_due = True                  # the model fits the picture of the empty board that comes next
         self.tracker.use_model(self.detect)
         self.tracker.reset()
+        self.height.reset()
         if self.clips:
             self.clips.model = self.detect.to_json()
 
@@ -575,7 +596,8 @@ class Worker:
                 "clips": self.clips.count if self.clips else None, "drift": self.drift,
                 "model": {"radii": {str(k): round(v, 2) for k, v in self.model.radii.items()},
                           "sizes": {str(c): list(s) for c, s in self.model.sizes.items()},
-                          "detect_sizes": {str(c): list(s) for c, s in self.detect.sizes.items()}, "detect_full": self.detect_full},
+                          "detect_sizes": {str(c): list(s) for c, s in self.detect.sizes.items()}, "detect_full": self.detect_full,
+                          "plane_height": self.model.plane_height, "plane_height_darts": len(self.height.samples)},
                 "uncalibrated": [{"cam": c, "size": list(self.model.sizes[c])} for c in self.uncalibrated],
                 "calibrate": {"click": list(pending["need"])} if pending and pending["need"] else None}
 

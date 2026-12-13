@@ -244,7 +244,7 @@ def fit_points(points, model):
         report["rms_px"][str(c)] = round(float(np.sqrt(np.mean(np.square(e)))), 2) if e else None
         report["max_px"][str(c)] = round(max(e), 2) if e else None
     report["unusual"] = [{"ring": r, "delta_mm": round(float(radii[r] - r), 1)} for r in RING_IDS if abs(radii[r] - r) > 6.0]
-    return BoardModel(H, radii, model.sizes), report
+    return BoardModel(H, radii, model.sizes, model.plane_height), report
 
 
 def calibrate(model, frames, progress=None, limit=None):
@@ -261,7 +261,7 @@ def calibrate(model, frames, progress=None, limit=None):
     report = {"moved_px": {str(c): round(v, 2) for c, v in moves.items()},
               "score_before_after": {str(c): [round(a, 2), round(b, 2)] for c, (a, b) in scores.items()},
               "radii": {str(r): round(v, 2) for r, v in radii.items()}}
-    new = BoardModel({c: homography_from(ref[c]) for c in ref}, radii, model.sizes)
+    new = BoardModel({c: homography_from(ref[c]) for c in ref}, radii, model.sizes, model.plane_height)
     return new, report
 
 
@@ -283,6 +283,14 @@ def save(model, path, report=None, points=None, edited=None):
         shutil.copy2(path, path.with_suffix(".prev.json"))
     path.write_text(json.dumps(model.to_json(report=report), indent=1))
     remember(path, model, points, edited)
+
+
+def save_plane_height(path, height):
+    """Write a new plane height into the saved model, nothing else: the calibration and its `.prev` stay as they are."""
+    path = Path(path)
+    m = json.loads(path.read_text())
+    m["plane_height"] = float(height)
+    path.write_text(json.dumps(m, indent=1))
 
 
 # ---------------------------------------------------------------------- calibrations per camera and size
@@ -342,7 +350,7 @@ def adapt(model, sizes, store):
         w0, h0 = model.sizes[c]
         H[c] = np.diag([size[0] / w0, size[1] / h0, 1.0]) @ model.H[c]
         missing.append(c)
-    return BoardModel(H, model.radii, out_sizes), missing
+    return BoardModel(H, model.radii, out_sizes, model.plane_height), missing
 
 
 def kept_points(store, model):
