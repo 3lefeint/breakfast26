@@ -1,7 +1,7 @@
 """Locate one new dart from the pictures before and after it landed.
 
 Per camera: the difference image of before and after, the biggest changed blob is the dart, the lower end of its shaft is the
-tip (see `find_tip`, `_edge_of_point`), and the board model maps that pixel to a point on the board. The points of the cameras are fused by their median (the field and the
+tip (see `find_tip`, `_edge_of_point`; `_extend` follows the point beyond it, used where the other cameras agree), and the board model maps that pixel to a point on the board. The points of the cameras are fused by their median (the field and the
 position are the median's); the fusion weighted by the uncertainty of every pixel only gives the `sigma`, because on the reviewed
 throws it was wrong more often than the median. Ported from the evaluation tools in `data/detection/detect.py`, which measured it against the
 hand reviews of the throws.
@@ -38,6 +38,15 @@ EDGE_AHEAD = 6.0            # pixels below the shaft end that are searched for t
 EDGE_MOVE = 2.0             # the tip moves at most this many pixels along the shaft from the shaft end
 EDGE_STEP = 0.25            # sampling step along the shaft in pixels
 EXCLUDE_PX = 12             # a blob that reaches within this many pixels of an excluded point is left out (see `explain_tip`)
+EXT_MAX = 35.0              # the tip is moved at most this many pixels along the shaft beyond the shaft end (see `_extend`)
+EXT_GAP = 10.0              # a piece of the point starts at most this many pixels beyond the current end
+EXT_WIDTH = 8.0             # changed pixels farther than this from the line are no part of the point
+EXT_NEAR = 3.0              # the middle of a piece lies at most this many pixels from the current line
+EXT_AREA = 6                # smallest piece in pixels: a smaller one is a speck
+EXT_RATIO = 2.0             # a piece this much longer than wide ...
+EXT_ANGLE = 45.0            # ... and turned more than this many degrees from the line lies across it: a wire or the edge of a ring
+EXT_ANCHOR = 10.0           # pixels of the dart up to this far above the tip carry the refitted line
+EXT_MOVED = 0.4             # an extension shorter than this many pixels leaves the tip where it is
 
 
 def odd(n):
@@ -224,10 +233,92 @@ def _edge_of_point(before, after, tip, line, k=1.0):
     return (tip[0] + s * vx, tip[1] + s * vy)
 
 
+def _axis(pts):
+    """(centre, unit vector of the long axis, length, width) of a set of pixels (x, y)."""
+    c = pts.mean(0)
+    cov = np.cov((pts - c).T) if len(pts) > 1 else np.eye(2)
+    w, v = np.linalg.eigh(cov)
+    return c, v[:, 1], math.sqrt(max(w[1], 1e-9)), math.sqrt(max(w[0], 1e-9))
+
+
+def _extend(changed, blob, tip, line, k=1.0):
+    """(tip, line) with the tip moved along the shaft to where the point enters the board, or None when nothing follows the tip.
+    Where the point lies over a dark ring or ends at a wire its change fades, and the difference shows it only as small separate
+    pieces on the line beyond the shaft end. A piece is taken when its middle lies on the current line (`EXT_NEAR`), it is no speck
+    (`EXT_AREA`), it does not lie across the line (`EXT_RATIO`, `EXT_ANGLE`) and it starts within `EXT_GAP` of the current end; after
+    each piece the line is fitted anew through the pieces and the dart just above the tip (`EXT_ANCHOR`), and the end is the far end
+    of the piece on that line. At most `EXT_MAX` beyond the tip. `changed`: the changed pixels (before the opening), `blob`: the
+    blob of the dart, `line`: (x0, y0, vx, vy) of the shaft."""
+    _, _, vx, vy = line
+    ys, xs = np.nonzero(blob)
+    t0, d = np.array(tip, float), np.array([vx, vy], float)
+    if (t0 - (xs.mean(), ys.mean())) @ d < 0:
+        d = -d
+    bp = np.column_stack([xs, ys]).astype(float)
+    along = (bp - t0) @ d
+    anchor = bp[(along > -EXT_ANCHOR * k) & (along <= 0)]
+    # only the part of the picture the point can lie in
+    r = int(math.ceil((EXT_MAX + EXT_GAP + EXT_WIDTH) * k)) + 2
+    h, w = changed.shape
+    x0, y0 = max(0, int(t0[0]) - r), max(0, int(t0[1]) - r)
+    x1, y1 = min(w, int(t0[0]) + r + 1), min(h, int(t0[1]) + r + 1)
+    yy, xx = np.nonzero(changed[y0:y1, x0:x1])
+    pts = np.column_stack([xx + x0, yy + y0]).astype(float)
+    along = (pts - t0) @ d
+    side = np.array([-d[1], d[0]])
+    sel = (along > 0.5) & (along < (EXT_MAX + EXT_GAP) * k) & (np.abs((pts - t0) @ side) < EXT_WIDTH * k)
+    if not sel.any():
+        return None
+    img = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    q = pts[sel].astype(int)
+    img[q[:, 1] - y0, q[:, 0] - x0] = 1
+    n, lab = cv2.connectedComponents(img, connectivity=8)
+    pieces = []
+    for i in range(1, n):
+        py, px_ = np.nonzero(lab == i)
+        pieces.append(np.column_stack([px_ + x0, py + y0]).astype(float))
+    end, used, acc, fit = t0.copy(), set(), [anchor] if len(anchor) else [], None
+    while True:
+        best = None
+        side = np.array([-d[1], d[0]])
+        for i, pc in enumerate(pieces):
+            if i in used:
+                continue
+            c, a, length, width = _axis(pc)
+            if abs((c - end) @ side) > EXT_NEAR * k:                            # off the line
+                continue
+            s = (pc - end) @ d
+            if s.min() > EXT_GAP * k or s.max() <= 0:                           # not next to the end
+                continue
+            if len(pc) < EXT_AREA * k * k:                                      # a speck
+                continue
+            if length / width >= EXT_RATIO and math.degrees(math.acos(min(1.0, abs(a @ d)))) > EXT_ANGLE:   # a wire or a ring edge
+                continue
+            if best is None or s.min() < best[1]:
+                best = (i, s.min())
+        if best is None:
+            break
+        i = best[0]
+        used.add(i)
+        acc.append(pieces[i])
+        c, a, _, _ = _axis(np.vstack(acc))
+        d = a if a @ d >= 0 else -a
+        fit = (float(c[0]), float(c[1]), float(d[0]), float(d[1]))
+        far = pieces[i][np.argmax((pieces[i] - c) @ d)]
+        end = c + ((far - c) @ d) * d                                           # the far end of the piece, on the new line
+        if (end - t0) @ d > EXT_MAX * k:
+            end = t0 + EXT_MAX * k * d
+            break
+    if fit is None or math.dist(end, t0) <= EXT_MOVED:
+        return None
+    return (float(end[0]), float(end[1])), fit
+
+
 def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude=None, need_line=False, k=1.0):
     """How the tip of the biggest changed blob is found, step by step: `changed` (the changed pixels), `blob` (the biggest blob after
     the closing), `area`, `bbox`, `line` (of the shaft, None if the blob gives none) and `tip` (None with a `reason` if there is no
-    blob that can be a dart). `before` and `after` come from `prepare`. `exclude` (a pixel): the blob around it is left out, the
+    blob that can be a dart), and `extended` (the tip moved to where the point enters the board, see `_extend`, with the line through
+    the point, or None). `before` and `after` come from `prepare`. `exclude` (a pixel): the blob around it is left out, the
     biggest other one is taken (the second of two darts that landed in one look). `need_line`: a blob without a shaft line has no tip.
     `min_area`: in pixels of this picture (default `MIN_AREA` at the scale `k`)."""
     if min_area is None:
@@ -235,11 +326,11 @@ def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude
     opening, closing = _kernels(k)
     diff = cv2.absdiff(before, after)
     diff = cv2.bitwise_and(diff, diff, mask=mask)
-    _, bw = cv2.threshold(diff, threshold, 255, cv2.THRESH_BINARY)
-    opened = cv2.morphologyEx(bw, cv2.MORPH_OPEN, opening)
+    _, raw = cv2.threshold(diff, threshold, 255, cv2.THRESH_BINARY)
+    opened = cv2.morphologyEx(raw, cv2.MORPH_OPEN, opening)
     bw = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, closing)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
-    out = {"changed": opened > 0, "blob": None, "area": 0, "line": None, "tip": None, "reason": None}
+    out = {"changed": opened > 0, "blob": None, "area": 0, "line": None, "tip": None, "extended": None, "reason": None}
     blobs = range(1, n)
     if exclude is not None:
         x, y, e = int(round(exclude[0])), int(round(exclude[1])), px(EXCLUDE_PX, k)
@@ -266,6 +357,7 @@ def explain_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude
     else:
         out["tip"], out["line"] = end
         out["tip"] = _edge_of_point(before, after, *end, k)
+        out["extended"] = _extend(raw > 0, out["blob"], out["tip"], out["line"], k)
     return out
 
 
@@ -276,7 +368,8 @@ def find_tip(mask, before, after, threshold=THRESHOLD, min_area=None, exclude=No
     found = explain_tip(mask, before, after, threshold, min_area, exclude, need_line, k)
     if found["tip"] is None:
         return None, found["reason"]
-    return found["tip"], {"area": found["area"], "bbox": found["bbox"]}
+    extended = found["extended"][0] if found["extended"] is not None else None
+    return found["tip"], {"area": found["area"], "bbox": found["bbox"], "extended": extended}
 
 
 def changed_area(mask, before, after, threshold=THRESHOLD, k=1.0):
@@ -323,8 +416,10 @@ def locate(model, befores, afters, min_cams=1, masks=None, exclude=None, need_li
     `sigma` of the position, `margin` (distance to the nearest field boundary), `cams` (cameras that saw it), `off` (cameras
     that put it off the board) and `tips`; or None if fewer than `min_cams` cameras saw a new dart. `masks` (camera -> mask)
     replaces the areas of the board model: the parts of a picture to look at. `exclude` (a board point in mm): in every camera the
-    blob at that point is left out, and `need_line` takes only blobs with a shaft line (see `explain_tip`)."""
-    pts, tips = [], {}
+    blob at that point is left out, and `need_line` takes only blobs with a shaft line (see `explain_tip`).
+    A camera takes its tip moved along the shaft (`_extend`) only where that puts it closer to the mean of the other cameras' tips than
+    the tip at the shaft end: on its own the extension overshoots as often as it helps."""
+    found = {}
     masks = masks or model.masks
     for cam in model.cams:
         k = model.scale(cam)
@@ -332,9 +427,19 @@ def locate(model, befores, afters, min_cams=1, masks=None, exclude=None, need_li
         tip, info = find_tip(masks[cam], befores[cam], afters[cam], exclude=avoid, need_line=need_line, k=k)
         if tip is None:
             continue
-        mm = model.dart_point(cam, *tip)
+        ext = info["extended"]
+        found[cam] = (tip, model.dart_point(cam, *tip), ext, None if ext is None else model.dart_point(cam, *ext), info["area"])
+    pts, tips = [], {}
+    for cam, (tip, mm, ext, ext_mm, area) in found.items():
+        others = [f[1] for c, f in found.items() if c != cam]
+        if ext is not None and others:
+            mean = np.mean(np.array(others), axis=0)
+            if math.dist(ext_mm, mean) < math.dist(mm, mean):
+                tip, mm = ext, ext_mm
+        k = model.scale(cam)
         pts.append((mm, model.pixel_cov(cam, tip, SIGMA_PX * k)))
-        tips[cam] = {"px": [round(tip[0], 1), round(tip[1], 1)], "mm": [round(mm[0], 1), round(mm[1], 1)], "area": info["area"]}
+        tips[cam] = {"px": [round(tip[0], 1), round(tip[1], 1)], "mm": [round(mm[0], 1), round(mm[1], 1)], "area": area,
+                     "extended": tip is ext}
     if len(pts) < min_cams or not pts:
         return None
     med = np.median(np.array([m for m, _ in pts]), axis=0)
