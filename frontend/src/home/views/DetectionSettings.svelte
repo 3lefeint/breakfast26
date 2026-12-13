@@ -14,8 +14,6 @@
   const TEXTS = {
     settle_s: [() => t('Settle time (s)'), () => t('How long the board must be still before it is checked. Shorter calls the dart sooner, longer waits for a wobbling dart.')],
     motion_fraction: [() => t('Movement threshold'), () => t('Share of the camera image that must change to count as movement. Higher ignores small changes (light, vibration).')],
-    uncertain_margin_mm: [() => t('Uncertain near a wire (mm)'), () => t('A dart closer than this to a wire or ring is marked as uncertain.')],
-    uncertain_sigma: [() => t('Uncertain when the position is vague (mm)'), () => t('A dart whose position the cameras only know to within this is marked as uncertain.')],
     recount: [() => t('Recover missed darts'), () => t('Counts a dart that the camera image shows but the count missed.')],
     recount_looks: [() => t('Checks before a missed dart is counted'), () => t('How many settled checks in a row must show the dart at the same place.')],
     exposure: [() => t('Camera exposure'), () => t('Fixes the exposure time of all cameras (units of 0.1 ms, larger is brighter). 0 leaves it to the camera, which follows an arm in the camera image and then looks like a change of the board. Aim for a brightness of about 120.')],
@@ -25,6 +23,7 @@
   let brightness = $state([]);
 
   function take(list) {
+    list = list.filter((i) => TEXTS[i.key]);          // only the settings this page explains; the rest keep their values
     items = list;
     values = Object.fromEntries(list.map((i) => [i.key, i.value]));
     refused = {};

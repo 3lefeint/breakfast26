@@ -347,7 +347,7 @@ class BoardTracker:
             if big:
                 throw["detection"]["uncertain"] = True
             if found is second:
-                throw["detection"].update(uncertain=True, second=True)     # the player confirms it: the third camera saw both darts as one
+                throw["detection"].update(uncertain=True, second=True)     # the third camera saw both darts as one
             self.count += 1
             self.throws.append(throw)
             self.sup0.append(self._support_of(found["x"], found["y"], hp))
@@ -397,7 +397,7 @@ class BoardTracker:
         """How sure the detection is about a dart: the distance to the nearest wire or ring, the uncertainty of the position, and
         whether every camera agrees. A dart that fewer than all cameras saw is uncertain: with two cameras nothing tells a wrong
         point from a right one (the three wrong darts of the first 501 at the board were all seen by two agreeing cameras). Stored
-        with the throw; `uncertain` marks it on the TV view for a tap to confirm."""
+        with the throw; `uncertain` goes into the log of counted darts for analysis."""
         all_cams = len(self.model.cams)
         uncertain = result["margin"] < self.s.uncertain_margin_mm or result["sigma"] > self.s.uncertain_sigma \
             or result["cams"] < all_cams or result["agree"] < result["cams"]
@@ -474,7 +474,7 @@ class BoardTracker:
     def _hidden_dart(self, t, frames, prepared, hp, result, seen, changed):
         """A small change on a still board that the cameras put at different places, next to a counted dart: a new dart whose tip that
         dart hides in some cameras, so their points are wrong. None: it is not one. []: it looks like one, look again. Else the event of
-        the dart: counted at the camera point closest to a counted dart, marked as uncertain (the player confirms or corrects the field).
+        the dart: counted at the camera point closest to a counted dart, marked as uncertain (the player corrects a wrong field).
         Its place is a guess, so nothing checks it against the pictures; it goes with the takeout. Something that appeared in two cameras
         is asked for (a dart that was pulled, or a flight that only turned, leaves a change that is no new body)."""
         placed = [th for th in self.throws if not _is_bounce(th) and not (th.get("detection") or {}).get("outside")]
@@ -737,7 +737,7 @@ class BoardTracker:
             return []
         self._missing = None
         throw = detector.to_throw(result)
-        throw["detection"] = {**self._quality(result), "recounted": True, "uncertain": True}     # late and not seen landing: the player confirms it
+        throw["detection"] = {**self._quality(result), "recounted": True, "uncertain": True}     # late and not seen landing
         self.count += 1
         self.throws.append(throw)
         self.sup0.append(self._support_of(result["x"], result["y"], hp))

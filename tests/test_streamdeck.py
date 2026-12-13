@@ -1083,30 +1083,14 @@ class TestDartCorrection:
             server.wire(None, None)
 
 
-class TestConfirmKeys:
-    def test_a_confirm_key_pulses_while_its_dart_is_in_doubt(self, tmp_path):
-        pytest.importorskip("PIL")
-        doubt = [False, False, False]
-        deck = FakeDeck(keys=15, layout=(3, 5))
-        svc = sd.StreamDeckService(str(tmp_path / "config.toml"), [].append, enumerate_decks=lambda: [deck],
-                                   to_native=lambda d, img: img, reconnect_seconds=0.01, uncertain=lambda: doubt)
-        svc.update(enabled=True, keys=[{"key": 0, "action": "confirm_dart:2", "label": "D2"}, {"key": 1, "action": "detect_bouncer"},
-                                       {"key": 2, "action": "detect_mark"}])
-        with svc._lock:
-            svc._connect()
-        key = svc._view_keys()[0]
-        assert svc._effect_for(key) is None
-        doubt[1] = True
-        assert svc._effect_for(key) == sd.CONFIRM_EFFECT
-        assert svc._effect_for(svc._view_keys()[1]) is None
-        svc.on_game_change()                                           # the dart came in doubt: the key is drawn again, with the frame
-        assert svc._confirm_shown[0] is True
-        doubt[1] = False
-        svc.on_game_change()
-        assert svc._confirm_shown[0] is False
+class TestDetectionKeys:
+    def test_bouncer_and_mark_keys_are_accepted(self):
+        assert [k["action"] for k in sd.clean_keys([{"key": 0, "action": "detect_bouncer"}, {"key": 1, "action": "detect_mark"}])] == \
+            ["detect_bouncer", "detect_mark"]
 
-    def test_the_new_actions_are_accepted_and_a_wrong_number_is_not(self):
-        sd.clean_keys([{"key": 0, "action": "confirm_dart:1"}, {"key": 1, "action": "confirm_dart:3"}, {"key": 2, "action": "detect_bouncer"},
-                       {"key": 3, "action": "detect_mark"}])
-        with pytest.raises(ValueError):
-            sd.clean_keys([{"key": 0, "action": "confirm_dart:4"}])
+    def test_a_saved_confirm_key_is_left_empty(self, tmp_path):
+        cfg = tmp_path / "config.toml"
+        cfg.write_text('[streamdeck]\nkeys = [{ key = 0, action = "confirm_dart:2", label = "D2" }, { key = 1, action = "detect_mark" }]\n')
+        svc = sd.StreamDeckService(str(cfg), [].append, enumerate_decks=lambda: [])
+        assert [(k["key"], k["action"]) for k in svc.keys()] == [(1, "detect_mark")]
+        assert sd.clean_folders([{"id": "f", "name": "F", "keys": [{"key": 0, "action": "confirm_dart:1"}]}])[0]["keys"] == []

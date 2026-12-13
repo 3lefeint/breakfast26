@@ -1,10 +1,9 @@
-"""What the player said about the darts the detection reported (`labels.jsonl`, one row per correction or confirmation), turned
-into numbers: how often it was right among the darts that were looked at, which mistakes it makes, how far off a corrected dart
-was and whether the darts it flagged as uncertain were the wrong ones.
+"""What the player said about the darts the detection reported (`labels.jsonl`, one row per correction), turned into numbers: how
+often it was wrong, which mistakes it makes, how far off a corrected dart was and whether the wrong darts were flagged as uncertain.
 
-Only darts the player looked at are in the file (a flagged dart that was confirmed or corrected, a dart that was corrected), so the
-shares below say how the looked-at darts went, not how the detection does over all darts. `darts.jsonl` has every counted dart, so
-the darts nobody looked at can be counted too; a dart entered by hand that the detection never counted is a row with `unseen`."""
+Only corrected darts are in the file; a dart entered by hand that the detection never counted is a row with `unseen`. With
+`darts.jsonl`, which has every counted dart, a dart that was not corrected counts as right and the shares are per counted dart.
+Rows of an older version with `confirmed` (a tap on "this one is right") read as darts that were not corrected."""
 import json
 import math
 import sys
@@ -74,12 +73,11 @@ def _spread(values):
 def summarize(rows):
     """The numbers of a list of rows (see the module text). A row of a dart the detection never counted (`unseen`, entered by hand)
     is not a right or a wrong dart; it is only counted as `unseen`."""
+    rows = [r for r in rows if not r.get("kind")]           # a bounce or a mark is a note, not a dart
     unseen = [r for r in rows if r.get("unseen")]
     rows = [r for r in rows if not r.get("unseen")]
-    confirmed = [r for r in rows if r.get("confirmed")]
-    changed = [r for r in rows if not r.get("confirmed") and r.get("corrected") != r.get("detected")]
-    same = [r for r in rows if not r.get("confirmed") and r.get("corrected") == r.get("detected")]
-    right = len(confirmed) + len(same)
+    changed = [r for r in rows if r.get("corrected") != r.get("detected")]
+    right = len(rows) - len(changed)
     wrong_ids = {id(r) for r in changed}
 
     def flagged(r):
@@ -101,11 +99,9 @@ def summarize(rows):
         entry["looked_at"] += 1
         entry["wrong"] += id(r) in wrong_ids
     return {
-        "unseen": len(unseen), "looked_at": len(rows), "right": right, "confirmed": len(confirmed), "wrong": len(changed),
+        "unseen": len(unseen), "looked_at": len(rows), "right": right, "wrong": len(changed),
         "wrong_share": round(len(changed) / len(rows), 3) if rows else None,
-        "flagged_looked_at": sum(1 for r in rows if flagged(r)),
         "wrong_and_flagged": sum(1 for r in changed if flagged(r)),         # how many of the wrong darts the detection had flagged
-        "right_but_flagged": sum(1 for r in confirmed + same if flagged(r)),
         "mistakes": dict(Counter(mistake_kind(r["detected"], r["corrected"]) for r in changed)),
         "pairs": [{"detected": d, "corrected": c, "n": n} for (d, c), n in
                   Counter((r["detected"], r["corrected"]) for r in changed).most_common(10)],
@@ -118,15 +114,17 @@ def summarize(rows):
 
 
 def summary_of(path, darts_path=None):
-    """The numbers of a labels file; with the log of the counted darts also how many darts were counted and how many of them
-    nobody looked at (no correction and no confirmation: they stand as right unless a spot check says otherwise)."""
-    rows = read(path)
-    s = summarize(rows)
+    """The numbers of a labels file; with the log of the counted darts they are per counted dart: a dart that was not corrected
+    counts as right, and the rows by distance to the wire count every dart in that distance."""
+    s = summarize(read(path))
     if darts_path is not None:
         logged = read(darts_path)
-        looked = {(r.get("detection") or {}).get("bundle") for r in rows if not r.get("unseen")}
         s["darts"] = len(logged)
-        s["not_looked_at"] = sum(1 for r in logged if (r.get("detection") or {}).get("bundle") not in looked)
+        s["right"] = max(0, len(logged) - s["wrong"])
+        s["wrong_share"] = round(s["wrong"] / len(logged), 3) if logged else None
+        for m in s["by_margin"]:
+            hi = 1e9 if m["to_mm"] is None else m["to_mm"]
+            m["darts"] = sum(1 for r in logged if m["from_mm"] <= ((r.get("detection") or {}).get("margin", -1)) < hi)
     return s
 
 

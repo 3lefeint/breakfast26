@@ -21,6 +21,14 @@
   calibration; auto calibrate sets it back to 1.0 mm. (#249)
 - Breakfast Cloud: a guest of another site that cannot be merged into its local player is named once in the log after a
   start instead of every five minutes.
+- Dart detection: the Board page counts a dart that was not corrected as right and shows the corrections per counted dart,
+  also by distance to the wire. (#227)
+
+### Removed
+- Dart detection: confirming an uncertain dart, its mark on the dart boxes and the board, the Stream Deck actions "Confirm
+  dart 1-3" and the two "Uncertain ..." settings; a saved Stream Deck key with a confirm action is left empty. The uncertain
+  flag is still written to the log of counted darts. (#227)
+- The "Mark" button in the X01 and Elimination TV views; the Stream Deck action stays. (#227)
 
 ### Fixed
 - Dart detection: auto calibrate no longer reports a board that is clearly in the picture as not found. (#250)

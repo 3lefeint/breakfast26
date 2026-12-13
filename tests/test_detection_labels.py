@@ -27,14 +27,15 @@ class TestSummarize:
 
     def test_counts_right_and_wrong_and_the_flag(self):
         s = labels.summarize([
-            row("T20", "T20", confirmed=True, uncertain=True),
+            row("T20", "T20", confirmed=True, uncertain=True),      # a confirmation of an older version: not corrected
             row("S5", "S5"),                                         # corrected to the same field: it was right
             row("D16", "S16", uncertain=True, margin=0.6),
             row("S1", "S18", margin=2.5),
+            {"t": "2026-12-03T20:00:00", "kind": "mark", "count": 1},  # a note, not a dart
         ])
-        assert (s["looked_at"], s["right"], s["confirmed"], s["wrong"]) == (4, 2, 1, 2)
+        assert (s["looked_at"], s["right"], s["wrong"]) == (4, 2, 2)
         assert s["wrong_share"] == 0.5
-        assert (s["flagged_looked_at"], s["wrong_and_flagged"], s["right_but_flagged"]) == (2, 1, 1)
+        assert s["wrong_and_flagged"] == 1
         assert s["mistakes"] == {"ring": 1, "neighbour": 1}
         assert {(p["detected"], p["corrected"]) for p in s["pairs"]} == {("D16", "S16"), ("S1", "S18")}
 
@@ -64,17 +65,18 @@ class TestRead:
 
 
 class TestDartLog:
-    def test_darts_nobody_looked_at_and_darts_entered_by_hand_are_counted(self, tmp_path):
-        def dart(bundle):
-            return {"field": "S20", "detection": {"bundle": bundle, "uncertain": False}}
-        def label(bundle, **kw):
-            r = row("S20", "S20", confirmed=True); r["detection"]["bundle"] = bundle; r.update(kw); return r
-        (tmp_path / "darts.jsonl").write_text("".join(json.dumps(dart(b)) + "\n" for b in ("0001-dart", "0002-dart", "0003-dart")))
-        unseen = {"t": "2026-11-06T10:00:00", "index": 2, "detected": "", "corrected": "T5", "confirmed": False, "detection": None, "unseen": True}
-        (tmp_path / "labels.jsonl").write_text(json.dumps(label("0002-dart")) + "\n" + json.dumps(unseen) + "\n")
+    def test_a_dart_that_was_not_corrected_counts_as_right(self, tmp_path):
+        def dart(bundle, margin):
+            return {"field": "S20", "detection": {"bundle": bundle, "uncertain": False, "margin": margin}}
+        (tmp_path / "darts.jsonl").write_text("".join(json.dumps(dart(f"000{i}-dart", m)) + "\n"
+                                                      for i, m in enumerate((0.5, 0.6, 1.5, 3.0, 5.0))))
+        wrong = row("S20", "S1", margin=0.6)
+        unseen = {"t": "2026-11-06T10:00:00", "index": 2, "detected": "", "corrected": "T5", "detection": None, "unseen": True}
+        (tmp_path / "labels.jsonl").write_text("".join(json.dumps(r) + "\n" for r in (wrong, row("S20", "S20", confirmed=True), unseen)))
         s = labels.summary_of(tmp_path / "labels.jsonl", tmp_path / "darts.jsonl")
-        assert (s["darts"], s["not_looked_at"], s["unseen"]) == (3, 2, 1)
-        assert (s["looked_at"], s["wrong"], s["right"]) == (1, 0, 1)         # the hand-entered dart is neither right nor wrong
+        assert (s["darts"], s["right"], s["wrong"], s["unseen"]) == (5, 4, 1, 1)   # the hand-entered dart is neither right nor wrong
+        assert s["wrong_share"] == 0.2
+        assert {b["from_mm"]: (b["darts"], b["wrong"]) for b in s["by_margin"]} == {0.0: (2, 1), 1.0: (1, 0), 2.0: (1, 0), 4.0: (1, 0)}
         assert labels.summary_of(tmp_path / "labels.jsonl")["unseen"] == 1 and "darts" not in labels.summary_of(tmp_path / "labels.jsonl")
 
 
@@ -96,7 +98,7 @@ class TestWorkerLog:
         d = [json.loads(l) for l in (tmp_path / "darts.jsonl").read_text().splitlines()]
         assert d[0]["field"] == "S20" and d[0]["session"] == "session-1" and d[0]["detection"]["bundle"] == "0001-dart"
         assert w.label(1, "T5") is True                                      # the second dart was not counted: entered by hand
-        assert w.label(2, "T5") is False and w.label(1, "", confirm=True) is False
+        assert w.label(2, "T5") is False and w.label(1, "") is False
         l = [json.loads(x) for x in (tmp_path / "labels.jsonl").read_text().splitlines()]
         assert len(l) == 1 and l[0]["unseen"] is True and l[0]["corrected"] == "T5" and l[0]["detected"] == ""
 

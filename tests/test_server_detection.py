@@ -126,22 +126,14 @@ def test_a_worker_that_waits_for_its_board_model_says_so():
     server.wire(None, None)
 
 
-def test_confirming_a_dart_goes_to_the_worker(worker_port):
-    wire(worker_port)
-    c = TestClient(server.app)
-    assert c.post("/api/detection/confirm?index=0").json() == {"ok": True}
-    assert ("POST", "/api/confirm?index=0") in CALLS
-    server.wire(None, None)
-
-
-def test_uncertain_darts_are_flagged_on_the_board_darts():
+def test_the_uncertain_flag_of_the_detection_is_not_shown_on_the_board_darts():
     from breakfast.board_darts import BoardDarts
     bd = BoardDarts()
     bd.set_connected(True)
     seg = {"name": "T20", "number": 20, "multiplier": 3}
     bd.update([{"segment": seg, "coords": {"x": 0.0, "y": 0.6}, "detection": {"uncertain": True}}, {"segment": seg, "coords": {"x": 0.1, "y": 0.6}}])
     shown = bd.snapshot()
-    assert shown[0].get("uncertain") is True and "uncertain" not in shown[1]
+    assert "uncertain" not in shown[0] and "uncertain" not in shown[1]
 
 
 def test_the_manual_adjustment_goes_through_to_the_worker(worker_port):
@@ -270,17 +262,10 @@ def test_a_bounce_and_a_mark_go_to_the_worker(worker_port):
     assert server.run_control("detect_mark")["error"] == "dart detection is off"
 
 
-def test_a_confirm_key_asks_the_worker_only_for_a_dart_in_doubt(worker_port):
-    state = wire(worker_port)
-    state.board_darts.set_connected(True)
-    seg = {"name": "T20", "number": 20, "multiplier": 3}
-    state.board_darts.update([{"segment": seg, "coords": {"x": 0.0, "y": 0.6}},
-                              {"segment": seg, "coords": {"x": 0.1, "y": 0.6}, "detection": {"uncertain": True}}])
-    assert server._uncertain_flags() == [False, True]
-    assert server.run_control("confirm_dart:1") == {"ok": True} and ("POST", "/api/confirm?index=0") not in CALLS
-    assert server.run_control("confirm_dart:3") == {"ok": True} and ("POST", "/api/confirm?index=2") not in CALLS      # no third dart yet
-    assert server.run_control("confirm_dart:2") == {"ok": True} and ("POST", "/api/confirm?index=1") in CALLS
-    assert server.run_control("confirm_dart:4")["error"] == "bad dart confirmation"
+def test_confirming_a_dart_is_gone(worker_port):
+    wire(worker_port)
+    assert TestClient(server.app).post("/api/detection/confirm?index=0").status_code in (404, 405)
+    assert not any(path.startswith("/api/confirm") for _, path in CALLS)
     server.wire(None, None)
 
 

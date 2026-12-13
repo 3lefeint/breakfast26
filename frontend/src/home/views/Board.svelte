@@ -15,7 +15,7 @@
   let tick = $state(Date.now());
   let busy = $state(false);
   let adjusting = $state(false);
-  let labels = $state(null);          // the numbers of the corrections and confirmations
+  let labels = $state(null);          // the numbers of the corrections
 
   async function load() {
     try {
@@ -140,20 +140,16 @@
   </div>
   <div class="section">
     <div class="section-title">{t('Corrections')}</div>
-    {#if !labels || !labels.looked_at}
-      <p class="note muted">{t('No corrections yet. Every tap on a dart to correct or confirm it is counted here.')}</p>
-      {#if labels && labels.darts != null}
-        <p class="note">{t('Darts counted')}: <b>{labels.darts}</b> · {t('not checked')}: <b>{labels.not_looked_at}</b> · {t('entered manually')}: <b>{labels.unseen}</b></p>
-      {/if}
-    {:else}
+    {#if labels && labels.darts != null}
       <p class="note">
-        {t('Checked')}: <b>{labels.looked_at}</b> · {t('right')}: <b>{labels.right}</b> · {t('wrong')}: <b>{labels.wrong}</b>
+        {t('Darts counted')}: <b>{labels.darts}</b> · {t('right')}: <b>{labels.right}</b> · {t('corrected')}: <b>{labels.wrong}</b>
         {#if labels.wrong_share != null}({Math.round(labels.wrong_share * 100)} %){/if}
-        · {t('Wrong but flagged uncertain')}: <b>{labels.wrong_and_flagged}</b> / {labels.wrong}
+        · {t('entered manually')}: <b>{labels.unseen}</b>
       </p>
-      {#if labels.darts != null}
-        <p class="note">{t('Darts counted')}: <b>{labels.darts}</b> · {t('not checked')}: <b>{labels.not_looked_at}</b> · {t('entered manually')}: <b>{labels.unseen}</b></p>
-      {/if}
+    {/if}
+    {#if !labels || !labels.looked_at}
+      <p class="note muted">{t('No corrections yet. Every corrected dart is counted here.')}</p>
+    {:else}
       {#if labels.offset_mm}
         <p class="note">{t('Distance to the correction (mm)')}: {t('mean')} <b>{labels.offset_mm.mean}</b> · {t('median')} <b>{labels.offset_mm.median}</b> · 90 % <b>{labels.offset_mm.p90}</b> · max <b>{labels.offset_mm.max}</b> ({labels.offset_mm.n})
           {#if labels.bias_mm}· {t('shift')} x {labels.bias_mm.x}, y {labels.bias_mm.y}{/if}</p>
@@ -162,10 +158,10 @@
         <p class="note">{t('Error types')}: {#each Object.entries(labels.mistakes) as [k, n], i (k)}{i ? ' · ' : ''}{(KINDS[k] ?? (() => k))()} <b>{n}</b>{/each}</p>
       {/if}
       <table>
-        <thead><tr><td class="muted">{t('Distance to wire')}</td><td class="muted">{t('Checked')}</td><td class="muted">{t('wrong')}</td></tr></thead>
+        <thead><tr><td class="muted">{t('Distance to wire')}</td><td class="muted">{t('Darts counted')}</td><td class="muted">{t('corrected')}</td></tr></thead>
         <tbody>
           {#each labels.by_margin as m (m.from_mm)}
-            <tr><td>{m.from_mm}{m.to_mm != null ? ` – ${m.to_mm}` : '+'} mm</td><td>{m.looked_at}</td><td>{m.wrong}</td></tr>
+            <tr><td>{m.from_mm}{m.to_mm != null ? ` – ${m.to_mm}` : '+'} mm</td><td>{m.darts ?? '—'}</td><td>{m.wrong}</td></tr>
           {/each}
         </tbody>
       </table>
