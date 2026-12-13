@@ -59,7 +59,7 @@ def test_the_search_finds_a_board_without_a_model(view):
     picture, truth = view
     found = boardsearch.find_board(picture)
     assert found is not None
-    assert found["agree"] >= boardsearch.MIN_AGREE
+    assert boardsearch.is_board(found["score"], found["agree"])
     cx, cy = calibration.project(found["H"], np.array([[0.0, 0.0]]))[0]
     tx, ty = calibration.project(truth, np.array([[0.0, 0.0]]))[0]
     assert math.hypot(cx - tx, cy - ty) < 30
@@ -78,6 +78,14 @@ def test_the_click_on_the_20_turns_the_board_to_its_place(view):
                                   lambda: np.full((600, 800, 3), 5, np.uint8)])
 def test_a_picture_without_a_board_finds_nothing(make):
     assert boardsearch.find_board(make()) is None
+
+
+@pytest.mark.parametrize("score, agree, board", [(0.25, 1, True), (0.15, 2, True), (0.12, 3, True), (0.12, 2, False),
+                                                 (0.05, 7, True), (0.03, 9, False)])
+def test_a_clear_pattern_needs_no_agreeing_starts(score, agree, board):
+    """On real pictures a board scores about 0.25 and a picture without one at most about 0.05; at 1280 pixels the starts of a clear
+    board often end apart, so only a weak pattern has to be confirmed by them."""
+    assert boardsearch.is_board(score, agree) is board
 
 
 def test_the_drawing_marks_the_20(view):

@@ -21,6 +21,7 @@
   calibration; auto calibrate sets it back to 1.0 mm. (#249)
 
 ### Fixed
+- Dart detection: auto calibrate no longer reports a board that is clearly in the picture as not found. (#250)
 - Dart detection: the first setup opens the cameras chosen by USB port. (#231)
 
 ## [1.18.1] - 2026-12-05
