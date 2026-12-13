@@ -332,7 +332,7 @@ def locate(model, befores, afters, min_cams=1, masks=None, exclude=None, need_li
         tip, info = find_tip(masks[cam], befores[cam], afters[cam], exclude=avoid, need_line=need_line, k=k)
         if tip is None:
             continue
-        mm = model.to_board(cam, *tip)
+        mm = model.dart_point(cam, *tip)
         pts.append((mm, model.pixel_cov(cam, tip, SIGMA_PX * k)))
         tips[cam] = {"px": [round(tip[0], 1), round(tip[1], 1)], "mm": [round(mm[0], 1), round(mm[1], 1)], "area": info["area"]}
     if len(pts) < min_cams or not pts:
