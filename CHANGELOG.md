@@ -23,6 +23,8 @@
 ### Fixed
 - Dart detection: auto calibrate no longer reports a board that is clearly in the picture as not found. (#250)
 - Dart detection: the first setup opens the cameras chosen by USB port. (#231)
+- Dart detection: auto calibrate puts the rings on the middle of the wires instead of on the strongest edge next to them,
+  which put the inner wires of the treble and double ring about 1.5 mm too far in. (#251)
 
 ## [1.18.1] - 2026-12-05
 

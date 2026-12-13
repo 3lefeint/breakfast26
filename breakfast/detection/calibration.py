@@ -1,9 +1,14 @@
 """The automatic fit of the board model on the picture of the empty board.
 
 Start: the model in use (one homography per camera, the ring radii). It is moved until the projected rings and wires lie on the
-edges of the picture: coarse to fine over three blur sizes, a pattern search on the four reference points of every camera (pixels)
+wires of the picture: coarse to fine over three blur sizes, a pattern search on the four reference points of every camera (pixels)
 and on the ring radii (mm). Ported from `data/detection/calib_auto.py`, which agreed with 51 wire crossings clicked by hand.
 The pixel values (blur, steps, shifts) are those of a picture 800 pixels wide and grow with a wider one.
+
+The fit follows the wires as thin lines, not the edges of the picture: next to a wire the strongest edge is often the dark band on its
+inner side or, at the outer double ring, the black number ring, which put the inner wires of the treble and double ring about 1.5 mm
+too far in. Under the board light the wires are brighter than the board next to them, in a dim picture darker; which one a camera
+shows is told where the model lies on them.
 
 A calibration belongs to the size of a camera's pictures. Every one that is saved is also kept in `calib_store.json` next to the
 model, per camera and size, so switching a camera back to a size it had brings its calibration back (`adapt`).
@@ -31,11 +36,26 @@ def _scale(img):
     return img.shape[1] / BASE_WIDTH
 
 
-def edge_map(gray, sigma, k=1.0):
+def wire_map(gray, sigma, k=1.0, bright=True):
+    """How much every pixel lies on a thin line, a wire: the curvature of the brightness across the line (the eigenvalue of the
+    Hessian), bright lines on a darker board or, with `bright` false, dark lines on a lighter one; blurred by `sigma`."""
     g = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), 1.0 * k)
-    mag = np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3))
-    mag = np.minimum(mag, np.percentile(mag, 99))
-    return cv2.GaussianBlur(mag, (0, 0), sigma)
+    xx = cv2.Sobel(g, cv2.CV_32F, 2, 0, ksize=3)
+    yy = cv2.Sobel(g, cv2.CV_32F, 0, 2, ksize=3)
+    xy = cv2.Sobel(g, cv2.CV_32F, 1, 1, ksize=3)
+    d = np.sqrt(0.25 * (xx - yy) ** 2 + xy ** 2)
+    line = np.maximum(d - 0.5 * (xx + yy), 0) if bright else np.maximum(0.5 * (xx + yy) + d, 0)
+    line = np.minimum(line, np.percentile(line, 99))
+    return cv2.GaussianBlur(line, (0, 0), sigma)
+
+
+def wires_bright(gray, Hm, radii, k=1.0):
+    """Whether the wires of a camera's picture are brighter than the board next to them (under the board light) or darker: the kind
+    of line that stands out more along the rings and wires of the model, against its mean over the picture."""
+    def contrast(bright):
+        m = wire_map(gray, SCALES[-1][0] * k, k, bright)
+        return score(m, Hm, radii) / (float(m.mean()) + 1e-9)
+    return contrast(True) >= contrast(False)
 
 
 def curve_points(radii):
@@ -77,10 +97,10 @@ def _within(t, anchor, limit):
     return limit is None or float(np.abs(t - anchor).max()) <= limit
 
 
-def _search_h(gray, ref, radii, scales, anchor=None, limit=None, k=1.0):
+def _search_h(gray, ref, radii, scales, anchor=None, limit=None, k=1.0, bright=True):
     ref = ref.copy()
     for sigma, step0, step1 in scales:
-        emap = edge_map(gray, sigma * k, k)
+        emap = wire_map(gray, sigma * k, k, bright)
         step = step0 * k
         while step >= step1 * k:
             improved = False
@@ -110,32 +130,44 @@ def fit(frames, ref0, radii0, progress=None, limit=None):
     lim = {c: None if limit is None else limit * ks[c] for c in ref}
     radii = dict(radii0)
     anchor = {c: ref[c].copy() for c in ref}
+    grays = {c: cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY) for c in ref}
+    bright = {c: True for c in ref}
     total = len(ref) * STARTS_KEPT
     done = 0
-    for c in ref:                                                   # per camera: best of several starts, so a start a few wires away
-        gray = cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY)          # or a ring next to the right one does not win
+
+    def first_search(c, counted):
+        """The best of several starts of camera c, so a start a few wires away or a ring next to the right one does not win."""
+        nonlocal done
         k = ks[c]
-        center = project(homography_from(ref[c]), np.array([[0.0, 0.0]]))[0]
-        coarse = edge_map(gray, SCALES[0][0] * k, k)
+        center = project(homography_from(anchor[c]), np.array([[0.0, 0.0]]))[0]
+        coarse = wire_map(grays[c], SCALES[0][0] * k, k, bright[c])
         starts = []
         for size in START_SIZES:
             for dx in START_SHIFTS:
                 for dy in START_SHIFTS:
-                    start = center + (ref[c] - center) * size + [dx * k, dy * k]
+                    start = center + (anchor[c] - center) * size + [dx * k, dy * k]
                     if _within(start, anchor[c], lim[c]):
                         starts.append((score(coarse, homography_from(start), radii), start))
         starts.sort(key=lambda s: -s[0])
         results = []
         for _, start in starts[:STARTS_KEPT]:
-            report(0.6 * done / total, f"camera {c + 1}: first search {done % STARTS_KEPT + 1} of {STARTS_KEPT}")
-            results.append(_search_h(gray, start, radii, SCALES[:2], ref[c], lim[c], k))
-            done += 1
-        done += STARTS_KEPT - len(results)
+            if counted:
+                report(0.6 * done / total, f"camera {c + 1}: first search {done % STARTS_KEPT + 1} of {STARTS_KEPT}")
+                done += 1
+            results.append(_search_h(grays[c], start, radii, SCALES[:2], anchor[c], lim[c], k, bright[c]))
+        if counted:
+            done += STARTS_KEPT - len(results)
         if results:
             ref[c] = max(results, key=lambda r: r[1])[0]
+
+    for c in ref:                                                   # bright wires first; whether they are dark is only told well
+        first_search(c, True)                                       # where the model lies on them, so the search runs once more then
+        if not wires_bright(grays[c], homography_from(ref[c]), radii, ks[c]):
+            bright[c] = False
+            first_search(c, False)
     for k, (sigma, step0, step1) in enumerate(SCALES):
         report(0.6 + 0.4 * k / len(SCALES), f"fine adjustment {k + 1} of {len(SCALES)}")
-        emaps = {c: edge_map(cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY), sigma * ks[c], ks[c]) for c in frames if c in ref}
+        emaps = {c: wire_map(grays[c], sigma * ks[c], ks[c], bright[c]) for c in ref}
         step = step0
         while step >= step1:
             improved = False
@@ -256,7 +288,8 @@ def calibrate(model, frames, progress=None, limit=None):
     scores = {}
     for c in ref:
         k = _scale(frames[c])
-        emap = edge_map(cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY), 2.5 * k, k)
+        gray = cv2.cvtColor(frames[c], cv2.COLOR_BGR2GRAY)
+        emap = wire_map(gray, 2.5 * k, k, wires_bright(gray, homography_from(ref[c]), radii, k))
         scores[c] = (score(emap, model.H[c], model.radii), score(emap, homography_from(ref[c]), radii))
     report = {"moved_px": {str(c): round(v, 2) for c, v in moves.items()},
               "score_before_after": {str(c): [round(a, 2), round(b, 2)] for c, (a, b) in scores.items()},
