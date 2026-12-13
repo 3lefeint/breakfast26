@@ -174,8 +174,8 @@ def test_the_fit_starts_from_other_sizes_of_the_model_too(monkeypatch):
     started = []
     corners = np.array([board_pt(170, a) for a in (9, 99, 189, 279)])
     monkeypatch.setattr(calibration, "score", lambda emap, H, radii: -float(np.abs(calibration.project(H, corners) - target).mean()))
-    monkeypatch.setattr(calibration, "edge_map", lambda gray, sigma, k=1.0: gray)
-    monkeypatch.setattr(calibration, "_search_h", lambda gray, start, radii, scales, anchor=None, limit=None, k=1.0: (started.append(start) or (start, 0.0)))
+    monkeypatch.setattr(calibration, "wire_map", lambda gray, sigma, k=1.0, bright=True: gray)
+    monkeypatch.setattr(calibration, "_search_h", lambda gray, start, radii, scales, anchor=None, limit=None, k=1.0, bright=True: (started.append(start) or (start, 0.0)))
     frames = {0: np.zeros((600, 800, 3), np.uint8)}
     try:
         calibration.fit(frames, {0: ref}, {170.0: 170.0, 162.0: 162.0, 107.0: 107.0, 99.0: 99.0})
@@ -249,3 +249,48 @@ def test_the_worker_sets_up_first_when_there_is_no_model(tmp_path, monkeypatch):
     with pytest.raises(Stop):                                      # a model exists: no setup
         worker.run({"model": str(model_file)}, Out())
     assert calls == []
+
+
+WIRES = {170.0: 170.0, 162.0: 160.5, 107.0: 107.0, 99.0: 97.5}          # where the ring wires of the drawn board are (mm): rings 9.5 mm wide
+
+
+def board_with_wires(bright_wires):
+    """A board seen from the front, 800 x 600 at 1.6 px/mm, drawn four times larger and shrunk: light and dark fields, duller rings,
+    the black number ring outside 170 mm and wires 0.65 mm thick at `WIRES`. Bright wires have a dark band of 1 mm on the inner side of
+    every ring wire, as under the board light; dark wires (a dim picture) have none."""
+    s = 4 * 1.6
+    img = np.full((2400, 3200), 15, np.uint8)
+    pt = lambda r, a: [int(round(1600 + r * math.sin(math.radians(a)) * s)), int(round(1200 - r * math.cos(math.radians(a)) * s))]
+    bounds = (15.9, WIRES[99.0], WIRES[107.0], WIRES[162.0], WIRES[170.0])
+    for k in range(20):
+        for i, (r0, r1) in enumerate(zip(bounds, bounds[1:])):
+            ring = i in (1, 3)
+            shade = (70 if k % 2 == 0 else 150) if ring else (40 if k % 2 == 0 else 200)
+            a = np.linspace(18 * k - 9, 18 * k + 9, 12)
+            cv2.fillPoly(img, [np.array([pt(r0, x) for x in a] + [pt(r1, x) for x in a[::-1]], np.int32)], shade)
+    wire, width = (230, 0.65) if bright_wires else (10, 0.65)
+    for r in WIRES.values():
+        if bright_wires:
+            cv2.circle(img, (1600, 1200), int(round((r - 0.83) * s)), 20, max(1, int(round(1.0 * s))))
+        cv2.circle(img, (1600, 1200), int(round(r * s)), wire, max(1, int(round(width * s))))
+    for k in range(20):
+        cv2.line(img, pt(15.9, 9 + 18 * k), pt(WIRES[170.0], 9 + 18 * k), wire, max(1, int(round(width * s))))
+    small = cv2.resize(img, (800, 600), interpolation=cv2.INTER_AREA)
+    return cv2.cvtColor(small, cv2.COLOR_GRAY2BGR)
+
+
+@pytest.mark.parametrize("bright_wires", [True, False])
+def test_the_fit_puts_the_rings_on_the_wires_not_on_the_edges_next_to_them(bright_wires):
+    """Next to a bright wire the dark band on its inner side and the black number ring are stronger edges than the wire: the fit must
+    still put every ring on the middle of its wire, also with dark wires in a dim picture."""
+    frame = board_with_wires(bright_wires)
+    c = (1600 - 1.5) / 4, (1200 - 1.5) / 4                                     # the center of the drawing in the shrunk picture
+    true = np.array([[c[0] + 170.0 * math.sin(math.radians(a)) * 1.6, c[1] - 170.0 * math.cos(math.radians(a)) * 1.6] for a in (9, 99, 189, 279)])
+    nominal = {170.0: 170.0, 162.0: 162.0, 107.0: 107.0, 99.0: 99.0}
+    start = true + [[3.0, -2.0], [-2.0, 2.0], [2.0, 3.0], [-3.0, -1.0]]
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    assert calibration.wires_bright(gray, calibration.homography_from(true), nominal) is bright_wires
+    ref, radii = calibration.fit({0: frame}, {0: start}, nominal)
+    assert float(np.abs(np.array(ref[0]) - true).max()) < 0.6                   # the outer double wire: about a third of a mm
+    for r in (162.0, 107.0, 99.0):
+        assert abs(radii[r] - WIRES[r]) < 0.4, radii
