@@ -1,12 +1,15 @@
 <script>
   import { t } from '../../lib/i18n.js';
   // Manual adjustment of the board model, as the calibration page of the first tests had it: 17 points per camera (the center and the
-  // crossings of the four sector wires with the four outer rings) are dragged onto what they belong to; the model (a homography per
+  // crossings of the four sector wires with the four outer rings) are dragged onto what they belong to; with "Snap to the wires" a point
+  // let go snaps onto the middle of its wire (Shift held while dragging places it freely), with "Eight wires" four more wires get points
+  // (33 in all); the model (a homography per
   // camera and the ring radii) is fitted to all of them again when a point is let go and the rings and wires are redrawn. A magnifier shows
   // the spot while dragging, the picture can be zoomed (wheel, buttons) and moved. Save makes the worker use the model (the previous
   // one is kept and can be taken back).
   import { onMount } from 'svelte';
   import { apiJson } from '../../lib/api.js';
+  import Toggle from '../../lib/components/Toggle.svelte';
   import { ringPath, wirePath } from '../../lib/boardModel.js';
 
   let { onclose = () => {} } = $props();
@@ -16,7 +19,12 @@
   const LOUPE_ZOOM = 12;
   const RINGS = [170, 162, 107, 99, 15.9, 6.35];
   const WIRES = Array.from({ length: 20 }, (_, k) => 9 + 18 * k);
-  const WIRE_NAMES = { 9: '20 | 1', 99: '6 | 10', 189: '3 | 19', 279: '11 | 14' };
+  const WIRE_NAMES = { 9: '20 | 1', 45: '18 | 4', 99: '6 | 10', 135: '15 | 2', 189: '3 | 19', 225: '7 | 16', 279: '11 | 14', 315: '9 | 12' };
+  const SNAPPED = {
+    wire: () => t('Snapped onto the wire.'),
+    edge: () => t('No wire found: snapped onto the edge between the fields.'),
+    none: () => t('Nothing found: the point stays where it was dropped.'),
+  };
 
   let state = $state(null);
   let cam = $state(0);
@@ -27,6 +35,8 @@
   let stamp = $state(Date.now());
   let message = $state('');
   let saving = $state(false);
+  let snapOn = $state(false);       // not kept: every visit starts with snapping off
+  let eight = $state(false);        // the points of the wires 18|4, 15|2, 7|16 and 9|12; not kept either
   let svg = $state(null);
   let nudge = null;
   let canvas = $state(null);
@@ -63,10 +73,13 @@
 
   const width = $derived(state?.sizes?.[String(cam)]?.[0] ?? state?.size?.[0] ?? 800);
   const height = $derived(state?.sizes?.[String(cam)]?.[1] ?? state?.size?.[1] ?? 600);
-  const points = $derived(state?.points?.[String(cam)] ?? {});
+  const allPoints = $derived(state?.points?.[String(cam)] ?? {});
+  const extra = $derived(new Set((state?.targets ?? []).filter((x) => x.extra).map((x) => x.id)));
   const flat = $derived(state?.H?.[String(cam)]?.flat() ?? null);
   const scale = $derived(svg ? svg.getBoundingClientRect().width / view.w : 1);       // screen pixels per picture pixel
   const edited = $derived(state?.edited?.[String(cam)] ?? []);
+  // The points of the four wires in between show with "Eight wires", and once they were moved (they count in the fit then).
+  const points = $derived(Object.fromEntries(Object.entries(allPoints).filter(([id]) => eight || !extra.has(id) || edited.includes(id))));
   const anyEdited = $derived(!!state?.dirty || Object.values(state?.edited ?? {}).some((l) => l.length));
   let auto = $state(null);          // the status of the automatic fit while it runs: { fraction, text }
 
@@ -123,7 +136,7 @@
     if (drag && drag.pid === e.pointerId) {
       const d = drag;
       drag = null;
-      await commit(d.id, d.cur);
+      await commit(d.id, d.cur, snapOn && !e.shiftKey);
     }
     if (pan && pan.pid === e.pointerId) pan = null;
   }
@@ -132,13 +145,14 @@
     const [x, y] = toImage(e);
     zoomAt(e.deltaY < 0 ? 1.25 : 1 / 1.25, x, y);
   }
-  async function commit(id, xy) {
-    const res = await apiJson('POST', '/api/detection/model/move', { cam, id, xy });
+  async function commit(id, xy, snap = false) {
+    const res = await apiJson('POST', '/api/detection/model/move', { cam, id, xy, snap });
     if (res.error) { message = t(res.error); return; }
+    if (snap) message = SNAPPED[res.snapped ?? 'none']();
     await load(res);
   }
   function key(e) {
-    if (!selected) return;
+    if (!selected || !points[selected]) return;
     const step = e.shiftKey ? 3 : 0.25;
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
     if (!d) return;
@@ -217,6 +231,13 @@
 <div class="adjust">
   <p class="hint">{t('Drag a point onto what it belongs to: the center and the crossings of the wires 20|1, 6|10, 3|19 and 11|14 with the four outer rings. A touch picks the nearest point; the magnifier shows the spot. Scroll wheel or + and − zoom, dragging the image moves it, arrow keys nudge the chosen point.')}</p>
 
+  <div class="snap">
+    <Toggle bind:checked={snapOn} label={t('Snap to the wires')} wide />
+    {#if snapOn}<p class="hint">{t('A point you let go snaps onto the middle of its wire; hold Shift while dragging to place it freely. The arrow keys never snap.')}</p>{/if}
+    <Toggle bind:checked={eight} label={t('Eight wires')} wide />
+    {#if eight}<p class="hint">{t('The wires 18|4, 15|2, 7|16 and 9|12 get points too. They count once you have moved them.')}</p>{/if}
+  </div>
+
   <div class="bar">
     {#each [0, 1, 2] as c (c)}
       <button type="button" class="chip" class:on={cam === c} onclick={() => { cam = c; selected = null; fit(); }}>{t('Camera')} {c + 1}</button>
@@ -286,6 +307,8 @@
   .warn { color: var(--yellow, #e0a73a); margin: 0; font-size: 0.85rem; }
   .bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
   .gap { flex: 1; }
+  .snap { display: flex; flex-direction: column; gap: 0.2rem; }
+  .snap :global(.option-row) { margin-bottom: 0; }
   .progress { display: flex; align-items: center; gap: 0.8rem; }
   .progress .track { flex: 1; height: 10px; border-radius: 5px; background: var(--glass); border: 1px solid var(--glass-border); overflow: hidden; }
   .progress .fill { height: 100%; background: var(--accent); transition: width 0.4s; }

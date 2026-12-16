@@ -201,19 +201,21 @@ def reference_points(model):
 
 RING_IDS = (162.0, 107.0, 99.0)             # fitted radii; the outer double ring (170) stays the reference
 POINT_RINGS = (170.0, 162.0, 107.0, 99.0)
+EXTRA_ANGLES = (45, 135, 225, 315)          # wires 18|4, 15|2, 7|16, 9|12: the points of "eight wires" in between
 
 
 def targets():
-    """The 17 points per camera: the center and the crossings of the four sector wires (20|1, 6|10, 3|19, 11|14) with the four outer rings."""
-    out = [{"id": "center", "r": 0.0, "a": 0}]
+    """The 33 points per camera: the center and the crossings of the eight sector wires 20|1, 18|4, 6|10, 15|2, 3|19, 7|16, 11|14 and
+    9|12 with the four outer rings. The points on the four wires in between are `extra`: the fit takes them only once they were moved."""
+    out = [{"id": "center", "r": 0.0, "a": 0, "extra": False}]
     for r in POINT_RINGS:
-        for a in ANGLES:
-            out.append({"id": f"{r:g}@{a}", "r": r, "a": a})
+        for a in sorted(ANGLES + EXTRA_ANGLES):
+            out.append({"id": f"{r:g}@{a}", "r": r, "a": a, "extra": a in EXTRA_ANGLES})
     return out
 
 
 def model_points(model):
-    """Where a model puts the 17 points in every camera's picture: {camera: {id: [x, y]}} in pixels."""
+    """Where a model puts the 33 points in every camera's picture: {camera: {id: [x, y]}} in pixels."""
     pts = {}
     for c in model.cams:
         pts[c] = {}
@@ -228,13 +230,18 @@ def _project(Hm, r, deg):
     return v[:2] / v[2]
 
 
-def fit_points(points, model):
+def fit_points(points, model, edited=None):
     """The board model that fits the clicked points best: one homography per camera and one effective radius per ring (shared by all
     cameras), least squares on the pixel error (Levenberg-Marquardt), started from `model`. `points`: {camera: {id: [x, y]}}.
-    Returns (new model, report with rms and max error per camera, the radii and warnings about unusual radii)."""
+    `edited`: {camera as text: [ids moved by hand]}; with it an extra point counts only once it was moved (where the model put it, it
+    would only hold the fit to the model it came from). Returns (new model, report with rms and max error per camera, the radii and
+    warnings about unusual radii)."""
     tg = {t["id"]: t for t in targets()}
     cams = list(model.cams)
-    data = {c: [(tg[i]["r"], tg[i]["a"], xy) for i, xy in points[c].items() if xy and i in tg] for c in cams}
+
+    def counts(c, i):
+        return i in tg and (edited is None or not tg[i]["extra"] or i in edited.get(str(c), ()))
+    data = {c: [(tg[i]["r"], tg[i]["a"], xy) for i, xy in points[c].items() if xy and counts(c, i)] for c in cams}
     H0 = {c: model.H[c] / model.H[c][2, 2] for c in cams}
 
     def unpack(x):
