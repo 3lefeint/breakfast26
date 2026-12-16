@@ -11,6 +11,7 @@ The pixel values below were tuned on pictures 800 pixels wide. Every function ta
 nothing changes.
 """
 import functools
+import logging
 import math
 import statistics
 
@@ -19,6 +20,8 @@ import numpy as np
 
 from breakfast.dartboard import SEGMENT_ORDER
 from breakfast.detection.geometry import R_OUT
+
+log = logging.getLogger("breakfast.detection")
 
 THRESHOLD = 10              # gray-level difference that counts as changed
 CLOSE = (5, 25)             # closing kernel (width, height) that joins the parts of one dart
@@ -411,6 +414,21 @@ def _fuse_weighted(items):
     return (float(x[0]), float(x[1])), float(math.sqrt(np.trace(cov) / 2)), len(keep)
 
 
+def _unanimous(model, points, x, y):
+    """When at least two cameras put the dart in one field and the fused point (x, y) lies in another, the cameras' field counts
+    and the camera point closest to (x, y) becomes the position, so field and position match: the median per axis can be a
+    point no camera saw; each such dart is logged. Returns (x, y, field)."""
+    field = model.field(x, y)
+    fields = {model.field(*m) for m in points}
+    if len(points) < 2 or len(fields) != 1 or field in fields:
+        return x, y, field
+    best = min(points, key=lambda m: math.dist(m, (x, y)))
+    agreed = fields.pop()
+    log.info("all %d cameras put the dart in %s, the median (%.1f, %.1f) lies in %s: %s counts at (%.1f, %.1f); camera points %s",
+             len(points), agreed, x, y, field, agreed, best[0], best[1], ", ".join(f"({m[0]:.1f}, {m[1]:.1f})" for m in points))
+    return float(best[0]), float(best[1]), agreed
+
+
 def locate(model, befores, afters, min_cams=1, masks=None, exclude=None, need_line=False):
     """The new dart between two picture sets (camera -> prepared picture). Returns a dict with `x`, `y` (mm), `field`, the
     `sigma` of the position, `margin` (distance to the nearest field boundary), `cams` (cameras that saw it), `off` (cameras
@@ -418,7 +436,8 @@ def locate(model, befores, afters, min_cams=1, masks=None, exclude=None, need_li
     replaces the areas of the board model: the parts of a picture to look at. `exclude` (a board point in mm): in every camera the
     blob at that point is left out, and `need_line` takes only blobs with a shaft line (see `explain_tip`).
     A camera takes its tip moved along the shaft (`_extend`) only where that puts it closer to the mean of the other cameras' tips than
-    the tip at the shaft end: on its own the extension overshoots as often as it helps."""
+    the tip at the shaft end: on its own the extension overshoots as often as it helps.
+    The field is that of the median per axis, unless all cameras put the dart in one other field (`_unanimous`)."""
     found = {}
     masks = masks or model.masks
     for cam in model.cams:
@@ -454,10 +473,10 @@ def locate(model, befores, afters, min_cams=1, masks=None, exclude=None, need_li
     fx = statistics.median(m[0] for m, _ in hits)
     fy = statistics.median(m[1] for m, _ in hits)
     _, sigma, used = _fuse_weighted(hits)
-    field = model.field(fx, fy)
+    x, y, field = _unanimous(model, [m for m, _ in pts], fx, fy)
     # A dart off the board is only close to the outer edge of the double ring; the wires do not run out there.
-    margin = abs(math.hypot(fx, fy) - model.radii[170.0]) if field == "0" else model.edge_distance(fx, fy)
-    return {"x": fx, "y": fy, "field": field, "sigma": sigma, "margin": margin,
+    margin = abs(math.hypot(x, y) - model.radii[170.0]) if field == "0" else model.edge_distance(x, y)
+    return {"x": x, "y": y, "field": field, "sigma": sigma, "margin": margin,
             "cams": len(pts), "off": off, "agree": agree, "spread": spread, "used": used, "median": [fx, fy], "tips": tips}
 
 
