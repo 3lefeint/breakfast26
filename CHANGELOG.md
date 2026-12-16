@@ -14,6 +14,11 @@
 - Dart detection: an "Eight wires" switch in the fine adjustment gives the wires 18|4, 15|2, 7|16 and 9|12 points too. (#232)
 
 ### Changed
+- Darts on the board are a small dot at the exact spot with the number or avatar in a badge beside it on a thin line; the
+  badges of a group point away from it and never cover a dot or another line. The single-player games show the dart number
+  in the badge instead of the points or the tick. (#255)
+- The correction board shows the darts of the turn as dots with their number, the dart being corrected with a ring; on
+  the bull-off it shows the other players' darts with their avatar. (#255)
 - Dart detection: auto calibrate looks for the board anew in every camera's picture instead of starting from the old
   calibration, so it also works after a camera was swapped or moved; it takes the direction of the 20 from the old
   calibration and asks for a click on the 20 where that does not fit. (#231)

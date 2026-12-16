@@ -3,10 +3,15 @@
   // Fixes a misrecognized dart or enters one the board did not see: press the spot on the dartboard
   // (a magnifier shows it, the dart is stored where it is let go; a press next to the board is a
   // miss). Opened by tapping D1/D2/D3 on the live game views and from the finished views.
+  // `darts` ({ x, y, avatar }) are the darts of the turn, drawn as dots with their number (or the
+  // avatar); the one at `current` (by default the dart being corrected, null for none) gets a ring.
   import { api } from '../../lib/api.js';
   import DartBoard from '../../lib/components/DartBoard.svelte';
 
-  let { dartIndex, onClose, endpoint = '/api/elimination/correct-dart', title = null } = $props();
+  let { dartIndex, onClose, endpoint = '/api/elimination/correct-dart', title = null, darts = [], current = undefined } = $props();
+
+  let marks = $derived((darts || []).map((d, i) => (
+    { n: i + 1, x: d?.x ?? null, y: d?.y ?? null, avatar: d?.avatar || null, current: i === (current === undefined ? dartIndex : current) })));
 
   async function submit(field, point = null) {
     await api('POST', endpoint, { dart: dartIndex + 1, field, ...(point || {}) });
@@ -19,7 +24,7 @@
   <div class="modal-box">
     <div class="section-title">{title ?? t('Correct D{n}', { n: dartIndex + 1 })}</div>
 
-    <DartBoard onSelect={submit} loupe />
+    <DartBoard onSelect={submit} loupe small darts={marks} />
 
     <button class="btn btn-add" style="width:100%" onclick={onClose}>{t('Cancel')}</button>
   </div>

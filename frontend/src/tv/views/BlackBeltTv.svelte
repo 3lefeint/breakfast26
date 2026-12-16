@@ -19,8 +19,9 @@
   let { bb } = $props();
 
   let darts = $derived(bb.current_darts || []);
-  let markers = $derived((bb.round_darts?.[bb.player] || []).map((d, i) => (
-    { n: `${i}`, label: d.hit ? '✓' : '', x: d.x, y: d.y, color: bb.color, avatar: { name: bb.player, color: bb.color } })));
+  let turnDarts = $derived(bb.round_darts?.[bb.player] || []);
+  let markers = $derived(turnDarts.map((d, i) => (
+    { n: `${i}`, label: i + 1, x: d.x, y: d.y, color: bb.color, avatar: { name: bb.player, color: bb.color } })));
   let zones = $derived(bb.target === 25 ? [] : [{ n: bb.target, parts: ['double'], level: 'strong' }]);
   let attempt = $derived((bb.attempts?.length || 0) + 1);
 
@@ -126,7 +127,7 @@
 </LiveLayout>
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
+  <DartCorrectModal dartIndex={correctingIndex} darts={turnDarts} onClose={() => (correctingIndex = null)}
                     endpoint="/api/black-belt/correct-dart" />
 {/if}
 

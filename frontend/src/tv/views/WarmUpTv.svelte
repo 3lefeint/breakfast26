@@ -19,8 +19,9 @@
   let { wu } = $props();
 
   let darts = $derived(wu.current_darts || []);
-  let markers = $derived((wu.round_darts?.[wu.player] || []).map((d, i) => (
-    { n: `${i}`, label: d.hit ? '✓' : '', x: d.x, y: d.y, color: wu.color, avatar: { name: wu.player, color: wu.color } })));
+  let turnDarts = $derived(wu.round_darts?.[wu.player] || []);
+  let markers = $derived(turnDarts.map((d, i) => (
+    { n: `${i}`, label: i + 1, x: d.x, y: d.y, color: wu.color, avatar: { name: wu.player, color: wu.color } })));
   let zones = $derived(zonesFor(wu.target));
   let atThisField = $derived(wu.per_step?.[wu.position] ?? 0);
   let plainBull = $derived(wu.target.kind === 'bull' || wu.target.kind === 'eye');
@@ -120,7 +121,7 @@
 </LiveLayout>
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
+  <DartCorrectModal dartIndex={correctingIndex} darts={turnDarts} onClose={() => (correctingIndex = null)}
                     endpoint="/api/warm-up/correct-dart" />
 {/if}
 

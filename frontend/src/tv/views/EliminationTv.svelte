@@ -168,7 +168,7 @@
 </LiveLayout>
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)} />
+  <DartCorrectModal dartIndex={correctingIndex} darts={boardDarts} onClose={() => (correctingIndex = null)} />
 {/if}
 
 <style>

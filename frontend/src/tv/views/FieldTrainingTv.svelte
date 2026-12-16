@@ -20,8 +20,9 @@
 
   let isBull = $derived(ft.field === 25);
   let darts = $derived(ft.current_darts || []);
-  let markers = $derived((ft.round_darts?.[ft.player] || []).map((d, i) => (
-    { n: `${i}`, label: d.points, x: d.x, y: d.y, color: ft.color, avatar: { name: ft.player, color: ft.color } })));
+  let turnDarts = $derived(ft.round_darts?.[ft.player] || []);
+  let markers = $derived(turnDarts.map((d, i) => (
+    { n: `${i}`, label: i + 1, x: d.x, y: d.y, color: ft.color, avatar: { name: ft.player, color: ft.color } })));
   let progress = $derived(Math.min(100, (ft.thrown / ft.darts) * 100));
   let lastTurns = $derived([...(ft.turn_points || [])].slice(-8).reverse());
   // The turn counts only the darts that are left, the last one may have fewer than three.
@@ -133,7 +134,7 @@
 </LiveLayout>
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
+  <DartCorrectModal dartIndex={correctingIndex} darts={turnDarts} onClose={() => (correctingIndex = null)}
                     endpoint="/api/field-training/correct-dart" />
 {/if}
 

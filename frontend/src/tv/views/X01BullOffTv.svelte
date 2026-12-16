@@ -115,10 +115,10 @@
 </LiveLayout>
 
 {#if correcting}
-  <DartCorrectModal dartIndex={0} onClose={() => (correcting = false)} endpoint="/api/x01/correct-dart" />
+  <DartCorrectModal dartIndex={0} darts={markers} current={null} onClose={() => (correcting = false)} endpoint="/api/x01/correct-dart" />
 {/if}
 {#if correctingLast != null}
-  <DartCorrectModal dartIndex={correctingLast} onClose={() => (correctingLast = null)} endpoint="/api/x01/correct-last-dart" />
+  <DartCorrectModal dartIndex={correctingLast} darts={markers} current={null} onClose={() => (correctingLast = null)} endpoint="/api/x01/correct-last-dart" />
 {/if}
 
 <style>

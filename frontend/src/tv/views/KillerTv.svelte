@@ -41,7 +41,7 @@
   let thrower = $derived((killer.players || []).find((p) => p.name === killer.last_turn?.player) || null);
   let markers = $derived(preGame
     ? (lastThrow ? [{ n: 1, x: lastThrow.x, y: lastThrow.y, color: thrower?.color, ring: thrower?.ring, avatar: thrower ? { name: thrower.name, color: thrower.color } : null }] : [])
-    : darts.map((d, i) => ({ n: i + 1, x: d.x, y: d.y, color: me?.color, ring: me?.ring, avatar: me ? { name: me.name, color: me.color } : null })));
+    : darts.map((d, i) => ({ n: i + 1, label: i + 1, x: d.x, y: d.y, color: me?.color, ring: me?.ring, avatar: me ? { name: me.name, color: me.color } : null })));
   let events = $derived(killer.turn_events || []);
   let livesMax = $derived(killer.lives_max || 3);
   let correctingIndex = $state(null);
@@ -175,11 +175,11 @@
 </LiveLayout>
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
+  <DartCorrectModal dartIndex={correctingIndex} {darts} onClose={() => (correctingIndex = null)}
                     endpoint="/api/killer/correct-dart" />
 {/if}
 {#if enteringDart}
-  <DartCorrectModal dartIndex={0} title={t('Enter a dart')} onClose={() => (enteringDart = false)}
+  <DartCorrectModal dartIndex={0} darts={markers} current={null} title={t('Enter a dart')} onClose={() => (enteringDart = false)}
                     endpoint="/api/killer/throw-dart" />
 {/if}
 

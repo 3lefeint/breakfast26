@@ -205,7 +205,7 @@
 </LiveLayout>
 
 {#if boardOpen}
-  <DartCorrectModal dartIndex={selectedDartNum - 1} endpoint={correctEndpoint} onClose={() => (boardOpen = false)} />
+  <DartCorrectModal dartIndex={selectedDartNum - 1} darts={boardDarts} endpoint={correctEndpoint} onClose={() => (boardOpen = false)} />
 {/if}
 
 <style>

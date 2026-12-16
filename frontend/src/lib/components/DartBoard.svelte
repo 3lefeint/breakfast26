@@ -6,14 +6,17 @@
   // With `loupe` a pressed board shows a magnified piece around the finger above it and the
   // dart is placed where the press is let go.
   // With `readonly` it only displays `darts` ({ n, x, y }, unit = outer edge
-  // of the double ring, y up) as numbered markers.
+  // of the double ring, y up): each dart is a small dot at its spot, its number sits in a badge beside
+  // it on a thin leader line. With `small` (the correction board) the darts are dots with a small
+  // number, and the one with `current` gets a highlighted ring.
   import { SEGMENT_ORDER, RINGS_MM, fieldAtMm } from '../dartboard.js';
+  import { placeBadges } from '../dartMarkers.js';
   import AvatarArt from './AvatarArt.svelte';
 
   // Optional extras for games that play on the board: a dart can carry its own `color` (and a
   // `ring` of { color, dash } to tell players of similar colors apart, and a `label` instead of the
-  // number, or `dot` for a small dot, `scored` makes it the accent color, or `avatar` ({ name, color })
-  // to show the avatar of the player with the `label` in its center), `highlight` marks the
+  // number, or `dot` for a small dot without a badge, `scored` makes it the accent color, or `avatar`
+  // ({ name, color }) to show the avatar of the player in the badge, with the `label` in its center), `highlight` marks the
   // field of one number and dims the rest, `pointer` ({ angle, ms }) draws a needle from the
   // center that turns to `angle` degrees clockwise from the top in `ms` milliseconds.
   //
@@ -22,11 +25,20 @@
   // 'owned' (the field of a number that belongs to a player), 'danger' (a hit costs you, red
   // dashed) or 'dead' (darkened). `n` 25 and 50 are the outer bull and the bullseye.
   let { onSelect, disabled = false, readonly = false, loupe = false, darts = [], highlight = null, pointer = null,
-        zones = [] } = $props();
+        zones = [], small = false } = $props();
 
   const HALF = 200;           // viewBox is -200..200 on both axes
   const BOARD_R = 165;        // rendered radius of the double ring's outer edge
   const K = BOARD_R / RINGS_MM.DOUBLE_OUT;
+
+  // Dart markers, sizes in mm on the real board.
+  const DOT_R = 2.3 * K;
+  const BADGE_R = 10 * K;
+  const AVATAR_R = BADGE_R * 1.15;
+  const LEAD = 36 * K;
+  const EDGE = HALF - 4;      // a badge stays inside the picture
+  const TAG_R = 5;            // the small number of the correction board
+  const TAG_AVATAR_R = 7;
 
   let hover = $state('');
   let press = $state(null);   // while the board is pressed: { x, y } in mm (y down) and { px, py } in pixels inside the wrapper
@@ -77,6 +89,18 @@
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
     return 0.299 * r + 0.587 * g + 0.114 * b > 140 ? '#0c0c0f' : '#ffffff';
   }
+
+  // The darts with their badge (or small tag) placed: { d, px, py, bx, by, ux, uy, r }.
+  let placed = $derived.by(() => {
+    const list = darts.filter((d) => d.x != null && !d.dot);
+    if (!list.length) return [];
+    const pts = list.map((d) => [d.x * BOARD_R, -d.y * BOARD_R]);
+    const r = small ? (list.some((d) => d.avatar) ? TAG_AVATAR_R : TAG_R) : (list.some((d) => d.avatar) ? AVATAR_R : BADGE_R);
+    const len = small ? DOT_R + r + 3 : LEAD;
+    const spots = placeBadges(pts, { r, len, dotR: DOT_R, edge: EDGE });
+    return list.map((d, i) => ({ d, px: pts[i][0], py: pts[i][1], bx: spots[i].x, by: spots[i].y, ux: spots[i].ux, uy: spots[i].uy, r }));
+  });
+  let plainDots = $derived(darts.filter((d) => d.x != null && d.dot));
 
   const PARTS = ['double', 'outerSingle', 'triple', 'innerSingle'];
 
@@ -189,26 +213,54 @@
         <circle r="9" />
       </g>
     {/if}
-    {#each darts.filter((d) => d.x != null) as d (d.n)}
+    {#each plainDots as d (d.n)}
       <g class="dart" style="transform: translate({d.x * BOARD_R}px, {-d.y * BOARD_R}px)">
-        {#if d.ring}
-          <circle class="dart-ring" r="16.5" style="stroke: {d.ring.color}" stroke-dasharray={d.ring.dash ? '5 3' : null} />
-        {/if}
-        {#if d.avatar}
-          {#if d.ring}
-            <circle class="dart-ring" r="15.5" style="stroke: {d.ring.color}" stroke-dasharray={d.ring.dash ? '5 3' : null} />
+        <circle class="dart-dot" class:scored={d.scored > 0} r="5" />
+      </g>
+    {/each}
+    {#if small}
+      {#each placed as m (m.d.n)}
+        <g class="mark tag" style="transform: translate({m.bx}px, {m.by}px)">
+          {#if m.d.avatar}
+            <circle class="avatar-back" r={m.r} />
+            <svg x={-(m.r - 1)} y={-(m.r - 1)} width={2 * (m.r - 1)} height={2 * (m.r - 1)} viewBox="-50 -50 100 100"><AvatarArt name={m.d.avatar.name} color={m.d.avatar.color} /></svg>
+          {:else}
+            <text class="tag-n">{m.d.label ?? m.d.n}</text>
           {/if}
-          <circle class="avatar-back" r="13" />
-          <svg x="-12" y="-12" width="24" height="24" viewBox="-50 -50 100 100"><AvatarArt name={d.avatar.name} color={d.avatar.color} /></svg>
-          {#if d.label != null && d.label !== ''}
-            <text class="avatar-n">{d.label}</text>
+        </g>
+      {/each}
+    {:else}
+      {#each placed as m (m.d.n)}
+        <g class="mark" style="transform: translate({m.px}px, {m.py}px)">
+          <line class="lead-back" x1={m.ux * (DOT_R + 1.5)} y1={m.uy * (DOT_R + 1.5)} x2={m.bx - m.px - m.ux * m.r} y2={m.by - m.py - m.uy * m.r} />
+          <line class="lead" x1={m.ux * (DOT_R + 1.5)} y1={m.uy * (DOT_R + 1.5)} x2={m.bx - m.px - m.ux * m.r} y2={m.by - m.py - m.uy * m.r} />
+        </g>
+      {/each}
+      {#each placed as m (m.d.n)}
+        <g class="mark badge" style="transform: translate({m.bx}px, {m.by}px)">
+          {#if m.d.ring}
+            <circle class="dart-ring" r={m.r + 3} style="stroke: {m.d.ring.color}" stroke-dasharray={m.d.ring.dash ? '5 3' : null} />
           {/if}
-        {:else if d.dot}
-          <circle class="dart-dot" class:scored={d.scored > 0} r="5" />
-        {:else}
-          <circle r="12" style={d.color ? `fill: ${d.color}` : null} />
-          <text class="dart-n" style={d.color ? `fill: ${labelColor(d.color)}` : null}>{d.label ?? d.n}</text>
+          {#if m.d.avatar}
+            <circle class="avatar-back" r={m.r} />
+            <svg x={-(m.r - 1.5)} y={-(m.r - 1.5)} width={2 * (m.r - 1.5)} height={2 * (m.r - 1.5)} viewBox="-50 -50 100 100"><AvatarArt name={m.d.avatar.name} color={m.d.avatar.color} /></svg>
+            {#if m.d.label != null && m.d.label !== ''}
+              <text class="avatar-n">{m.d.label}</text>
+            {/if}
+          {:else}
+            <circle class="badge-back" r={m.r} style={m.d.color ? `fill: ${m.d.color}` : null} />
+            <text class="dart-n" style={m.d.color ? `fill: ${labelColor(m.d.color)}` : null}>{m.d.label ?? m.d.n}</text>
+          {/if}
+        </g>
+      {/each}
+    {/if}
+    {#each placed as m (m.d.n)}
+      <g class="mark" style="transform: translate({m.px}px, {m.py}px)">
+        {#if small && m.d.current}
+          <circle class="current-ring" r={DOT_R + 5} />
         {/if}
+        <circle class="dot-halo" r={DOT_R + 1.1} />
+        <circle class="dot" class:current={small && m.d.current} r={DOT_R} />
       </g>
     {/each}
   </svg>
@@ -237,9 +289,18 @@
   .wires circle { stroke: rgba(255, 255, 255, 0.18); stroke-width: 0.6; pointer-events: none; }
   .dart { transition: transform 0.25s ease-out; pointer-events: none; }
   .dart circle { fill: var(--accent); stroke: #0c0c0f; stroke-width: 1.5; }
+  .mark { transition: transform 0.25s ease-out; pointer-events: none; }
+  .lead-back { stroke: #0c0c0f; stroke-width: 3; stroke-linecap: round; }
+  .lead { stroke: #fff; stroke-width: 1.2; stroke-linecap: round; }
+  .badge-back { fill: var(--accent); stroke: #0c0c0f; stroke-width: 1.5; }
   .dart-ring { fill: none; stroke-width: 3; }
-  .dart .avatar-back { fill: #0c0c0f; stroke: rgba(255, 255, 255, 0.85); stroke-width: 2; }
-  .avatar-n { fill: #fff; stroke: #0c0c0f; stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; font-size: 13px; font-weight: 900; text-anchor: middle; dominant-baseline: central; }
+  .avatar-back { fill: #0c0c0f; stroke: rgba(255, 255, 255, 0.85); stroke-width: 1.5; }
+  .avatar-n { fill: #fff; stroke: #0c0c0f; stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; font-size: 12px; font-weight: 900; text-anchor: middle; dominant-baseline: central; }
+  .dot-halo { fill: #fff; }
+  .dot { fill: #0c0c0f; }
+  .dot.current { fill: var(--accent); }
+  .current-ring { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 3 2; }
+  .tag-n { fill: #fff; stroke: #0c0c0f; stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; font-size: 11px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
   .dart .dart-dot { fill: rgba(255, 255, 255, 0.7); stroke-width: 1; opacity: 0.8; }
   .dart .dart-dot.scored { fill: var(--accent); }
   .dim { fill: rgba(8, 8, 12, 0.45); pointer-events: none; }
@@ -254,6 +315,6 @@
   .pointer line { stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
   .pointer path { fill: var(--accent); stroke: #0c0c0f; stroke-width: 1.5; stroke-linejoin: round; }
   .pointer circle { fill: var(--accent); stroke: #0c0c0f; stroke-width: 2; }
-  .dart-n { fill: #0c0c0f; font-size: 14px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+  .dart-n { fill: #0c0c0f; font-size: 12px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
   .hover-label { margin-top: 0.3rem; font-size: 0.85rem; color: var(--muted); min-height: 1.2em; }
 </style>
