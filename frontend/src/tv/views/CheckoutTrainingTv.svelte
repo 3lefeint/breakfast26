@@ -22,7 +22,7 @@
   let live = $derived(co.live);
   let darts = $derived(co.round_darts?.[co.player] || []);
   let markers = $derived(darts.map((d, i) => (
-    { n: `${i}`, label: d.points, x: d.x, y: d.y, color: co.color, avatar: { name: co.player, color: co.color } })));
+    { n: `${i}`, label: i + 1, x: d.x, y: d.y, color: co.color, avatar: { name: co.player, color: co.color } })));
   let shown = $derived(live && live.state === 'open' ? live.rest : (live && live.state === 'finished' ? 0 : co.score));
   let route = $derived(co.show_route ? (live && live.state === 'open' && co.rest_route ? co.rest_route : co.route) : null);
   let progress = $derived(Math.min(100, ((co.attempt - 1) / co.attempts) * 100));
@@ -138,7 +138,7 @@
 </LiveLayout>
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
+  <DartCorrectModal dartIndex={correctingIndex} {darts} onClose={() => (correctingIndex = null)}
                     endpoint="/api/checkout-training/correct-dart" />
 {/if}
 

@@ -65,7 +65,7 @@
 {/if}
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
+  <DartCorrectModal dartIndex={correctingIndex} darts={lastDarts} onClose={() => (correctingIndex = null)}
                     endpoint="/api/killer/correct-last-dart" />
 {/if}
 

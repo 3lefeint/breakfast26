@@ -97,7 +97,7 @@
 </div>
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
+  <DartCorrectModal dartIndex={correctingIndex} darts={lastDarts} onClose={() => (correctingIndex = null)}
                     endpoint="/api/x01/correct-last-dart" />
 {/if}
 {/if}

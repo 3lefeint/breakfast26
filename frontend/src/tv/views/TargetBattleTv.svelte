@@ -204,7 +204,7 @@
 </LiveLayout>
 
 {#if correctingIndex != null}
-  <DartCorrectModal dartIndex={correctingIndex} onClose={() => (correctingIndex = null)}
+  <DartCorrectModal dartIndex={correctingIndex} darts={tb.round_darts?.[me?.name] || []} onClose={() => (correctingIndex = null)}
                     endpoint="/api/target-battle/correct-dart" />
 {/if}
 
