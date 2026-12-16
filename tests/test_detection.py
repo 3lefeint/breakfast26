@@ -407,6 +407,30 @@ def test_the_field_comes_from_the_median_of_the_cameras_not_from_the_weighted_fu
     assert near[0] - 0.05 <= result["y"] <= near[1] + 0.05 and result["used"] == 3
 
 
+def test_the_field_all_cameras_agree_on_counts_when_the_median_lies_in_another(caplog):
+    # like a recorded case: all three cameras put the dart in S10, x from one and y from another give a point in T10
+    pts = [(94.3, -29.0), (90.6, -32.6), (104.6, -47.3)]
+    with caplog.at_level("INFO", logger="breakfast.detection"):
+        assert detector._unanimous(model(), pts, 94.3, -32.6) == (94.3, -29.0, "S10")
+    assert "all 3 cameras put the dart in S10, the median (94.3, -32.6) lies in T10" in caplog.text
+
+
+def test_two_cameras_in_one_triple_count_the_triple_even_when_their_midpoint_falls_inside_the_ring():
+    a, b = [(99.8 * math.sin(math.radians(d)), 99.8 * math.cos(math.radians(d))) for d in (-8.8, 8.8)]
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    assert model().field(*mid) == "S20"
+    assert detector._unanimous(model(), [a, b], *mid)[2] == "T20"
+
+
+@pytest.mark.parametrize("pts", [[(94.3, -29.0), (90.6, -32.6), (104.6, -47.3), (195.0, 0.0)],   # one camera off the board
+                                 [(94.3, -29.0), (98.5, -32.6)],                                   # the cameras disagree
+                                 [(94.3, -29.0)]])                                                 # one camera only
+def test_the_median_stays_when_the_cameras_do_not_agree_on_one_field(pts, caplog):
+    with caplog.at_level("INFO", logger="breakfast.detection"):
+        assert detector._unanimous(model(), pts, 94.3, -32.6) == (94.3, -32.6, "T10")
+    assert caplog.text == ""
+
+
 def test_a_dart_that_only_two_cameras_saw_is_marked_uncertain_even_in_the_middle_of_a_field():
     for cameras, uncertain in ((3, False), (2, True)):
         tr = BoardTracker(model(), Settings())

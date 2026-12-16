@@ -36,6 +36,8 @@
 - The "Mark" button in the X01 and Elimination TV views; the Stream Deck action stays. (#227)
 
 ### Fixed
+- Dart detection: when all cameras put a dart in the same field, that field counts, also where the point fused from
+  them lies in another. Each time this happens, a line is written to the log. (#247)
 - Dart detection: auto calibrate no longer reports a board that is clearly in the picture as not found. (#250)
 - Dart detection: the first setup opens the cameras chosen by USB port. (#231)
 - Dart detection: auto calibrate puts the rings on the middle of the wires instead of on the strongest edge next to them,
