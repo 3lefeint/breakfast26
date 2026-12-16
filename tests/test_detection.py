@@ -320,11 +320,11 @@ def test_the_calibration_reports_its_progress():
     assert "camera 1" in steps[0][1] and "fine adjustment" in steps[-1][1]
 
 
-def test_the_17_points_fit_back_to_the_same_model_and_follow_a_moved_point():
+def test_the_points_fit_back_to_the_same_model_and_follow_a_moved_point():
     from breakfast.detection import calibration
     m = model()
     pts = calibration.model_points(m)
-    assert len(pts[0]) == 17 and "center" in pts[0] and "99@189" in pts[2]
+    assert len(pts[0]) == 33 and "center" in pts[0] and "99@189" in pts[2]
     same, report = calibration.fit_points(pts, m)
     assert max(report["rms_px"].values()) < 0.05 and abs(same.to_pixel(1, 30, 40)[0] - m.to_pixel(1, 30, 40)[0]) < 0.2
     pts[0]["162@99"] = [pts[0]["162@99"][0] + 5, pts[0]["162@99"][1]]           # one point pulled 5 px away: the fit stays close to all the others

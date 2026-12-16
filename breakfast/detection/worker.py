@@ -22,6 +22,7 @@ from breakfast.detection import boardsearch, calibration, debug, detector, devic
 from breakfast.detection.cameras import CameraGroup
 from breakfast.detection.clips import ClipRecorder
 from breakfast.detection.geometry import BASE_WIDTH, BoardModel
+from breakfast.detection.snap import snap as snap_point
 from breakfast.detection.planeheight import Estimator
 from breakfast.detection.tracker import BoardTracker, Settings
 
@@ -79,7 +80,7 @@ class Worker:
         self.busy = None                # name of a long job (calibration)
         self.progress = None            # {fraction, text} of that job
         self.pending = None             # auto calibrate waits for a click on the 20: {H, need, frames, preview}
-        self.points = None              # the 17 points per camera of the adjustment page, {camera: {id: [x, y]}}
+        self.points = None              # the 33 points per camera of the adjustment page, {camera: {id: [x, y]}}
         self.edited = {}                # camera -> ids of the points that were moved by hand
         self.dirty = False              # the points hold an automatic fit that has not been saved yet
         self.notes = []                 # results of jobs, newest last
@@ -354,7 +355,7 @@ class Worker:
         self.note(f"Dart not counted, entered as {field}")
         return True
 
-    # ------------------------------------------------------------------ manual adjustment (the 17 points per camera)
+    # ------------------------------------------------------------------ manual adjustment (the 33 points per camera)
 
     def _signature(self):
         """What identifies the model in use: the points of the page belong to it (after a restart they are only taken back if it is the same)."""
@@ -384,6 +385,7 @@ class Worker:
             if d["sig"] == self._signature():
                 self.points = {int(c): p for c, p in d["points"].items()}
                 self.edited = d["edited"]
+                self._complete_points()
                 return
         except (OSError, ValueError, KeyError):
             pass
@@ -391,30 +393,60 @@ class Worker:
         kept = calibration.kept_points(self.store, self.model)          # a calibration taken back for its size: its own points
         if kept:
             for c, (points, edited) in kept.items():
-                self.points[c], self.edited[str(c)] = points, list(edited)
+                self.points[c], self.edited[str(c)] = dict(points), list(edited)
+            self._complete_points()
             self._save_points()
 
+    def _complete_points(self):
+        """Points saved before there were 33 (or a camera without any) get the missing ones where the model in use puts them."""
+        for c, pts in calibration.model_points(self.model).items():
+            have = self.points.setdefault(c, {})
+            for pid, xy in pts.items():
+                have.setdefault(pid, xy)
+            self.edited.setdefault(str(c), [])
+
     def adjustment(self):
-        """What the adjustment page needs: the 17 points of every camera, which of them were moved by hand, the model fitted to them
+        """What the adjustment page needs: the 33 points of every camera, which of them were moved by hand, the model fitted to them
         (a homography per camera, the ring radii) and how well it fits."""
         self._ensure_points()
-        fitted, report = calibration.fit_points(self.points, self.model)
+        fitted, report = calibration.fit_points(self.points, self.model, self.edited)
         return {"size": list(self.model.sizes[self.model.cams[0]]), "sizes": {str(c): list(s) for c, s in self.model.sizes.items()},
                 "targets": calibration.targets(),
                 "points": {str(c): p for c, p in self.points.items()}, "edited": self.edited,
                 "H": {str(c): fitted.H[c].tolist() for c in fitted.cams}, "radii": {str(k): v for k, v in fitted.radii.items()},
                 "report": report, "dirty": self.dirty, "can_revert": self.model_path.with_suffix(".prev.json").exists()}
 
-    def move_point(self, cam, pid, xy):
+    def move_point(self, cam, pid, xy, snap=False):
+        """Put a point where it was dropped, or with `snap` onto the middle of its wire on the current picture of the camera. The answer
+        is the state of the page, with `snapped` after a snap: 'wire', 'edge' or None (nothing found, the point stays where it was dropped)."""
         self._ensure_points()
         if cam not in self.points or pid not in self.points[cam]:
             return None
         w, h = self.model.sizes[cam]
+        xy = [min(max(float(xy[0]), 0.0), w), min(max(float(xy[1]), 0.0), h)]
+        kind = None
+        if snap:
+            xy, kind = self._snap(cam, pid, xy)
         self.points[cam][pid] = [round(min(max(float(xy[0]), 0.0), w), 2), round(min(max(float(xy[1]), 0.0), h), 2)]
         if pid not in self.edited[str(cam)]:
             self.edited[str(cam)].append(pid)
         self._save_points()
-        return self.adjustment()
+        state = self.adjustment()
+        if snap:
+            state["snapped"] = kind
+        return state
+
+    def _snap(self, cam, pid, xy):
+        frame = self.cams.latest_frames().get(cam) if self.cams else None
+        if frame is None or (frame.shape[1], frame.shape[0]) != tuple(self.model.sizes[cam]):
+            return xy, None
+        target = next(t for t in calibration.targets() if t["id"] == pid)
+        drawn, _ = calibration.fit_points(self.points, self.model, self.edited)      # the model the page draws
+        try:
+            return snap_point(frame, drawn, cam, target, xy)
+        except Exception:                                                            # snapping is a help: the move itself stays
+            log.exception("snapping a point failed")
+            return xy, None
 
     def discard_points(self):
         self._reset_points()
@@ -423,7 +455,7 @@ class Worker:
     def save_points_as_model(self):
         """Fit the model to the points and use it. The previous model is kept as `.prev.json`; the next still picture is the empty board."""
         self._ensure_points()
-        fitted, report = calibration.fit_points(self.points, self.model)
+        fitted, report = calibration.fit_points(self.points, self.model, self.edited)
         self._save_model(fitted, {"source": "manual adjustment", **report}, self.points, self.edited)
         self._use_model(fitted)
         self.dirty = False
@@ -897,7 +929,7 @@ def serve(worker, port):
         def do_POST(self):
             if self.path == "/api/model/move":
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
-                state = worker.move_point(int(body["cam"]), str(body["id"]), body["xy"])
+                state = worker.move_point(int(body["cam"]), str(body["id"]), body["xy"], bool(body.get("snap")))
                 return self._send(200 if state else 404, json.dumps(state or {"ok": False}).encode(), "application/json")
             if self.path == "/api/model/discard":
                 return self._send(200, json.dumps(worker.discard_points()).encode(), "application/json")

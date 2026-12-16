@@ -9,6 +9,9 @@
   camera and resolution and comes back when a camera is switched back. Without one the detection pauses and the Board page
   says which camera needs calibrating. (#231)
 - Dart detection: a setting to look for the darts in the whole picture instead of the one made 800 pixels wide. (#231)
+- Dart detection: a "Snap to the wires" switch in the fine adjustment; with it a point that is let go snaps onto the middle of
+  its wire (or the edge between the fields where no wire is seen), Shift while dragging places it freely. (#232)
+- Dart detection: an "Eight wires" switch in the fine adjustment gives the wires 18|4, 15|2, 7|16 and 9|12 points too. (#232)
 
 ### Changed
 - Dart detection: auto calibrate looks for the board anew in every camera's picture instead of starting from the old
