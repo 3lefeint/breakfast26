@@ -44,6 +44,8 @@
 - The "Mark" button in the X01 and Elimination TV views; the Stream Deck action stays. (#227)
 
 ### Fixed
+- Dart detection: the detection process ends by itself when Breakfast was killed or crashed, and Restart and an update end
+  it first, instead of it keeping the cameras and running on. (#266)
 - Dart detection: when all cameras put a dart in the same field, that field counts, also where the point fused from
   them lies in another. Each time this happens, a line is written to the log. (#247)
 - Dart detection: auto calibrate no longer reports a board that is clearly in the picture as not found. (#250)
