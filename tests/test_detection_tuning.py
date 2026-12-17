@@ -108,15 +108,15 @@ class TestCameraControls:
             self.calls.append((prop, value))
 
     def test_nothing_is_set_while_both_are_automatic_and_never_were_fixed(self):
-        from breakfast.detection.cameras import V4L2Camera
-        cam, cap = V4L2Camera("/dev/none"), self.Cap()
+        from breakfast.detection.cameras import DeviceCamera
+        cam, cap = DeviceCamera("/dev/none"), self.Cap()
         cam._apply_controls(cap)
         assert cap.calls == []
 
     def test_a_fixed_value_is_given_once_and_again_after_the_camera_is_reopened(self):
         import cv2
-        from breakfast.detection.cameras import V4L2Camera
-        cam, cap = V4L2Camera("/dev/none"), self.Cap()
+        from breakfast.detection.cameras import DeviceCamera
+        cam, cap = DeviceCamera("/dev/none"), self.Cap()
         cam.set_controls(200, 4600)
         cam._apply_controls(cap)
         cam._apply_controls(cap)
@@ -127,8 +127,8 @@ class TestCameraControls:
 
     def test_going_back_to_automatic_switches_it_on_again(self):
         import cv2
-        from breakfast.detection.cameras import V4L2Camera
-        cam, cap = V4L2Camera("/dev/none"), self.Cap()
+        from breakfast.detection.cameras import DeviceCamera
+        cam, cap = DeviceCamera("/dev/none"), self.Cap()
         cam.set_controls(200, 0)
         cam._apply_controls(cap)
         cap.calls.clear()

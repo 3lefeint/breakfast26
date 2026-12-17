@@ -309,9 +309,53 @@ def test_the_cameras_are_listed_with_the_ones_plugged_in_and_empty_slots_without
     c, _ = camera_folder
     assert c.get("/api/detection/cameras").json() == {
         "slots": [{"index": i, "port": None, "found": False, "resolution": "800x600"} for i in range(3)], "found": ["1.1.1", "1.1.3"],
-        "formats": {"1.1.1": ["640x480", "800x600", "1280x720"], "1.1.3": []}, "detect_full": False}
+        "formats": {"1.1.1": ["640x480", "800x600", "1280x720"], "1.1.3": []}, "detect_full": False, "windows": False}
     cams = c.get("/api/config").json()["cameras"]
     assert cams["ports"] is None and cams["resolutions"] == ["800x600"] * 3 and cams["detect_full"] is False
+
+
+def test_sizes_are_asked_once_and_again_only_when_the_camera_could_not_be_asked(camera_folder, monkeypatch):
+    c, _ = camera_folder
+    from breakfast.detection import devices
+    asked = []
+
+    def formats(path):
+        asked.append(path)
+        return None if path.endswith("1.1.3") and asked.count(path) == 1 else []
+
+    monkeypatch.setattr(devices, "formats", formats)
+    for _ in range(3):
+        assert c.get("/api/detection/cameras").json()["formats"] == {"1.1.1": [], "1.1.3": []}
+    assert sorted(p[-5:] for p in asked) == ["1.1.1", "1.1.3", "1.1.3"]
+
+
+def test_on_windows_the_list_answers_at_once_while_the_sizes_are_tried(camera_folder, monkeypatch):
+    """Trying the sizes takes seconds per camera on Windows: waiting for it left the camera list of the page empty."""
+    import time
+    from breakfast.detection import devices
+    release = threading.Event()
+
+    def slow_formats(path):
+        release.wait(5)
+        return ["640x480"]
+
+    monkeypatch.setattr(devices, "WINDOWS", True)
+    monkeypatch.setattr(devices, "formats", slow_formats)
+    monkeypatch.setattr(devices, "found", lambda: ["1.1.1", "1.1.3"])
+    monkeypatch.setattr(server, "_formats_task", None)
+    with TestClient(server.app) as live:                    # one event loop for all requests, like the real server
+        t0 = time.monotonic()
+        res = live.get("/api/detection/cameras").json()
+        assert time.monotonic() - t0 < 2.0
+        assert res["found"] == ["1.1.1", "1.1.3"] and res["formats"] == {"1.1.1": [], "1.1.3": []}
+        release.set()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            res = live.get("/api/detection/cameras").json()
+            if res["formats"] == {"1.1.1": ["640x480"], "1.1.3": ["640x480"]}:
+                break
+            time.sleep(0.05)
+        assert res["formats"] == {"1.1.1": ["640x480"], "1.1.3": ["640x480"]}
 
 
 def test_a_saved_choice_shows_which_camera_is_missing(camera_folder):

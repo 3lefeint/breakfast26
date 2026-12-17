@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- Dart detection in the Windows build: the cameras are chosen by their USB port like on Linux, their resolutions are
+  found by trying the common sizes, and exposure and white balance work with DirectShow. (#187)
 - Dart detection: the Corrections section on the Board page shows the total next to a counter since the last reset, with a
   Reset counter button; each reset keeps the closed period in `resets.jsonl`. (#258)
 - Dart detection: a resolution per camera in the camera settings, from the sizes the camera offers; a calibration is kept per

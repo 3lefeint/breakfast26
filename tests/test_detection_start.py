@@ -86,7 +86,7 @@ def test_a_camera_that_cannot_be_opened_is_logged_once(tmp_path, monkeypatch, ca
             pass
 
     tries = []
-    cam = cameras.V4L2Camera(str(tmp_path / "no-camera"))
+    cam = cameras.DeviceCamera(str(tmp_path / "no-camera"))
     monkeypatch.setattr(cam, "_open", lambda: tries.append(1) or Closed())
     with caplog.at_level(logging.WARNING):
         cam.start()
@@ -108,7 +108,7 @@ def test_a_camera_that_is_there_but_cannot_be_opened_is_in_use(tmp_path, monkeyp
 
     device = tmp_path / "video0"
     device.write_text("")
-    cam = cameras.V4L2Camera(str(device))
+    cam = cameras.DeviceCamera(str(device))
     monkeypatch.setattr(cam, "_open", lambda: Closed())
     cam.start()
     deadline = time.monotonic() + 2.0
