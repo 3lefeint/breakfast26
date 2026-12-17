@@ -93,6 +93,38 @@ jobs:
           if (-not (Test-Path "smoke/breakfast/data/config.toml")) { throw "no first-run config" }
           taskkill /F /T /IM breakfast.exe | Out-Null
 
+      - name: Smoke test the dart detection of the packaged program
+        run: |
+          # three folder cameras with a grey picture each; without a board model the worker waits for the first setup
+          $pics = (New-Item -ItemType Directory smoke-cams -Force).FullName
+          python -c "import cv2, numpy, os, sys; [os.makedirs(os.path.join(sys.argv[1], f'cam{i}'), exist_ok=True) or cv2.imwrite(os.path.join(sys.argv[1], f'cam{i}', 'a.jpg'), numpy.full((600, 800, 3), 90, numpy.uint8)) for i in range(3)]" $pics
+          $dirs = (0..2 | ForEach-Object { "'" + (Join-Path $pics "cam$_") + "'" }) -join ", "
+          Add-Content smoke/breakfast/data/config.toml "`n[cameras]`nenabled = true`ndevices = [$dirs]`n"
+          $exe = (Resolve-Path "smoke/breakfast/breakfast.exe").Path
+          Start-Process $exe -WindowStyle Hidden | Out-Null
+          $det = $null
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 2
+            try { $det = (Invoke-RestMethod http://127.0.0.1:8080/api/state -TimeoutSec 3).detection } catch { continue }
+            if ($det.status -eq "no_model" -and $det.cameras.Count -eq 3) { break }
+          }
+          $det | ConvertTo-Json -Depth 4
+          if ($det.status -ne "no_model") { throw "the detection worker did not start (status $($det.status))" }
+          if (@($det.cameras | Where-Object { $_.error }).Count) { throw "a folder camera reports an error" }
+          $diag = Invoke-RestMethod http://127.0.0.1:8080/api/detection/status
+          if (-not $diag.reachable) { throw "Breakfast cannot reach the page of the detection worker" }
+          # the worker ends by itself when the app process that started it is killed
+          $worker = Get-CimInstance Win32_Process -Filter "Name = 'breakfast.exe'" | Where-Object { $_.CommandLine -match "multiprocessing" } | Select-Object -First 1
+          if (-not $worker) { throw "no worker process found" }
+          Stop-Process -Id $worker.ParentProcessId -Force
+          $gone = $false
+          foreach ($i in 1..20) {
+            Start-Sleep -Milliseconds 500
+            if (-not (Get-Process -Id $worker.ProcessId -ErrorAction SilentlyContinue)) { $gone = $true; break }
+          }
+          taskkill /F /T /IM breakfast.exe | Out-Null
+          if (-not $gone) { throw "the detection worker kept running after the app was killed" }
+
       - name: Build a newer version for the update test
         run: |
           (Get-Content breakfast/__init__.py) -replace '__version__ = ".*"', '__version__ = "999.0.0"' | Set-Content breakfast/__init__.py

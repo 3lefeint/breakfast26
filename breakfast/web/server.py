@@ -876,22 +876,34 @@ async def detection_frame(cam: int, raw: bool = False):
 
 
 _camera_formats: dict = {}            # USB port -> the picture sizes the camera offers (asked once per port)
+_formats_task = None                  # on Windows: the background job that tries the sizes of the cameras, one after the other
+
+
+async def _ask_formats(ports):
+    for port in ports:
+        if _camera_formats.get(port) is None:            # None: the camera could not be asked (held by another program), ask again
+            _camera_formats[port] = await asyncio.to_thread(camera_devices.formats, camera_devices.path_of(port))
 
 
 @app.get("/api/detection/cameras")
 async def detection_cameras():
     """The three cameras of the board by USB port (`[cameras] ports`, empty slots without it) with the picture size of each, the cameras
     that are plugged in now and the sizes each of them offers (MJPG at 30 pictures per second), and whether the darts are looked for in
-    the whole picture. Works without the detection running: it reads the config and the folder the udev rule fills."""
+    the whole picture, and whether Breakfast runs on Windows (no installer there). Works without the detection running: it reads the config and the folder the udev rule fills (on Windows
+    the USB ports Windows reports; trying the sizes there needs the camera free and takes seconds per camera, once)."""
     cams = (cfg_mod.load(_config_path).get("cameras", {}) if _config_path else {})
     ports = cams.get("ports") if camera_devices.valid_ports(cams.get("ports")) else [None, None, None]
     sizes = [camera_devices.size_key(s) for s in camera_devices.sizes(cams)]
     plugged = await asyncio.to_thread(camera_devices.found)
-    for port in plugged:
-        if not _camera_formats.get(port):
-            _camera_formats[port] = await asyncio.to_thread(camera_devices.formats, camera_devices.path_of(port))
+    if not camera_devices.WINDOWS:
+        await _ask_formats(plugged)                       # a few ioctls
+    elif any(_camera_formats.get(p) is None for p in plugged):
+        global _formats_task                              # seconds per camera: the list answers at once, the sizes follow
+        if _formats_task is None or _formats_task.done():
+            _formats_task = asyncio.create_task(_ask_formats(plugged))
     return {"slots": [{"index": i, "port": p, "found": p in plugged, "resolution": sizes[i]} for i, p in enumerate(ports)],
-            "found": plugged, "formats": {p: _camera_formats.get(p, []) for p in plugged}, "detect_full": camera_devices.detect_full(cams)}
+            "found": plugged, "formats": {p: _camera_formats.get(p) or [] for p in plugged}, "detect_full": camera_devices.detect_full(cams),
+            "windows": camera_devices.WINDOWS}
 
 
 @app.get("/api/detection/cameras/frame/{port}")

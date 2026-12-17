@@ -50,10 +50,16 @@ Download `breakfast-windows-vX.Y.Z.zip` from the latest release. It contains a s
    phone can reach `http://<pc>:8080`.
 3. Optional: run `install-autostart.ps1` with PowerShell to start Breakfast when you log in
    (`remove-autostart.ps1` undoes it).
+4. Optional: the experimental dart detection reads three USB cameras on the PC itself. Quit the board manager so
+   the cameras are free, switch on **Dart detection (experimental)** under Settings → Connections → Board data
+   source and choose the cameras. Breakfast tells them apart by their USB port, so plug each one back into the
+   same port.
 
 Everything Breakfast stores lives in the `data` folder next to `breakfast.exe`; back it up to keep your
 statistics. The program is not signed: if Windows says "Windows protected your PC", choose **More info**,
-then **Run anyway**.
+then **Run anyway**. Microsoft Defender may also put `breakfast.exe` into quarantine, which happens to many unsigned
+programs packed with PyInstaller. Restore it under Windows Security → Virus & threat protection → Protection history
+(**Actions** → **Allow on device**), or add the Breakfast folder as an exclusion before you unzip it.
 
 ### Docker
 

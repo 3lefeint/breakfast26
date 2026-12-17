@@ -1,5 +1,5 @@
-"""Reading the board cameras: one thread per V4L2 device, the latest picture of each is kept. `ReplayGroup` plays pictures
-back for tests."""
+"""Reading the board cameras: one thread per camera (V4L2 on Linux, DirectShow on Windows), the latest picture of each is kept.
+`ReplayGroup` plays pictures back for tests."""
 import logging
 import os
 import threading
@@ -8,11 +8,13 @@ from pathlib import Path
 
 import cv2
 
+from breakfast.detection import devices
+
 log = logging.getLogger(__name__)
 RETRY_S = 2.0
 
 
-class V4L2Camera:
+class DeviceCamera:
     def __init__(self, path, width=800, height=600, fps=30):
         self.path, self.width, self.height, self.fps = path, width, height, fps
         self.frame, self.stamp, self.seq = None, 0.0, 0
@@ -37,13 +39,22 @@ class V4L2Camera:
         effect within a picture or two; it is also given again whenever the camera is reopened."""
         self.controls = (int(exposure or 0), int(white_balance or 0))
 
+    def _controls_due(self):
+        return not (self.controls == self._applied or (self._applied is None and self.controls == (0, 0)))
+
     def _apply_controls(self, cap):
-        if self.controls == self._applied or (self._applied is None and self.controls == (0, 0)):
+        if not self._controls_due():
             return
         exposure, white_balance = self.controls
-        cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1 if exposure else 3)          # V4L2: 1 = manual, 3 = aperture priority (automatic)
-        if exposure:
-            cap.set(cv2.CAP_PROP_EXPOSURE, exposure)
+        if devices.WINDOWS:
+            # DirectShow: the exposure is given first, then switching off the automatic keeps it (1 = automatic, 0 = manual)
+            if exposure:
+                cap.set(cv2.CAP_PROP_EXPOSURE, devices.exposure_value(exposure))
+            cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0 if exposure else 1)
+        else:
+            cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1 if exposure else 3)      # V4L2: 1 = manual, 3 = aperture priority (automatic)
+            if exposure:
+                cap.set(cv2.CAP_PROP_EXPOSURE, exposure)
         cap.set(cv2.CAP_PROP_AUTO_WB, 0 if white_balance else 1)
         if white_balance:
             cap.set(cv2.CAP_PROP_WB_TEMPERATURE, white_balance)
@@ -51,30 +62,29 @@ class V4L2Camera:
         log.info("camera %s: exposure %s, white balance %s", self.path, exposure or "automatic", white_balance or "automatic")
 
     def _open(self):
-        cap = cv2.VideoCapture(self.path, cv2.CAP_V4L2)
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
-        cap.set(cv2.CAP_PROP_FPS, self.fps)
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        with devices.dshow_lock():
+            cap = devices.open_capture(self.path, self.width, self.height, self.fps)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         return cap
 
     def _run(self):
         while not self._stop.is_set():
             cap = self._open()
             if not cap.isOpened():
-                reason = "in use" if os.path.exists(self.path) else "not found"     # a camera held by the board manager is there
+                reason = "in use" if devices.present(self.path) else "not found"     # a camera held by the board manager is there
                 if self.error != reason:                    # one line when it starts, not one per try
                     log.warning("camera %s: cannot open (%s), trying again every %.0f s", self.path, reason, RETRY_S)
                 self.error = reason
-                cap.release()
+                devices.close_capture(cap)
                 self._stop.wait(RETRY_S)
                 continue
             self.error = None
             self._applied = None
             count, t0 = 0, time.monotonic()
             while not self._stop.is_set():
-                self._apply_controls(cap)
+                if self._controls_due():                    # the lock only when something is to be set, not for every picture
+                    with devices.dshow_lock():
+                        self._apply_controls(cap)
                 ok, frame = cap.read()
                 if not ok or frame is None:
                     self.error = "read failed"
@@ -86,7 +96,7 @@ class V4L2Camera:
                 count += 1
                 if now - t0 >= 2.0:
                     self.rate, count, t0 = count / (now - t0), 0, now
-            cap.release()
+            devices.close_capture(cap)
             self._stop.wait(RETRY_S)
 
     def latest(self):
@@ -143,7 +153,7 @@ class CameraGroup:
     def __init__(self, paths, width=800, height=600, fps=30, max_age_s=0.5, sizes=None):
         """`sizes`: (width, height) per camera, in the order of `paths`; without it every camera gets `width` x `height`."""
         sizes = sizes or [(width, height)] * len(paths)
-        self.cams = [FolderCamera(p, w, h, min(fps, 15)) if os.path.isdir(p) else V4L2Camera(p, w, h, fps) for p, (w, h) in zip(paths, sizes)]
+        self.cams = [FolderCamera(p, w, h, min(fps, 15)) if os.path.isdir(p) else DeviceCamera(p, w, h, fps) for p, (w, h) in zip(paths, sizes)]
         self.max_age_s = max_age_s
         self._last = {}
 

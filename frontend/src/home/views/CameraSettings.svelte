@@ -15,14 +15,27 @@
   let choice = $state([ports?.[0] ?? '', ports?.[1] ?? '', ports?.[2] ?? '']);
   let sizes = $state([resolutions?.[0] ?? '800x600', resolutions?.[1] ?? '800x600', resolutions?.[2] ?? '800x600']);
   let loaded = $state(false);
-  let tick = $state(0);
+  let tick = $state(0);                 // pictures of the chosen cameras are taken again with every load
+  const opened = Date.now();           // any other camera shows one picture per opening of the page ...
+  let shots = $state({});              // ... and port -> how often it was taken again by hand
   let missing = $state({});            // port -> the picture could not be taken
+  let windows = $state(false);         // Breakfast runs on Windows: there is no installer to point to
+
+  let loading = false;                 // a slow answer is not asked again before it came
 
   async function load() {
-    const res = await apiJson('GET', '/api/detection/cameras');
+    if (loading) return;
+    loading = true;
+    let res;
+    try {
+      res = await apiJson('GET', '/api/detection/cameras');
+    } finally {
+      loading = false;
+    }
     if (!res.found) return;
     found = res.found;
     formats = res.formats ?? {};
+    windows = res.windows === true;
     if (!loaded) {
       loaded = true;
       if (!ports) choice = res.slots.map((s) => s.port ?? '');
@@ -41,6 +54,13 @@
     const i = choice.indexOf(port);
     return i < 0 ? port : `${t('Camera {n}', { n: i + 1 })} · ${port}`;
   };
+
+  // a chosen camera is refreshed all the time; any other only on a press, so its light does not blink while the page is open
+  const stampOf = (port) => (choice.includes(port) ? `${tick}` : `${opened}-${shots[port] ?? 0}`);
+  function reload(port) {
+    missing[port] = false;
+    shots[port] = (shots[port] ?? 0) + 1;
+  }
 
   function pick(i, port) {
     choice[i] = port;
@@ -93,14 +113,19 @@
           {#if missing[port]}
             <div class="none">{t('No picture')}</div>
           {:else}
-            <img src={`/api/detection/cameras/frame/${port}?t=${tick}`} alt={labelOf(port)} onerror={() => (missing[port] = true)} onload={() => (missing[port] = false)}>
+            <img src={`/api/detection/cameras/frame/${port}?t=${stampOf(port)}`} alt={labelOf(port)} onerror={() => (missing[port] = true)} onload={() => (missing[port] = false)}>
           {/if}
-          <figcaption>{labelOf(port)}</figcaption>
+          <figcaption>
+            <span>{labelOf(port)}</span>
+            {#if !choice.includes(port)}
+              <button type="button" class="chip" onclick={() => reload(port)}>{t('Reload camera')}</button>
+            {/if}
+          </figcaption>
         </figure>
       {/each}
     </div>
   {:else}
-    <p class="note">{t('No camera found. Plug them in; the Linux installer sets the host up for this.')}</p>
+    <p class="note">{windows ? t('No camera found. Plug them in.') : t('No camera found. Plug them in; the Linux installer sets the host up for this.')}</p>
   {/if}
 </div>
 
@@ -118,5 +143,6 @@
   figure { margin: 0; }
   img, .none { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 8px; background: var(--glass); display: block; }
   .none { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.8rem; }
-  figcaption { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+  figcaption { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+  .chip { background: var(--glass); border: 1px solid var(--glass-border); color: var(--text); border-radius: 999px; padding: 0.1rem 0.6rem; font: inherit; font-size: 0.75rem; cursor: pointer; }
 </style>

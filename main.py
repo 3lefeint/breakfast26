@@ -1,5 +1,6 @@
 import argparse
 import logging
+import multiprocessing
 import os
 import sys
 
@@ -124,6 +125,9 @@ def _cameras_cfg(cfg):
 
 
 def main():
+    # A process of the standalone Windows build started by `multiprocessing` (the dart detection worker) runs its
+    # target here and ends; without this it would start the whole app again.
+    multiprocessing.freeze_support()
     # The standalone Windows build: run from its data folder, and let the first process only
     # watch the real one (see breakfast/frozen.py).
     if frozen.is_frozen():

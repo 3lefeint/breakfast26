@@ -17,7 +17,7 @@ import threading
 import time
 from dataclasses import fields
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import cv2
@@ -994,7 +994,7 @@ def serve(worker, port):
                 return self._send(404, b"", "text/plain")
             self._send(200, b'{"ok":true}', "application/json")
 
-    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    srv = devices.diag_server(port, Handler)
     threading.Thread(target=srv.serve_forever, daemon=True, name="detection diagnostics").start()
     log.info("detection diagnostics page on port %d", port)
 

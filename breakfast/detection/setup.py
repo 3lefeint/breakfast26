@@ -10,7 +10,7 @@ import logging
 import threading
 import time
 from dataclasses import fields
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import cv2
@@ -206,7 +206,7 @@ def serve(session, port):
                 return self._send(404, b"", "text/plain")
             self._send(200 if ok else 409, b'{"ok":true}' if ok else b'{"ok":false}')
 
-    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    srv = devices.diag_server(port, Handler)
     threading.Thread(target=srv.serve_forever, daemon=True, name="detection setup server").start()
     return srv
 

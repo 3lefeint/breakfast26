@@ -949,6 +949,7 @@ export default {
   'No calibration for the resolution of {cams}: the dart detection pauses until it is calibrated. Empty the board and click Auto calibrate, or use Manual calibration.': 'Keine Kalibrierung für die Auflösung von {cams}: Die Darterkennung pausiert, bis kalibriert ist. Zieh die Darts aus dem Board und klicke auf Automatisch kalibrieren, oder nimm die manuelle Kalibrierung.',
   'Auto calibrate found the board but not where the 20 is. Click on the 20 in the picture of camera {cams}.': 'Die automatische Kalibrierung hat das Board gefunden, aber nicht, wo die 20 ist. Klicke im Bild von Kamera {cams} auf die 20.',
   'Auto calibrate is not waiting for this camera.': 'Die automatische Kalibrierung wartet nicht auf diese Kamera.',
+  'No camera found. Plug them in.': 'Keine Kamera gefunden. Stecke sie ein.',
   'No camera found. Plug them in; the Linux installer sets the host up for this.': 'Keine Kamera gefunden. Stecke sie ein; der Linux-Installer richtet den Rechner dafür ein.',
   'Camera missing: the dart detection needs all three cameras. OK opens the camera settings.': 'Kamera fehlt: Die Darterkennung braucht alle drei Kameras. OK öffnet die Kameraeinstellungen.',
   'The dart detection cannot be switched while a match is running': 'Die Darterkennung lässt sich während eines Matches nicht umschalten',

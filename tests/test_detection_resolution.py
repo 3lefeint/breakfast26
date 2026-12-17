@@ -132,7 +132,7 @@ def test_the_sizes_a_camera_offers_are_those_it_gives_at_30_pictures_a_second(tm
     node = tmp_path / "1.1.1"
     node.write_text("")
     assert devices.formats(str(node), ioctl) == ["640x480", "1280x720"]
-    assert devices.formats(str(tmp_path / "gone")) == []
+    assert devices.formats(str(tmp_path / "gone")) is None
 
 
 # ---------------------------------------------------------------------- auto calibrate: where the 20 is
