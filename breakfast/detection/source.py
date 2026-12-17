@@ -29,13 +29,14 @@ class CameraSource:
         self._ctx = multiprocessing.get_context("spawn")
         self._proc = None
         self._again = False         # the worker was stopped on purpose (new settings): start it again at once
+        self._stopped = False       # Breakfast ends: no new worker
 
     def start(self):
         threading.Thread(target=self._supervise, daemon=True, name="detection supervisor").start()
 
     def _supervise(self):
         pause = RESTART_S / 2
-        while True:
+        while not self._stopped:
             started = time.monotonic()
             out = self._ctx.Queue()
             self._proc = self._ctx.Process(target=worker.run, args=(self.cfg, out), daemon=True, name="detection worker")
@@ -57,6 +58,8 @@ class CameraSource:
                         log.exception("board message handler failed")
             self.set_connected(False)
             self.on_status({"ok": False, "status": "stopped", "count": 0, "cameras": []})
+            if self._stopped:
+                return
             if self._again:
                 self._again, pause = False, RESTART_S / 2
                 log.info("detection worker restarting with new camera settings")
@@ -66,6 +69,15 @@ class CameraSource:
             if self._proc.is_alive():
                 self._proc.terminate()
             time.sleep(pause)
+
+    def stop(self):
+        """End the worker for good and wait for it: Breakfast is about to end with `os._exit` (Restart, an update), which skips the
+        clean-up that would end a daemon process."""
+        self._stopped = True
+        proc = self._proc
+        if proc is not None and proc.is_alive():
+            proc.terminate()
+            proc.join(3.0)
 
     def restart(self, changes):
         """Start the worker again with `changes` to its settings (the `[cameras]` keys that were saved): the cameras are opened anew.

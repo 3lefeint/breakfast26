@@ -8,7 +8,11 @@ of its pictures pauses the detection until it is calibrated (`uncalibrated`).
 """
 import json
 import logging
+import multiprocessing
+import os
 import queue as queue_mod
+import signal
+import sys
 import threading
 import time
 from dataclasses import fields
@@ -30,6 +34,7 @@ log = logging.getLogger("breakfast.detection")
 DEFAULT_DEVICES = devices.DEFAULT_DEVICES
 MODEL_WAIT_S = 2.0                      # how often a missing board model is looked for again
 KEEP_BUNDLES = 600                      # event folders kept per session
+PARENT_CHECK_S = 2.0                    # how often the worker looks whether Breakfast is still there
 FIRST_PICTURES_S = 5.0                  # how long the start waits for the first picture of every camera (its size)
 
 
@@ -1023,8 +1028,30 @@ def wait_for_model(cfg, out, stop=None):
     return False
 
 
+def _end_process():
+    """End this process at once. On Windows `os._exit` still runs the shutdown of every DLL, which can hang while a DirectShow camera
+    streams, and a hung worker keeps its cameras and its port; `os.kill` there is TerminateProcess."""
+    if sys.platform == "win32":
+        os.kill(os.getpid(), signal.SIGTERM)
+    os._exit(0)
+
+
+def watch_parent(parent=None, interval=None, leave=None):
+    """End the worker when the Breakfast process that started it is gone (killed or crashed: `daemon` only covers a clean exit).
+    Runs as a thread; does nothing in a process that was not started by `multiprocessing`."""
+    parent = parent or multiprocessing.parent_process()
+    if parent is None:
+        return
+    leave = leave or _end_process
+    while parent.is_alive():
+        time.sleep(PARENT_CHECK_S if interval is None else interval)
+    log.warning("Breakfast is gone: the detection worker ends")
+    leave()
+
+
 def run(cfg, out):
     """Entry point of the worker process."""
+    threading.Thread(target=watch_parent, daemon=True, name="parent watch").start()
     cv2.setNumThreads(int(cfg.get("cv_threads", 2)))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     if not model_path(cfg).exists():                     # a new board: the player sets it up from the Board page

@@ -178,6 +178,14 @@ def restart_detection(changes):
     return True
 
 
+def stop_detection():
+    """End the worker of the own dart detection now, before Breakfast ends with `os._exit` (Restart, an update): that skips the
+    clean-up that would end it, and a worker left over holds the cameras and the port of its page (on Windows a second worker can
+    then bind the same port, and Breakfast talks to the old one)."""
+    if _camera_source_running is not None:
+        _camera_source_running.stop()
+
+
 def _camera_source(cameras_cfg, handle, set_connected, **kwargs):
     """The board source of the own dart detection, or None when it cannot be loaded (numpy or OpenCV missing): Breakfast then
     runs without darts from the board instead of ending."""

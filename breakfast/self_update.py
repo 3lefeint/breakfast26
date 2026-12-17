@@ -256,7 +256,11 @@ def _spawn_script(script: Path, args: list) -> None:
 
 
 def _leave_for_handoff() -> None:
-    threading.Timer(1.0, lambda: os._exit(0)).start()
+    def leave():
+        from breakfast import source_direct
+        source_direct.stop_detection()          # its worker would hold files of the program the update replaces
+        os._exit(0)
+    threading.Timer(1.0, leave).start()
 
 
 # ── the update itself ────────────────────────────────────────────────────────

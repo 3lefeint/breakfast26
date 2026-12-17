@@ -1143,8 +1143,14 @@ async def control_restart():
     it back up; a bare `python main.py` run with no supervisor just stops.
     Delayed so this response reaches the browser before the process dies."""
     log.info("Restart requested via UI")
-    threading.Timer(0.5, lambda: os._exit(0)).start()
+    threading.Timer(0.5, _end_now).start()
     return {"ok": True}
+
+
+def _end_now():
+    from breakfast import source_direct
+    source_direct.stop_detection()
+    os._exit(0)
 
 
 class CorrectThrowBody(BaseModel):

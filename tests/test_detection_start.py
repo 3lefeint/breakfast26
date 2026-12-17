@@ -138,3 +138,129 @@ def test_the_cameras_come_from_the_ports_then_the_devices_then_the_default_names
     assert devices.device_paths({"devices": ["/dev/a", "/dev/b", "/dev/c"]}) == ["/dev/a", "/dev/b", "/dev/c"]
     assert devices.device_paths({"ports": ["1.1.1", "1.1.1", "1.1.3"]}) == devices.DEFAULT_DEVICES
     assert devices.device_paths({}) == devices.DEFAULT_DEVICES
+
+
+class FakeParent:
+    def __init__(self, checks_alive):
+        self.left = checks_alive
+
+    def is_alive(self):
+        self.left -= 1
+        return self.left >= 0
+
+
+def test_the_worker_ends_when_breakfast_is_gone():
+    left = []
+    worker.watch_parent(FakeParent(3), interval=0, leave=lambda: left.append(True))
+    assert left == [True]
+
+
+def test_without_a_parent_process_nothing_is_watched():
+    left = []
+    worker.watch_parent(None, interval=0, leave=lambda: left.append(True))       # pytest itself was not started by multiprocessing
+    assert left == []
+
+
+def _orphan(beat):
+    threading.Thread(target=worker.watch_parent, kwargs={"interval": 0.05}, daemon=True).start()
+    while True:
+        Path(beat).write_text(str(time.monotonic()))
+        time.sleep(0.05)
+
+
+def _backend(beat):
+    import multiprocessing
+    multiprocessing.get_context("spawn").Process(target=_orphan, args=(beat,), daemon=True).start()
+    while True:
+        time.sleep(1)
+
+
+def test_a_killed_backend_takes_its_worker_with_it(tmp_path):
+    import multiprocessing
+    beat = tmp_path / "beat"
+    backend = multiprocessing.get_context("spawn").Process(target=_backend, args=(str(beat),))
+    backend.start()
+    deadline = time.monotonic() + 30
+    while not beat.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert beat.exists(), "the worker did not start"
+    backend.kill()                                         # no clean exit: `daemon` cannot end the worker
+    backend.join(5)
+    time.sleep(1.0)
+    last = beat.read_text()
+    time.sleep(0.5)
+    assert beat.read_text() == last, "the worker still runs"
+
+
+class FakeContext:
+    """The spawn context of `CameraSource` without processes: a worker that stays alive until it is terminated."""
+
+    def __init__(self):
+        self.procs = []
+
+    def Queue(self):
+        import queue
+        return queue.Queue()
+
+    def Process(self, **kwargs):
+        ctx = self
+
+        class Proc:
+            alive, joined = False, False
+
+            def start(self):
+                self.alive = True
+                ctx.procs.append(self)
+
+            def is_alive(self):
+                return self.alive
+
+            def terminate(self):
+                self.alive = False
+
+            def join(self, timeout=None):
+                self.joined = True
+        return Proc()
+
+
+def test_stopping_the_detection_ends_its_worker_and_starts_no_new_one(monkeypatch):
+    monkeypatch.setattr(source, "RESTART_S", 0.02)
+    monkeypatch.setattr(source, "SILENT_S", 0.2)
+    cs = source.CameraSource({}, lambda data: None, lambda ok: None)
+    cs._ctx = FakeContext()
+    cs.start()
+    deadline = time.monotonic() + 2
+    while not cs._ctx.procs and time.monotonic() < deadline:
+        time.sleep(0.01)
+    cs.stop()
+    first = cs._ctx.procs[0]
+    assert not first.alive and first.joined
+    time.sleep(0.5)                                     # the supervisor would have started another one by now
+    assert len(cs._ctx.procs) == 1
+
+
+def test_restart_and_update_end_the_worker_before_breakfast_ends(monkeypatch):
+    from breakfast import self_update
+    from breakfast.web import server
+    stopped, exits = [], []
+
+    class Running:
+        def stop(self):
+            stopped.append(True)
+
+    monkeypatch.setattr(source_direct, "_camera_source_running", Running())
+    monkeypatch.setattr(server.os, "_exit", lambda code: exits.append(code))
+    server._end_now()
+    assert stopped == [True] and exits == [0]
+
+    class Now:
+        def __init__(self, delay, fn):
+            self.fn = fn
+
+        def start(self):
+            self.fn()
+
+    monkeypatch.setattr(self_update.threading, "Timer", Now)
+    monkeypatch.setattr(self_update.os, "_exit", lambda code: exits.append(code))
+    self_update._leave_for_handoff()
+    assert stopped == [True, True] and exits == [0, 0]
