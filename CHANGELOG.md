@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-18
+
 ### Added
 - Dart detection in the Windows build: the cameras are chosen by their USB port like on Linux, their resolutions are
   found by trying the common sizes, and exposure and white balance work with DirectShow. (#187)
