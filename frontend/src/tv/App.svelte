@@ -22,6 +22,7 @@
   import Aurora from '../lib/components/Aurora.svelte';
   import AchievementBanner from './views/AchievementBanner.svelte';
   import SceneOverlay from './views/SceneOverlay.svelte';
+  import CameraMovedPopup from './views/CameraMovedPopup.svelte';
   import X01View from './views/X01View.svelte';
   import X01BullOffTv from './views/X01BullOffTv.svelte';
   import X01FinishedTv from './views/X01FinishedTv.svelte';
@@ -162,6 +163,8 @@
 <AchievementBanner />
 
 <SceneOverlay />
+
+<CameraMovedPopup />
 
 <TopBar tv {boardConnected} {mqttOk} {autodartsOk} {cameras} {wsConnected} {connLabel} title={matchMeta} glowColor={headerGlow}>
   {#snippet titleExtra()}

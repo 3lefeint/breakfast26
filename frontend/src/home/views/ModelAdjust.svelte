@@ -164,9 +164,13 @@
     nudge = setTimeout(() => commit(id, xy), 350);
   }
 
-  async function fitAutomatically() {
-    if (!confirm(t('Replace all points with the automatic calibration? Points you moved manually are lost. The board must be empty.'))) return;
-    const res = await apiJson('POST', '/api/detection/model/auto', {});
+  // Auto calibrate of every camera, or with `one` of that camera only: its points are replaced, the other cameras keep theirs.
+  async function fitAutomatically(one = null) {
+    const ask = one === null
+      ? t('Replace all points with the automatic calibration? Points you moved manually are lost. The board must be empty.')
+      : t('Replace the points of camera {n} with the automatic calibration? Its points you moved manually are lost, the other cameras keep theirs. The board must be empty.', { n: one + 1 });
+    if (!confirm(ask)) return;
+    const res = await apiJson('POST', '/api/detection/model/auto', one === null ? {} : { cam: one });
     if (res.error) { message = t(res.error); return; }
     auto = { fraction: 0, text: '' };
     for (;;) {
@@ -176,7 +180,8 @@
       auto = st.progress ?? auto;
     }
     auto = null;
-    message = t('Auto calibrate moved the points. Check them, correct what is off and save.');
+    message = one === null ? t('Auto calibrate moved the points. Check them, correct what is off and save.')
+      : t('Auto calibrate moved the points of camera {n}. Check them, correct what is off and save.', { n: one + 1 });
     await load();
   }
 
@@ -247,7 +252,8 @@
     <button type="button" class="chip" onclick={() => zoomAt(1 / 1.5, view.x + view.w / 2, view.y + view.h / 2)}>−</button>
     <button type="button" class="chip" onclick={fit}>{t('Reset zoom')}</button>
     <button type="button" class="chip" onclick={() => (stamp = Date.now())}>{t('Reload camera')}</button>
-    <button type="button" class="chip" disabled={!!auto} onclick={fitAutomatically}>{t('Auto calibrate')}</button>
+    <button type="button" class="chip" disabled={!!auto} onclick={() => fitAutomatically()}>{t('Auto calibrate')}</button>
+    <button type="button" class="chip" disabled={!!auto} onclick={() => fitAutomatically(cam)}>{t('Auto calibrate camera {n}', { n: cam + 1 })}</button>
   </div>
   {#if auto}
     <div class="progress"><span class="spinner" aria-hidden="true"></span>

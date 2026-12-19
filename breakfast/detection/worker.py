@@ -36,6 +36,8 @@ MODEL_WAIT_S = 2.0                      # how often a missing board model is loo
 KEEP_BUNDLES = 600                      # event folders kept per session
 PARENT_CHECK_S = 2.0                    # how often the worker looks whether Breakfast is still there
 FIRST_PICTURES_S = 5.0                  # how long the start waits for the first picture of every camera (its size)
+UNKNOWN_RUNS = 3                        # empty boards in a row a camera cannot be judged on before its picture is reported as not matching
+REALERT_MM = 3.0                        # after OK the pop-up comes back when a camera's offset has grown by this much
 
 
 def state_message(tracker, event_name):
@@ -89,8 +91,11 @@ class Worker:
         self.edited = {}                # camera -> ids of the points that were moved by hand
         self.dirty = False              # the points hold an automatic fit that has not been saved yet
         self.notes = []                 # results of jobs, newest last
-        self.drift = None               # the last drift check: {level, cams, t}, see drift.py
-        self._reference_due = False     # the next picture of the empty board becomes the reference of the drift check (the model changed)
+        self.drift = None               # the last drift check: {level, cams, t, reference, warned, alert}, see `_check_drift`
+        self._reference_due = set()     # cameras whose next picture of the empty board becomes their reference (their model changed)
+        self._unknown = {}              # camera -> empty boards in a row it could not be judged on
+        self._alerted = {}              # camera -> offset (mm, None: picture not matching) it was last shown with in the pop-up
+        self._drift_running = False
         self.stop = threading.Event()
         self.feed_ms = 0.0              # moving average of the time one set of pictures takes in the tracker
         self.rate = 0.0                 # sets of pictures looked at per second
@@ -155,7 +160,7 @@ class Worker:
         if ev.kind == "dart":
             self.turn = ([] if ev.count <= 1 else self.turn[-2:]) + [{"entry": entry, "before": ev.before, "after": ev.after}]
         if ev.kind in ("baseline", "takeout") and ev.after:
-            self._check_drift(ev.after)
+            self._start_drift_check(ev.after)
         if ev.throw is not None:
             ev.throw["detection"]["bundle"] = f"{entry['n']:04d}-{ev.kind}"       # which stored pictures belong to this dart
             if ev.kind == "dart":
@@ -167,32 +172,101 @@ class Worker:
         if name:
             self.out.put(state_message(self.tracker, name))
 
+    def _start_drift_check(self, frames):
+        """The drift check takes a few tenths of a second: it runs beside the tracker, one at a time."""
+        if self._drift_running:
+            return
+        self._drift_running = True
+
+        def run():
+            try:
+                self._check_drift(frames)
+            finally:
+                self._drift_running = False
+        threading.Thread(target=run, daemon=True, name="drift check").start()
+
     def _check_drift(self, frames):
         """The board is empty: has a camera moved since the model was made? The first empty picture after a new model (or without any
-        reference yet) becomes the reference."""
+        reference yet) becomes the reference; after a camera alone was calibrated anew, only its reference is taken again.
+
+        A camera whose offset at the double ring reaches `drift_mm`, or that cannot be judged on `UNKNOWN_RUNS` empty boards in a row, is
+        `warned`: the Board page names it until it is calibrated anew or the reference is taken again ("The calibration still fits").
+        `alert` is the pop-up of the TV screen: raised when a camera is warned that was not shown yet or whose offset grew by
+        `REALERT_MM` since, and gone with OK (`dismiss_drift`)."""
         try:
             prepared = {c: detector.prepare(f, self.detect.scale(c)) for c, f in frames.items()}
             folder = self.base / "reference"
-            ref = None if self._reference_due else drift.load_reference(folder, self.detect.cams)
+            ref = drift.load_reference(folder, self.detect.cams)
             if ref is not None and any(c in ref and ref[c].shape != p.shape for c, p in prepared.items()):
                 ref = None                                  # a reference of another picture size (the resolution changed) says nothing
+            due = set(self.detect.cams) if ref is None else self._reference_due & set(prepared)
             now = datetime.now().strftime("%H:%M:%S")
-            if ref is None:
-                drift.save_reference(folder, prepared)
-                self._reference_due = False
-                self.drift = {"level": "ok", "cams": {}, "t": now, "reference": now}
-                self.note("The empty board is the reference picture of the drift check now.")
-                return
-            result = drift.measure(self.detect, ref, prepared)
-            level = drift.worst(result)
-            was = (self.drift or {}).get("level")
-            self.drift = {"level": level, "cams": {str(c): r for c, r in result.items()}, "t": now,
-                          "reference": (self.drift or {}).get("reference")}
-            if level in ("warn", "bad") and level != was:
-                moved = ", ".join(f"camera {c + 1}: {r['px']} px" for c, r in result.items() if r["level"] in ("warn", "bad"))
-                self.note(f"Drift: the empty board looks different from the reference picture ({moved}). A camera or the board may have moved.")
+            if due:
+                drift.save_reference(folder, {c: prepared[c] for c in sorted(due) if c in prepared})
+                self._reference_due -= due
+                self._forget_drift(due)
+                if ref is None or due >= set(self.detect.cams):
+                    self.drift = {"level": "ok", "cams": {}, "t": now, "reference": now, "warned": {}, "alert": None}
+                    self.note("The empty board is the reference picture of the drift check now.")
+                    return
+                ref = {**ref, **{c: prepared[c] for c in due}}
+                self.note("The empty board is the reference picture of the drift check now for "
+                          + ", ".join(f"camera {c + 1}" for c in sorted(due)) + ".")
+            result = drift.measure(self.detect, ref, prepared, self.settings.drift_mm)
+            old = self.drift or {}
+            warned = dict(old.get("warned") or {})
+            for c, r in result.items():
+                key = str(c)
+                if r["level"] == "unknown":
+                    self._unknown[c] = self._unknown.get(c, 0) + 1
+                    if self._unknown[c] >= UNKNOWN_RUNS and key not in warned:
+                        warned[key] = {"mm": None, "mismatch": True}
+                        self.note(f"Drift: the picture of camera {c + 1} no longer matches the reference picture.")
+                    continue
+                self._unknown[c] = 0
+                if r["level"] == "moved" or key in warned:      # once named, a camera stays named; its offset follows the checks
+                    if r["level"] == "moved" and (key not in warned or warned[key]["mm"] is None):
+                        self.note(f"Drift: camera {c + 1} has moved or turned, the double ring is off by {r['mm']} mm.")
+                    warned[key] = {"mm": r["mm"], "mismatch": False}
+            alert = old.get("alert")
+            raise_it = False
+            for key, w in warned.items():
+                c, mm = int(key), w["mm"]
+                if c not in self._alerted:
+                    raise_it = True
+                elif mm is not None and mm >= self.settings.drift_mm and (self._alerted[c] is None or mm >= self._alerted[c] + REALERT_MM):
+                    raise_it = True
+            if raise_it:
+                alert = {"cams": _alert_cams(warned)}
+                self._alerted = {int(k): w["mm"] for k, w in warned.items()}
+            elif alert:
+                alert = {"cams": _alert_cams({k: w for k, w in warned.items() if any(a["cam"] == int(k) for a in alert["cams"])})}
+            self.drift = {"level": "warn" if warned else "ok", "cams": {str(c): r for c, r in result.items()}, "t": now,
+                          "reference": old.get("reference"), "warned": warned, "alert": alert if alert and alert["cams"] else None}
+            if raise_it:
+                self._send_status()
         except Exception:
             log.exception("drift check failed")
+
+    def _forget_drift(self, cams):
+        """The cameras `cams` have a new reference (calibrated anew, or the calibration still fits): they are no longer named."""
+        for c in cams:
+            self._unknown.pop(c, None)
+            self._alerted.pop(c, None)
+        if not self.drift:
+            return
+        warned = {k: w for k, w in (self.drift.get("warned") or {}).items() if int(k) not in cams}
+        alert = self.drift.get("alert")
+        cams_left = [a for a in (alert or {}).get("cams", []) if a["cam"] not in cams]
+        self.drift = {**self.drift, "warned": warned, "level": "warn" if warned else "ok",
+                      "alert": {"cams": cams_left} if cams_left else None}
+
+    def dismiss_drift(self):
+        """OK in the pop-up of the TV screen: it goes until a camera is warned anew or its offset grows (see `_check_drift`)."""
+        if self.drift and self.drift.get("alert"):
+            self.drift = {**self.drift, "alert": None}
+            self._send_status()
+        return True
 
     def _push_controls(self):
         self.cams.set_controls(self.settings.exposure, self.settings.white_balance)
@@ -221,9 +295,11 @@ class Worker:
         if self.tracker.empty is None or self.tracker.count:
             return False
         drift.save_reference(self.base / "reference", self.tracker.empty)
-        self._reference_due = False
+        self._reference_due = set()
+        self._forget_drift(set(self.model.cams))
         now = datetime.now().strftime("%H:%M:%S")
-        self.drift = {"level": "ok", "cams": {}, "t": now, "reference": now}
+        self.drift = {"level": "ok", "cams": {}, "t": now, "reference": now, "warned": {}, "alert": None}
+        self._send_status()
         self.note("The empty board is the reference picture of the drift check now.")
         return True
 
@@ -476,12 +552,15 @@ class Worker:
         calibration.save(new, self.model_path, report, points, edited)
         self.store = calibration.load_store(self.model_path)
 
-    def _use_model(self, new, uncalibrated=()):
-        """Count darts with a new calibration (`uncalibrated`: the cameras it has none for; the detection pauses while there is one)."""
+    def _use_model(self, new, uncalibrated=(), changed=None):
+        """Count darts with a new calibration (`uncalibrated`: the cameras it has none for; the detection pauses while there is one).
+        `changed`: the cameras whose calibration is new (all unless given): their next empty-board picture is their drift reference."""
         self.model = new
         self.uncalibrated = sorted(uncalibrated)
         self.detect = self._detection_model(new)
-        self._reference_due = True                  # the model fits the picture of the empty board that comes next
+        changed = set(new.cams if changed is None else changed)
+        self._reference_due |= changed              # the model fits the picture of the empty board that comes next
+        self._forget_drift(changed)
         self.tracker.use_model(self.detect)
         self.tracker.reset()
         self.height.reset()
@@ -506,26 +585,30 @@ class Worker:
             self.notes.append({"t": datetime.now().strftime("%H:%M:%S"), "text": text})
             del self.notes[:-12]
 
-    def calibrate(self, preview=False):
+    def calibrate(self, preview=False, cam=None):
         """Auto calibrate: look for the board anew in every camera's picture of the empty board (as the first setup does), turn each
         finding to where the model in use has the 20, and fit the model on the pictures. A camera whose model does not tell where the 20
         is (it was turned, moved or swapped) waits for a click on the 20 in its picture (`click`). With `preview` the result only moves
-        the points of the adjustment page (to be looked at, corrected and saved there); otherwise the model is saved and used at once."""
-        if self.busy:
-            return
+        the points of the adjustment page (to be looked at, corrected and saved there); otherwise the model is saved and used at once.
+        With `cam` only that camera is calibrated: the others and the ring radii stay as they are. Returns False when it cannot start
+        (another job runs, an unknown camera, or darts are on the board for a camera calibrated without preview)."""
+        if self.busy or (cam is not None and (cam not in self.model.cams or (not preview and self.tracker.count))):
+            return False
         self.busy = "calibration"
         self.progress = {"fraction": 0.0, "text": "starting"}
-        threading.Thread(target=self._search, args=(preview,), daemon=True, name="auto calibrate").start()
+        threading.Thread(target=self._search, args=(preview, cam), daemon=True, name="auto calibrate").start()
+        return True
 
-    def _search(self, preview):
+    def _search(self, preview, only=None):
         waiting = False
         try:
             frames = self.cams.latest_frames()
-            cams = self.model.cams
+            cams = self.model.cams if only is None else [only]
             if any(c not in frames for c in cams):
                 self.note("Calibration: not every camera has an image.")
                 return
-            self.note("Auto calibrate started (takes about a minute; the board must be empty).")
+            self.note(("Auto calibrate started" if only is None else f"Auto calibrate of camera {only + 1} started")
+                      + " (takes about a minute; the board must be empty).")
             found, missing = {}, []
             for i, c in enumerate(cams):
                 share = 0.6 / len(cams)
@@ -547,7 +630,7 @@ class Worker:
                 if not sure:
                     need.append(c)
             with self.lock:
-                self.pending = {"H": found, "need": need, "frames": frames, "preview": preview}
+                self.pending = {"H": found, "need": need, "frames": frames, "preview": preview, "only": only}
             if need:
                 waiting = True
                 self.progress = {"fraction": 0.6, "text": "click on the 20"}
@@ -601,8 +684,11 @@ class Worker:
     def _fit_pending(self):
         p = self.pending
         self.progress = {"fraction": 0.6, "text": "fitting the model"}
-        new, report = boardsearch.fit_model(p["H"], p["frames"], lambda f, text: setattr(
-            self, "progress", {"fraction": round(0.6 + 0.4 * f, 3), "text": text}))
+        progress = lambda f, text: setattr(self, "progress", {"fraction": round(0.6 + 0.4 * f, 3), "text": text})      # noqa: E731
+        only = p.get("only")
+        if only is not None:
+            return self._fit_one(only, p, progress)
+        new, report = boardsearch.fit_model(p["H"], p["frames"], progress)
         log.info("calibration report: %s", json.dumps(report))
         if p["preview"]:
             self._ensure_points()
@@ -616,6 +702,29 @@ class Worker:
             self._use_model(new)
             self._reset_points()
             self.note("Auto calibrate done and saved.")
+
+    def _fit_one(self, cam, p, progress):
+        """Auto calibrate of one camera: its homography is fitted with the ring radii of the model in use, the other cameras keep theirs.
+        With preview only the points of that camera move on the adjustment page; otherwise the model is saved and used at once."""
+        one, report = boardsearch.fit_model({cam: p["H"][cam]}, {cam: p["frames"][cam]}, progress, radii=self.model.radii)
+        log.info("calibration report of camera %d: %s", cam + 1, json.dumps(report))
+        H = dict(self.model.H)
+        H[cam] = one.H[cam]
+        new = BoardModel(H, self.model.radii, self.model.sizes, self.model.plane_height)
+        if not p["preview"] and self.dirty:
+            self._reset_points()                    # an auto calibrate that was never saved: the other cameras keep the model in use
+        self._ensure_points()
+        self.points[cam] = calibration.model_points(new)[cam]
+        self.edited[str(cam)] = []
+        if p["preview"]:
+            self.dirty = True
+            self._save_points()
+            self.note(f"Auto calibrate moved the points of camera {cam + 1}; check them, correct what is off and save.")
+            return
+        self._save_model(new, {"source": f"auto calibrate of camera {cam + 1}", **report}, self.points, self.edited)
+        self._use_model(new, changed=[cam])
+        self._save_points()
+        self.note(f"Auto calibrate of camera {cam + 1} done and saved.")
 
     # ------------------------------------------------------------------ main loop
 
@@ -750,7 +859,7 @@ class Worker:
         ok = all(c["error"] is None and c["age_s"] is not None and c["age_s"] < 2.0 for c in self.cams.status()) and not self.uncalibrated
         self._sent_status = self._board_status()
         self.out.put({"type": "worker", "ok": ok, "status": board_status(self.tracker.status, self.cams.status(), self.uncalibrated), "count": self.tracker.count,
-                      "drift": (self.drift or {}).get("level"),
+                      "drift": (self.drift or {}).get("level"), "drift_alert": (self.drift or {}).get("alert"),
                       "cameras": [{"error": c["error"], "fps": c["fps"]} for c in self.cams.status()]})
         return ok
 
@@ -968,10 +1077,14 @@ def serve(worker, port):
                 return self._send(200 if ok else 409, b'{"ok":true}' if ok else b'{"ok":false}', "application/json")
             elif self.path == "/api/mark":
                 worker.mark()
-            elif self.path == "/api/calibrate":
-                worker.calibrate()
-            elif self.path == "/api/model/auto":
-                worker.calibrate(preview=True)
+            elif self.path in ("/api/calibrate", "/api/model/auto"):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+                cam = body.get("cam") if isinstance(body, dict) else None
+                ok = worker.calibrate(preview=self.path == "/api/model/auto", cam=int(cam) if cam is not None else None)
+                if ok is False:
+                    return self._send(409, b'{"ok":false}', "application/json")
+            elif self.path == "/api/drift/dismiss":
+                worker.dismiss_drift()
             elif self.path == "/api/calibrate/click":
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
                 ok = worker.click(int(body["cam"]), float(body["x"]), float(body["y"]))
@@ -998,6 +1111,11 @@ def serve(worker, port):
     srv = devices.diag_server(port, Handler)
     threading.Thread(target=srv.serve_forever, daemon=True, name="detection diagnostics").start()
     log.info("detection diagnostics page on port %d", port)
+
+
+def _alert_cams(warned):
+    """The cameras of the pop-up, from the `warned` of the drift check: [{cam, mm, mismatch}], by camera."""
+    return [{"cam": int(k), "mm": w["mm"], "mismatch": w["mismatch"]} for k, w in sorted(warned.items(), key=lambda kv: int(kv[0]))]
 
 
 def board_status(tracker_status, cameras, uncalibrated=()):

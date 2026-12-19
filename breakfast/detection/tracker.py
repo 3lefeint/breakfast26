@@ -91,6 +91,7 @@ class Settings:
     pull_window_s: float = 4.0      # ... within this many seconds before the look
     exposure: int = 0               # camera exposure time (100 microseconds), 0 = the camera's automatic (the cameras apply it, not the tracker)
     white_balance: int = 0          # camera white balance (Kelvin), 0 = the camera's automatic
+    drift_mm: float = 3.0           # a camera whose picture moved so far that the double ring is off by this many mm is reported (see `drift.py`)
 
 
 @dataclass

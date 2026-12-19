@@ -18,6 +18,7 @@
     recount_looks: [() => t('Checks before a missed dart is counted'), () => t('How many settled checks in a row must show the dart at the same place.')],
     exposure: [() => t('Camera exposure'), () => t('Fixes the exposure time of all cameras (units of 0.1 ms, larger is brighter). 0 leaves it to the camera, which follows an arm in the camera image and then looks like a change of the board. Aim for a brightness of about 120.')],
     white_balance: [() => t('Camera white balance (K)'), () => t('Fixes the color temperature of all cameras. 0 leaves it to the camera.')],
+    drift_mm: [() => t('Camera moved warning (mm)'), () => t('Warns when a camera has moved or turned so far that the double ring is off by this many millimetres in its picture. Checked on every empty board.')],
   };
   const AUTOMATIC = ['exposure', 'white_balance'];   // 0 means the camera's automatic besides the range
   let brightness = $state([]);
