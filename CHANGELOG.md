@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-19
+
 ### Added
 - Dart detection: a Diagnostics button on the Board page opens the diagnostics page of the detection, passed through by
   Breakfast under `/diagnostics/`, so it opens from every device and on Windows. (#270)
