@@ -250,6 +250,65 @@ def test_auto_calibrate_waits_for_the_click_on_the_20_where_the_model_does_not_t
         w.cams.stop()
 
 
+def single_camera_setup(folders, monkeypatch):
+    """A worker with a calibration at 1280 x 720; the search finds camera 2 moved by 6 pixels. Returns (worker, the calls of the fit)."""
+    m = model().resized({c: (1280, 720) for c in range(3)})
+    calibration.remember(worker.model_path(folders), m)
+    calibration.save(m, worker.model_path(folders))
+    moved = np.array([[1, 0, 6.0], [0, 1, 0], [0, 0, 1]]) @ m.H[1]
+    searched = []
+    monkeypatch.setattr(boardsearch, "find_board", lambda frame, progress=None: searched.append(frame.shape) or {"H": moved, "score": 1.0, "agree": 9})
+    calls = []
+
+    def fit_model(homographies, frames, progress=None, radii=None):
+        calls.append({"cams": sorted(homographies), "radii": radii})
+        return BoardModel(homographies, radii, {c: (f.shape[1], f.shape[0]) for c, f in frames.items()}), {"kept_search_result": []}
+
+    monkeypatch.setattr(boardsearch, "fit_model", fit_model)
+    w = worker.Worker(folders, Out())
+    w.model.radii[162.0] = 161.0                                         # radii of the model in use that a fit of one camera keeps
+    return w, m, moved, calls, searched
+
+
+def test_auto_calibrate_of_one_camera_keeps_the_other_cameras_and_the_radii(folders, monkeypatch):
+    w, m, moved, calls, searched = single_camera_setup(folders, monkeypatch)
+    try:
+        assert w.calibrate(cam=1) is True
+        assert wait_for(lambda: w.busy is None)
+        assert len(searched) == 1 and calls == [{"cams": [1], "radii": w.model.radii}]
+        assert np.allclose(w.model.H[0], m.H[0]) and np.allclose(w.model.H[2], m.H[2]) and np.allclose(w.model.H[1], moved)
+        assert w.model.radii[162.0] == 161.0
+        assert w._reference_due == {1}                                   # only camera 2 gets a new drift reference
+        assert "camera 2 done" in w.notes[-1]["text"]
+        assert np.allclose(BoardModel.from_file(w.model_path).H[1], moved)
+    finally:
+        w.cams.stop()
+
+
+def test_auto_calibrate_of_one_camera_in_the_fine_adjustment_moves_only_its_points(folders, monkeypatch):
+    w, m, moved, calls, _ = single_camera_setup(folders, monkeypatch)
+    try:
+        w.move_point(0, "center", [640.0, 300.0])                        # a point of camera 1 set by hand
+        before = {c: dict(p) for c, p in w.points.items()}
+        assert w.calibrate(preview=True, cam=1) is True
+        assert wait_for(lambda: w.busy is None)
+        assert w.points[0] == before[0] and w.edited["0"] == ["center"] and w.points[2] == before[2]
+        assert w.points[1] != before[1] and w.edited["1"] == [] and w.dirty
+        assert np.allclose(w.model.H[1], m.H[1])                         # nothing is saved yet
+    finally:
+        w.cams.stop()
+
+
+def test_auto_calibrate_of_one_camera_waits_for_an_empty_board(folders, monkeypatch):
+    w, *_ = single_camera_setup(folders, monkeypatch)
+    try:
+        w.tracker.count = 1
+        assert w.calibrate(cam=1) is False and w.busy is None
+        assert w.calibrate(cam=5) is False
+    finally:
+        w.cams.stop()
+
+
 def test_auto_calibrate_can_be_cancelled_while_it_waits_for_a_click(folders, monkeypatch):
     H = np.diag([1.6, 1.2, 1.0]) @ np.array(MATRIX, float)
     monkeypatch.setattr(boardsearch, "find_board", lambda frame, progress=None: {"H": boardsearch._turn(H, 9.0), "score": 1.0, "agree": 9})

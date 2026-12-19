@@ -303,10 +303,10 @@ def turn_like(H, before, before_size, size):
     return turned, bool(off <= TURN_MATCH_DEG and moved <= CENTER_MATCH * radius)
 
 
-def start_model(homographies, size):
-    """The board model to start the fit from: one homography per camera, the nominal ring radii. `size`: (width, height) of all
-    pictures or camera -> (width, height)."""
-    return BoardModel(homographies, None, size)
+def start_model(homographies, size, radii=None):
+    """The board model to start the fit from: one homography per camera, the nominal ring radii (or `radii`). `size`: (width, height)
+    of all pictures or camera -> (width, height)."""
+    return BoardModel(homographies, radii, size)
 
 
 def draw(frame, H, marked=False):
@@ -323,15 +323,17 @@ FIT_TRUST_PX = 12.0            # a camera whose reference points the fit moved f
 KEEP_RATIO = 0.8               # a camera keeps its search result if the fit lowers the field pattern below this share of it
 
 
-def fit_model(homographies, frames, progress=None):
+def fit_model(homographies, frames, progress=None, radii=None):
     """The board model from the search results (`homographies`: camera -> board-to-pixel matrix, turned by the click) and the pictures
     of the empty board. The fit of `calibration` moves the reference points onto the rings and wires and finds the ring radii. On a
     camera whose picture is too dark for the edges the fit can end on something else; there the field pattern, which the search used,
     does not agree with it, and the camera keeps the search result; so does one whose points the fit moved far (the search is within a few pixels, so a long move is the fit
-    following something else). Pixel values are those of a picture 800 pixels wide. Returns (model, report)."""
+    following something else). Pixel values are those of a picture 800 pixels wide. With `radii` (the ring radii of a model in use) the
+    radii stay as they are and only the homographies are fitted: so one camera can be calibrated alone. Returns (model, report)."""
     sizes = {c: (f.shape[1], f.shape[0]) for c, f in frames.items()}
     grays = {c: cv2.cvtColor(normalize(f), cv2.COLOR_GRAY2BGR) for c, f in frames.items()}
-    new, report = calibration.calibrate(start_model(homographies, sizes), grays, progress, limit=FIT_LIMIT_PX)
+    new, report = calibration.calibrate(start_model(homographies, sizes, radii), grays, progress, limit=FIT_LIMIT_PX,
+                                        fixed_radii=radii is not None)
     kept = []
     H = {}
     for c, start in homographies.items():

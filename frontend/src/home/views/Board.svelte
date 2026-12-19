@@ -55,10 +55,10 @@
   });
   const KINDS = { ring: () => t('Other ring'), neighbour: () => t('Next number'), bull: () => t('Bull'), miss: () => t('Miss or phantom'), other: () => t('Something else') };
 
-  async function post(path, confirmText) {
+  async function post(path, confirmText, body = {}) {
     if (confirmText && !confirm(confirmText)) return;
     busy = true;
-    const res = await apiJson('POST', path, {});
+    const res = await apiJson('POST', path, body);
     busy = false;
     if (res.error) alert(t(res.error));
     load();
@@ -102,13 +102,18 @@
         <button class="btn" disabled={busy} onclick={() => post('/api/detection/calibrate')}>{t('Auto calibrate')}</button>
       </div>
     {/if}
-    {#if status.drift && (status.drift.level === 'warn' || status.drift.level === 'bad') && !adjusting}
-      <div class="drift" class:bad={status.drift.level === 'bad'} role="alert">
-        <span>{t('The empty board looks different from when it was calibrated: a camera or the board may have moved.')}
-          {#each Object.entries(status.drift.cams).filter(([, r]) => r.level === 'warn' || r.level === 'bad') as [c, r] (c)}
-            <b>{t('Camera')} {Number(c) + 1}: {r.px} px</b>{' '}
+    {#if Object.keys(status.drift?.warned ?? {}).length && !adjusting}
+      <div class="drift" role="alert">
+        <span>{t('A camera has moved or turned since it was calibrated: darts may be counted wrong.')}
+          {#each Object.entries(status.drift.warned) as [c, w] (c)}
+            <b>{w.mismatch ? t('Camera {n}: picture does not match', { n: Number(c) + 1 }) : t('Camera {n}: {mm} mm', { n: Number(c) + 1, mm: w.mm })}</b>{' '}
           {/each}</span>
-        <button class="btn" disabled={busy || board.count > 0} onclick={() => post('/api/detection/drift/accept', t('Take the empty board as it is now as the reference? Do this only if the calibration still fits the camera images.'))}>{t('The calibration still fits')}</button>
+        <span class="actions">
+          {#each Object.keys(status.drift.warned) as c (c)}
+            <button class="btn" disabled={busy || status.busy || board.count > 0} onclick={() => post('/api/detection/calibrate', null, { cam: Number(c) })}>{t('Recalibrate camera {n}', { n: Number(c) + 1 })}</button>
+          {/each}
+          <button class="btn" disabled={busy || board.count > 0} onclick={() => post('/api/detection/drift/accept', t('Take the empty board as it is now as the reference? Do this only if the calibration still fits the camera images.'))}>{t('The calibration still fits')}</button>
+        </span>
       </div>
     {/if}
     {#if status.busy && !adjusting}
@@ -214,7 +219,7 @@
   .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
   .btn:disabled { opacity: 0.5; cursor: default; }
   .drift { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; justify-content: space-between; border: 1px solid var(--yellow, #e0a73a); color: var(--yellow, #e0a73a); border-radius: 10px; padding: 0.6rem 0.9rem; margin: -0.2rem 0 1rem; font-size: 0.9rem; }
-  .drift.bad { border-color: var(--red); color: var(--red); }
+  .drift .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
   .progress { display: flex; align-items: center; gap: 0.8rem; margin: -0.2rem 0 1rem; }
   .progress .track { flex: 1; height: 10px; border-radius: 5px; background: var(--glass); border: 1px solid var(--glass-border); overflow: hidden; }
   .progress .fill { height: 100%; background: var(--accent); transition: width 0.4s; }

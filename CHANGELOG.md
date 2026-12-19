@@ -5,6 +5,18 @@
 ### Added
 - Dart detection: a Diagnostics button on the Board page opens the diagnostics page of the detection, passed through by
   Breakfast under `/diagnostics/`, so it opens from every device and on Windows. (#270)
+- Dart detection: a camera that has moved or turned is found by the offset of the double ring in mm, from the shift and the
+  rotation of the empty-board picture; the threshold is a Board page setting (default 3 mm). A camera whose picture cannot be
+  matched on three empty boards in a row is named as well. (#268)
+- Dart detection: the camera warning pops up on the TV screen, also during a match, with OK and "Recalibrate camera N"; after OK
+  it comes back only when another camera moves or an offset grows by 3 mm more. (#268)
+- Dart detection: auto calibrate of a single camera, from a button in the fine adjustment (only that camera's points move) and
+  from the camera warning on the Board page and the TV screen (saved and used at once); the other cameras and the ring radii stay
+  as they are. (#269)
+
+### Changed
+- Dart detection: the camera warning on the Board page names every moved camera with its offset in mm and stays until the camera
+  is recalibrated or "The calibration still fits" is pressed; the two pixel levels are gone. (#268)
 
 ## [1.19.0] - 2026-12-18
 

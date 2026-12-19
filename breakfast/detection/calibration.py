@@ -119,11 +119,11 @@ def _search_h(gray, ref, radii, scales, anchor=None, limit=None, k=1.0, bright=T
     return ref, score(emap, homography_from(ref), radii)
 
 
-def fit(frames, ref0, radii0, progress=None, limit=None):
+def fit(frames, ref0, radii0, progress=None, limit=None, fixed_radii=False):
     """frames: camera -> BGR picture of the empty board; ref0: camera -> 4 reference points (pixels). Returns the reference points
     and the radii after the fit. `progress(fraction, text)` is called as it goes (the first part, the search of several starts per
     camera, counts for 60 %, the three fine scales for the rest). `limit`: how far (pixels of a picture 800 pixels wide) a reference
-    point may go from its start."""
+    point may go from its start. `fixed_radii`: the radii stay as given (one camera calibrated alone)."""
     report = progress or (lambda fraction, text: None)
     ref = {c: np.array(ref0[c], float).reshape(4, 2) for c in ref0}
     ks = {c: _scale(frames[c]) for c in ref}
@@ -182,7 +182,7 @@ def fit(frames, ref0, radii0, progress=None, limit=None):
                             s = score(emaps[c], homography_from(t), radii)
                             if s > best + 1e-6:
                                 best, ref[c], improved = s, t, True
-            for r in FITTED:                                        # radii are shared: the sum over the cameras decides
+            for r in () if fixed_radii else FITTED:                 # radii are shared: the sum over the cameras decides
                 cur = sum(score(emaps[c], homography_from(ref[c]), radii) for c in ref)
                 for d in (step / 3, -step / 3):
                     t = dict(radii); t[r] = radii[r] + d
@@ -286,11 +286,11 @@ def fit_points(points, model, edited=None):
     return BoardModel(H, radii, model.sizes, model.plane_height), report
 
 
-def calibrate(model, frames, progress=None, limit=None):
+def calibrate(model, frames, progress=None, limit=None, fixed_radii=False):
     """Fit the model on the empty-board pictures, starting from `model` (see `fit`). Returns (new model, report).
     `limit`: how far (pixels of a picture 800 pixels wide) a reference point may go from where the model has it."""
     ref0 = reference_points(model)
-    ref, radii = fit(frames, ref0, model.radii, progress, limit)
+    ref, radii = fit(frames, ref0, model.radii, progress, limit, fixed_radii)
     moves = {c: float(np.max(np.linalg.norm(np.array(ref[c]) - np.array(ref0[c]), axis=1))) for c in ref}
     scores = {}
     for c in ref:

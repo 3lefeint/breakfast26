@@ -1002,13 +1002,35 @@ async def detection_drift_accept():
     return {"ok": True} if code == 200 else {"error": "dart detection not reachable"}
 
 
+async def _calibrate_body(request):
+    """The camera of an auto calibrate of one camera ({"cam": 2}), passed on as it is; an empty body means every camera."""
+    body = await request.body()
+    try:
+        cam = json.loads(body or b"{}").get("cam")
+    except (ValueError, AttributeError):
+        cam = None
+    return json.dumps({"cam": int(cam)} if isinstance(cam, int) else {}).encode()
+
+
 @app.post("/api/detection/calibrate")
-async def detection_calibrate():
-    """Auto calibrate and use the result at once: the board is looked for anew in every camera's picture (it must be empty). A camera
-    whose model from before does not tell where the 20 is waits for a click on the 20 (`/api/detection/calibrate/click`)."""
+async def detection_calibrate(request: Request):
+    """Auto calibrate and use the result at once: the board is looked for anew in every camera's picture (it must be empty), or with
+    {"cam": 2} in that camera's picture only (the others stay as they are). A camera whose model from before does not tell where the
+    20 is waits for a click on the 20 (`/api/detection/calibrate/click`)."""
     if not _detection_port:
         return {"error": "dart detection is off"}
-    code, _, _ = await asyncio.to_thread(_detection_call, "POST", "/api/calibrate")
+    code, _, _ = await asyncio.to_thread(_detection_call, "POST", "/api/calibrate", 10, await _calibrate_body(request))
+    if code == 409:
+        return {"error": "Auto calibrate cannot start now: another calibration is running or darts are on the board."}
+    return {"ok": True} if code == 200 else {"error": "dart detection not reachable"}
+
+
+@app.post("/api/detection/drift/dismiss")
+async def detection_drift_dismiss():
+    """OK in the camera moved pop-up of the TV screen: it comes back only when another camera moves or an offset grows."""
+    if not _detection_port:
+        return {"error": "dart detection is off"}
+    code, _, _ = await asyncio.to_thread(_detection_call, "POST", "/api/drift/dismiss")
     return {"ok": True} if code == 200 else {"error": "dart detection not reachable"}
 
 
@@ -1087,11 +1109,14 @@ async def detection_model_discard():
 
 
 @app.post("/api/detection/model/auto")
-async def detection_model_auto():
-    """Fit the model on the empty board automatically and move the points of the adjustment page to the result (nothing is saved)."""
+async def detection_model_auto(request: Request):
+    """Fit the model on the empty board automatically and move the points of the adjustment page to the result (nothing is saved).
+    With {"cam": 2} only that camera is looked for and only its points move."""
     if not _detection_port:
         return {"error": "dart detection is off"}
-    code, _, _ = await asyncio.to_thread(_detection_call, "POST", "/api/model/auto")
+    code, _, _ = await asyncio.to_thread(_detection_call, "POST", "/api/model/auto", 10, await _calibrate_body(request))
+    if code == 409:
+        return {"error": "Auto calibrate cannot start now: another calibration is running or darts are on the board."}
     return {"ok": True} if code == 200 else {"error": "dart detection not reachable"}
 
 

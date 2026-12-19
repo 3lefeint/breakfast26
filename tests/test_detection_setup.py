@@ -191,7 +191,7 @@ def test_a_camera_the_fit_moved_far_keeps_its_search_result(view, monkeypatch):
     homographies = {0: truth, 1: truth}
     moved = boardsearch._turn(truth, 5)
     fitted = BoardModel({0: moved, 1: moved}, None, (800, 600))
-    monkeypatch.setattr(calibration, "calibrate", lambda model, f, progress=None, limit=None: (fitted, {"moved_px": {"0": 3.0, "1": 15.9}}))
+    monkeypatch.setattr(calibration, "calibrate", lambda model, f, progress=None, limit=None, fixed_radii=False: (fitted, {"moved_px": {"0": 3.0, "1": 15.9}}))
     monkeypatch.setattr(boardsearch, "pattern_score", lambda img, H: 1.0)        # the pattern does not object: only the length of the move
     model, report = boardsearch.fit_model(homographies, frames)
     assert report["kept_search_result"] == [1]

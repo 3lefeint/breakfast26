@@ -39,6 +39,8 @@ class FakeWorker(BaseHTTPRequestHandler):
     def do_POST(self):
         CALLS.append(("POST", self.path))
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0)
+        if self.path in ("/api/calibrate", "/api/model/auto"):
+            CALLS.append(("BODY", self.path, body))
         if self.path in ("/api/model/move", "/api/model/discard"):
             CALLS.append(("BODY", body))
             self.send_response(200)
@@ -187,6 +189,19 @@ def test_auto_calibrate_and_its_click_on_the_20_go_through_to_the_worker(worker_
     assert c.post("/api/detection/calibrate/click", json={"cam": 1, "x": 410, "y": 120}).json() == {"ok": True}
     assert c.post("/api/detection/calibrate/cancel").json() == {"ok": True}
     assert {("POST", "/api/calibrate"), ("POST", "/api/calibrate/click"), ("POST", "/api/calibrate/cancel")} <= set(CALLS)
+    server.wire(None, None)
+
+
+def test_auto_calibrate_of_one_camera_and_ok_in_the_pop_up_go_through_to_the_worker(worker_port):
+    wire(worker_port)
+    c = TestClient(server.app)
+    assert c.post("/api/detection/calibrate", json={"cam": 2}).json() == {"ok": True}
+    assert c.post("/api/detection/model/auto", json={"cam": 0}).json() == {"ok": True}
+    assert c.post("/api/detection/model/auto").json() == {"ok": True}
+    assert c.post("/api/detection/drift/dismiss").json() == {"ok": True}
+    bodies = [(p, json.loads(b)) for k, p, b in (x for x in CALLS if x[0] == "BODY" and len(x) == 3)]
+    assert bodies == [("/api/calibrate", {"cam": 2}), ("/api/model/auto", {"cam": 0}), ("/api/model/auto", {})]
+    assert ("POST", "/api/drift/dismiss") in CALLS
     server.wire(None, None)
 
 
