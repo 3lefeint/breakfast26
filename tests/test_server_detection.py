@@ -108,6 +108,29 @@ def test_status_frame_and_buttons_go_to_the_worker(worker_port):
     server.wire(None, None)
 
 
+def test_the_diagnostics_page_is_passed_through_with_its_paths_and_pictures(worker_port):
+    wire(worker_port)
+    c = TestClient(server.app)
+    assert c.get("/diagnostics", follow_redirects=False).headers["location"] == "/diagnostics/"
+    assert c.get("/diagnostics/status.json").json()["board"]["count"] == 1
+    picture = c.get("/diagnostics/debug/live/0.jpg?marks=0&t=5")
+    assert picture.status_code == 200 and picture.headers["content-type"] == "image/jpeg"
+    assert c.post("/diagnostics/api/reset").status_code == 200
+    assert {("GET", "/status.json"), ("GET", "/debug/live/0.jpg?marks=0&t=5"), ("POST", "/api/reset")} <= set(CALLS)
+    server.wire(None, None)
+
+
+def test_without_detection_there_is_no_diagnostics_page():
+    wire(None)
+    assert TestClient(server.app).get("/diagnostics/").status_code == 404
+    server.wire(None, None)
+
+
+def test_the_diagnostics_page_asks_with_relative_paths():
+    from breakfast.detection.worker import PAGE
+    assert "fetch('/" not in PAGE and "'/debug/" not in PAGE
+
+
 def test_reset_board_resets_the_detection_instead_of_the_cloud(worker_port):
     wire(worker_port)
     c = TestClient(server.app)

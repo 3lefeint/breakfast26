@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 import requests
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.openapi.utils import get_openapi
 from pydantic import AfterValidator, BaseModel, Field
@@ -864,6 +864,22 @@ async def detection_status():
         why = ((_game_state.detection if _game_state else None) or {}).get("status")       # `no_model`: the worker waits for a board model
         return {"enabled": True, "reachable": False, **({"status": why} if why else {})}
     return {"enabled": True, "reachable": True, **json.loads(body)}
+
+
+@app.get("/diagnostics", include_in_schema=False)
+async def detection_diagnostics_root():
+    return RedirectResponse("/diagnostics/")
+
+
+@app.api_route("/diagnostics/{path:path}", methods=["GET", "POST"], include_in_schema=False)
+async def detection_diagnostics(path: str, request: Request):
+    """The diagnostics page of the dart detection worker (or its setup page), passed through so it opens from every device."""
+    if not _detection_port:
+        return Response(status_code=404)
+    target = "/" + path + (f"?{request.url.query}" if request.url.query else "")
+    data = await request.body() if request.method == "POST" else None
+    code, body, ctype = await asyncio.to_thread(_detection_call, request.method, target, 30, data)
+    return Response(content=body, status_code=code, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/detection/frame/{cam}")

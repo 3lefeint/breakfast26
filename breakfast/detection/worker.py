@@ -773,6 +773,7 @@ def _short(info):
 
 
 # ---------------------------------------------------------------------- diagnostics page
+# The page asks for its data with relative paths: it works on its own port and behind Breakfast under /diagnostics/.
 
 PAGE = """<!doctype html><meta charset=utf-8><title>Detection</title>
 <style>body{font-family:system-ui;background:#17171f;color:#eee;margin:1rem}img{width:32%;border:1px solid #444}
@@ -804,9 +805,9 @@ details{margin:1rem 0}summary{cursor:pointer;font-size:1.17em;font-weight:bold;m
 <details><summary>Log</summary><pre id=nt></pre></details>
 <details><summary>Camera status and settings</summary><pre id=cm></pre></details>
 <script>
-async function post(p){await fetch('/api/'+p,{method:'POST'});tick()}
+async function post(p){await fetch('api/'+p,{method:'POST'});tick()}
 async function tick(){
- const s=await (await fetch('/status.json')).json();
+ const s=await (await fetch('status.json')).json();
  document.getElementById('st').textContent=' board: '+s.board.status+' | darts detected: '+s.board.count+' ['+s.board.throws.join(', ')+'] '+(s.board.moving?'| moving':'')+(s.busy?' | '+s.busy+' '+Math.round(((s.progress||{}).fraction||0)*100)+' % '+((s.progress||{}).text||''):'');
  document.getElementById('ev').innerHTML='<tr><th>#<th>time<th>type<th>darts<th>field<th>info</tr>'+s.events.map(e=>`<tr class=k-${e.kind}><td>${e.n}<td>${e.t}<td>${e.kind}<td>${e.count}<td>${e.field??''}<td>${JSON.stringify(e.info).slice(0,160)}</tr>`).join('');
  document.getElementById('nt').textContent=s.notes.map(n=>n.t+' '+n.text).join('\\n');
@@ -847,7 +848,7 @@ function showOne(info,base,bust){
  slots(marked?1:0,true);
  if(marked){board(0,info);document.getElementById('bf0').innerHTML=together(info.fused)}}
 function showDarts(d,bust){
- images('/debug/darts/',bust);
+ images('debug/darts/',bust);
  for(let i=0;i<3;i++){document.getElementById('ic'+i).innerHTML=`camera ${i}`+d.darts.map((y,k)=>{const row=(y.cams||{})[i];return row?`<br>${dot(COL[k])} dart ${k+1}: blob ${row.area} px`+(row.tip?` | ${row.mm[0]}, ${row.mm[1]} mm`+(row.off?' (off the board)':'')+(row.ext?` → ${row.ext.mm[0]}, ${row.ext.mm[1]} mm (${row.ext.used?'used':'not used'})`:''):` | ${row.how||''}`):''}).join('')}
  slots(3,false);
  for(let i=0;i<3;i++){const x=d.darts[i],cap=document.getElementById('bf'+i);board(i,x||{},x&&COL[i]);
@@ -863,21 +864,21 @@ async function dbgTick(){
   const vt=document.getElementById('vt');
   if(tab==0){
    const q=document.getElementById('marks').checked?'':'marks=0&';
-   const l=await (await fetch('/debug/live.json?'+q)).json();
+   const l=await (await fetch('debug/live.json?'+q)).json();
    const top=Math.max(4*l.motion_threshold,l.motion_peak,1e-6),pc=(v)=>Math.min(100,100*v/top)+'%';
    document.getElementById('mv').style.width=pc(l.motion);document.getElementById('mvp').style.left=pc(l.motion_peak);document.getElementById('mvt').style.left=pc(l.motion_threshold);
    document.getElementById('mvx').textContent=`${(100*l.motion).toFixed(2)} % of the pixels (most in 2 s: ${(100*l.motion_peak).toFixed(2)} %, moving from ${(100*l.motion_threshold).toFixed(2)} %) | ${l.moving?'moving':'still'} | blob: dart from ${l.min_area} px, hand from ${l.max_area} px`;
    const k=l.look;document.getElementById('look').textContent='Last check '+(k?`${k.ago_s} s ago: ${k.events.length?k.events.join(', '):(k.status=='blocked'?'blocked':'nothing new')}${k.why?' ('+k.why+')':''}`:'none yet');
-   showOne(l,'/debug/live/',q+'t='+Date.now());
+   showOne(l,'debug/live/',q+'t='+Date.now());
   }else if(tab==1){
-   const d=await (await fetch('/debug/darts.json')).json();
+   const d=await (await fetch('debug/darts.json')).json();
    const key=d.darts.map(x=>x.event.n).join(',');
    if(key!==shown){shown=key;vt.innerHTML=[0,1,2].map(i=>`${dot(COL[i])} dart ${i+1}`).join(' &nbsp; ')+(d.darts.length?'':' &nbsp;|&nbsp; no dart in this turn yet');showDarts(d,'n='+key)}
   }else{
-   const f=await (await fetch('/debug/problem.json')).json();
+   const f=await (await fetch('debug/problem.json')).json();
    const e=f.event,n=e?e.n:null;
    if(n!==shown){shown=n;vt.textContent=e?`Problem: #${e.n} ${e.t} ${e.kind} ${e.field??''} ${(e.info||{}).why??''}`:'Problem: none yet';
-    showOne(f,'/debug/problem/','n='+n);if(!e)slots(0,true)}
+    showOne(f,'debug/problem/','n='+n);if(!e)slots(0,true)}
   }
  }catch(e){}
 }

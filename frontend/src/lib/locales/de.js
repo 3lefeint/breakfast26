@@ -851,6 +851,7 @@ export default {
   'Discard changes': 'Änderungen verwerfen',
   'Previous calibration': 'Vorherige Kalibrierung',
   'Manual calibration': 'Manuelle Kalibrierung',
+  'Diagnostics': 'Diagnose',
   'Saved. The next steady camera image is taken as the empty board.': 'Gespeichert. Das nächste ruhige Kamerabild gilt als leeres Board.',
   'Restore the previous calibration?': 'Die vorherige Kalibrierung wiederherstellen?',
   'The previous calibration is restored.': 'Die vorherige Kalibrierung ist wiederhergestellt.',

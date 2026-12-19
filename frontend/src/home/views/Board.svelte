@@ -91,6 +91,7 @@
       <span class="spacer"></span>
       <button class="btn" disabled={busy} onclick={() => post('/api/detection/reset')}>{t('Reset board')}</button>
       <button class="btn" disabled={status.busy} onclick={() => (adjusting = !adjusting)}>{adjusting ? t('Back') : t('Manual calibration')}</button>
+      <a class="btn" href="/diagnostics/" target="_blank" rel="noopener">{t('Diagnostics')}</a>
     </div>
     {#if status.calibrate?.click?.length}
       <CalibrateClick cams={status.calibrate.click} {tick} onchange={load} />
@@ -208,6 +209,7 @@
   .pill { border-radius: 999px; padding: 0.2rem 0.8rem; background: var(--glass); border: 1px solid var(--glass-border); font-weight: 700; }
   .pill.ok { color: var(--green); border-color: var(--green); }
   .pill.warn { color: var(--yellow, #e0a73a); border-color: var(--yellow, #e0a73a); }
+  a.btn { text-decoration: none; }
   .btn { background: var(--glass); border: 1px solid var(--glass-border); color: var(--text); border-radius: 10px; padding: 0.45rem 1rem; font: inherit; cursor: pointer; }
   .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
   .btn:disabled { opacity: 0.5; cursor: default; }
