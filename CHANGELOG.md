@@ -10,6 +10,9 @@
   can be switched off in the setup. (#271)
 - X01 tournament: a walkover for an absent player moves the other one on without a match; it is marked in the bracket, counts
   in no statistics and can be taken back until that player's next match starts. (#271)
+- X01 tournament: after a won match the TV view shows the winner in a large overlay, then the winner moves into the next round
+  of the bracket; the countdown to the next match starts after it. A new scene trigger "Player advances" (round, final) puts
+  a sound or an effect on that moment. (#275)
 
 ## [1.20.0] - 2026-12-19
 

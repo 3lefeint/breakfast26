@@ -1,3 +1,9 @@
+<script module>
+  // The win whose overlay plays and when it started. Kept outside the component: the view can be mounted anew
+  // during the overlay (a win by a corrected dart does that), and it goes on where it was; a win shows once.
+  let intro = { win: '', since: 0 };
+</script>
+
 <script>
   import { navigate } from '../../lib/router.js';
   import { t } from '../../lib/i18n.js';
@@ -5,7 +11,8 @@
   // and below it what happens now: a result that waits (the next match starts by itself, or at once; an
   // undo is still possible), the pairing that is next after a restart, or the winner of the tournament. A
   // paused tournament is shown with its bracket while nothing else is played. Any open pairing can be clicked
-  // to start it or to give a walkover.
+  // to start it or to give a walkover. Right after a win a large overlay names the winner, then the bracket shows
+  // the winner moving into the next round (the backend holds the countdown for that time, `pending.intro`).
   import { shownName } from '../../lib/util.js';
   import { api } from '../../lib/api.js';
   import { nextMatch, abortTournament, closeTournament, roundName, pauseTournament, resumeTournament } from '../../lib/tournament.js';
@@ -13,6 +20,12 @@
   import TournamentMatchPanel from '../../lib/components/TournamentMatchPanel.svelte';
   import Crown from '../../lib/components/Crown.svelte';
   import ConfettiBurst from '../../lib/components/ConfettiBurst.svelte';
+  import Avatar from '../../lib/components/Avatar.svelte';
+  import { gameState } from '../../lib/stores/gameState.js';
+  import { onDestroy, untrack } from 'svelte';
+
+  const OVERLAY_MS = 3000;
+  const MOVE_MS = 1800;
 
   let { snap } = $props();
 
@@ -33,6 +46,32 @@
     return Object.entries(pending.legs).map(([name, n]) => `${shownName(name)} ${n}`).join(' : ');
   });
 
+  // 'overlay' (the winner), 'move' (the bracket moves on), or null. `offset`: ms of the overlay already played.
+  let stage = $state(null);
+  let offset = $state(0);
+  let timers = [];
+  function clearTimers() {
+    timers.forEach(clearTimeout);
+    timers = [];
+  }
+  let win = $derived(pending?.at ? `${snap.id}:${pending.at}` : '');
+  let fresh = $derived((pending?.intro || 0) > 0);
+  $effect(() => {
+    const w = win, isFresh = fresh;
+    untrack(() => {
+      clearTimers();
+      if (w && intro.win !== w && isFresh) intro = { win: w, since: Date.now() };
+      const played = w && intro.win === w ? Date.now() - intro.since : Infinity;
+      offset = played;
+      stage = played < OVERLAY_MS ? 'overlay' : played < OVERLAY_MS + MOVE_MS ? 'move' : null;
+      if (played < OVERLAY_MS) timers.push(setTimeout(() => (stage = 'move'), OVERLAY_MS - played));
+      if (played < OVERLAY_MS + MOVE_MS) timers.push(setTimeout(() => (stage = null), OVERLAY_MS + MOVE_MS - played));
+    });
+  });
+  onDestroy(clearTimers);
+  let advance = $derived(pending && !paused && stage !== 'overlay' ? { animate: stage === 'move' } : null);
+  let nextRound = $derived(pending && !isFinal ? roundName(pending.round + 1, rounds) : '');
+
   async function undo() {
     await api('POST', '/api/x01/undo');
   }
@@ -49,6 +88,18 @@
 
 {#if snap.phase === 'finished'}<ConfettiBurst />{/if}
 
+{#if stage === 'overlay' && pending}
+  <div class="advance" style="animation-delay: -{offset}ms">
+    <div class="card">
+      <Avatar name={pending.winner} color={$gameState.player_colors?.[pending.winner] || null} size={160} />
+      <div class="who">{shownName(pending.winner)}</div>
+      <div class="what">{isFinal ? t('wins the final') : t('advances')}</div>
+      {#if nextRound}<div class="where">{nextRound}</div>{/if}
+      {#if result}<div class="legs-result">{result}</div>{/if}
+    </div>
+  </div>
+{/if}
+
 <div class="stage">
   <div class="top">
     {#if paused}
@@ -62,7 +113,7 @@
     {/if}
   </div>
 
-  <div class="bracket-area"><TournamentBracket {snap} onMatch={(m) => (pick = m)} selected={pick} /></div>
+  <div class="bracket-area"><TournamentBracket {snap} onMatch={(m) => (pick = m)} selected={pick} {advance} /></div>
 
   {#if pick}
     <TournamentMatchPanel {snap} {pick} tv onclose={() => (pick = null)} />
@@ -102,6 +153,14 @@
   .bracket-area { flex: 1; min-height: 0; overflow: auto; padding: 1vw 1.4vw; border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
   .bar { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; justify-content: center; }
   .info { color: var(--muted); font-size: clamp(0.9rem, 1.5vw, 1.4rem); }
+  .advance { position: fixed; inset: 0; z-index: 150; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, #000 55%, transparent); animation: advance-fade 3s ease-in-out both; }
+  .card { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 2.5vw 5vw; border-radius: 32px; background: var(--glass); border: 1px solid color-mix(in srgb, var(--green) 45%, transparent); box-shadow: 0 0 60px color-mix(in srgb, var(--green) 30%, transparent), var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); animation: advance-pop 0.5s ease-out both; }
+  .who { font-size: clamp(2.2rem, 6vw, 5.5rem); font-weight: 800; color: var(--green); line-height: 1.1; margin-top: 0.4rem; }
+  .what { font-size: clamp(1.3rem, 3vw, 2.8rem); font-weight: 700; color: var(--text); }
+  .where { font-size: clamp(1rem, 2vw, 1.8rem); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  .legs-result { font-size: clamp(1rem, 2vw, 1.8rem); color: var(--muted); font-weight: 600; }
+  @keyframes advance-fade { 0% { opacity: 0; } 10%, 88% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes advance-pop { from { transform: scale(0.7); } to { transform: none; } }
   .btn { background: #166534; color: #fff; border: none; border-radius: 999px; padding: 0.7rem 1.6rem; font-size: 1rem; font-weight: 600; cursor: pointer; }
   .btn.ghost { background: var(--glass); color: color-mix(in srgb, var(--text) 82%, transparent); border: 1px solid var(--glass-border); }
   .btn.ghost:hover { border-color: var(--accent); color: var(--text); }

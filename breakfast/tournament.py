@@ -2,7 +2,8 @@
 
 The bracket is rounded up to the next power of two. A seat without a player is a bye: the player facing it moves on
 without a match. Every tournament has one start score and in/out mode and a number of legs to win per round. After a
-match is won its result waits for half a minute (so it can still be undone or corrected), then the next open pairing
+match is won the TV shows the winner and how the bracket moves on (`intro`, a few seconds; the scene trigger
+`tournament.advanced` fires with it), then its result waits for half a minute (so it can still be undone or corrected), then the next open pairing
 starts by itself (unless the automatic start is switched off); the result of the final waits until it is taken over by hand. Any open
 pairing can be chosen as the next match instead. A player who is absent gives a walkover: the other one moves on
 without a match, and it can be taken back until that player's next match starts.
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 
 MIN_PLAYERS = 2
 NEXT_MATCH_DELAY_S = 30         # how long the result of a match waits before the next one starts
+INTRO_S = 5                     # the winner overlay and the move in the bracket on the TV; the countdown waits for it
 
 
 def bracket_size(players):
@@ -188,18 +190,21 @@ class Bracket:
 
 class TournamentController:
     def __init__(self, x01_ctrl, stats_db=None, on_change=None, next_delay=NEXT_MATCH_DELAY_S,
-                 timer_factory=threading.Timer):
+                 timer_factory=threading.Timer, intro=INTRO_S, scenes=None):
         self.x01 = x01_ctrl
         self.stats_db = stats_db
         self._on_change = on_change
         self._next_delay = next_delay
+        self._intro = intro
+        self.scenes = scenes        # the SceneEngine: `tournament.advanced` when a match is won
         self._timer_factory = timer_factory
         self._timer = None
         self._lock = threading.RLock()
         self.t = None               # {"id", "created_at", "config", "bracket", "status"} of the tournament on screen
         self.phase = None           # None, "idle" (between matches), "match", "pending" (a result waits), "finished"
         self.current = None         # (round, index) of the match in play
-        self.pending = None         # {"round", "index", "winner", "legs", "next_in"}
+        self.pending = None         # {"round", "index", "winner", "legs", "next_in", "intro", "at"}; intro: seconds
+                                    # of the winner overlay left, the countdown next_in starts after it; at: when won
         self.paused = []            # the paused tournaments, newest pause first: like `t`, plus "paused_at"
         self._restore()
 
@@ -349,7 +354,7 @@ class TournamentController:
                 return False
             self.current, self.pending, self.phase = found, None, "match"
         if game.state == "finished":
-            self._on_match_end(game.winner)
+            self._on_match_end(game.winner, quiet=True)
         self._changed()
         return True
 
@@ -359,8 +364,10 @@ class TournamentController:
         self._persist()
         log.info("Tournament finished, winner %s", self.t["bracket"].winner)
 
-    def _on_match_end(self, winner):
-        """The game of the match in play was won (winner), or opened again by an undo (None)."""
+    def _on_match_end(self, winner, quiet=False):
+        """The game of the match in play was won (winner), or opened again by an undo (None). *quiet*: a match that was
+        won before a restart: no overlay and no scene."""
+        advanced = None
         with self._lock:
             if self.phase not in ("match", "pending") or not self.current:
                 return
@@ -372,13 +379,19 @@ class TournamentController:
                 final = r == len(self.t["bracket"].rounds) - 1
                 auto = not final and self.t["config"].get("auto_next", True)
                 game = self.x01.game
+                intro = 0 if quiet else self._intro
                 self.pending = {"round": r, "index": i, "winner": winner,
                                 "legs": dict(game.legs_won) if game else None,
-                                "next_in": self._next_delay if auto else None}
+                                "next_in": self._next_delay if auto else None, "intro": intro,
+                                "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds")}
                 self.phase = "pending"
-                if auto and self._next_delay > 0:
+                if intro > 0 or (auto and self._next_delay > 0):
                     self._arm_timer()
+                if not quiet:
+                    advanced = {"player": winner, "round": r + 1, "final": 1 if final else 0}
         self._changed()
+        if advanced and self.scenes:
+            self.scenes.fire("tournament.advanced", advanced)
 
     def _arm_timer(self):
         self._timer = self._timer_factory(1.0, self._tick)
@@ -392,11 +405,16 @@ class TournamentController:
 
     def _tick(self):
         with self._lock:
-            if self.phase != "pending" or not self.pending or self.pending["next_in"] is None:
+            p = self.pending
+            if self.phase != "pending" or not p:
                 return
-            self.pending["next_in"] -= 1
-            due = self.pending["next_in"] <= 0
-            if not due:
+            due = False
+            if p.get("intro", 0) > 0:
+                p["intro"] -= 1
+            elif p["next_in"] is not None:
+                p["next_in"] -= 1
+                due = p["next_in"] <= 0
+            if not due and (p["intro"] > 0 or (p["next_in"] is not None and self._next_delay > 0)):
                 self._arm_timer()
         if due:
             self.next()

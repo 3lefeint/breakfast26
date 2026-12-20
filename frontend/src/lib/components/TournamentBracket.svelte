@@ -8,8 +8,9 @@
 
   // `editable`: the seats of the first round can be clicked (`onSeat(seat)`, `picked` is the one that is selected),
   // for the setup page. `onMatch({round, index})`: open pairings and walkovers that can be taken back can be
-  // clicked; `selected` is the one that is chosen.
-  let { snap, editable = false, picked = null, onSeat = () => {}, onMatch = null, selected = null } = $props();
+  // clicked; `selected` is the one that is chosen. `advance` (TV only): the winner of the result that waits already
+  // sits in the next round; with `advance.animate` the winner's row lights up and the name moves into that seat.
+  let { snap, editable = false, picked = null, onSeat = () => {}, onMatch = null, selected = null, advance = null } = $props();
 
   let rounds = $derived(snap?.rounds || []);
   let legs = $derived(snap?.config?.legs_by_round || []);
@@ -27,6 +28,12 @@
   function winnerOf(r, i, m) {
     if (m.winner) return m.winner;
     return pending && pending.round === r && pending.index === i ? pending.winner : null;
+  }
+
+  // The seat in the next round the pending winner moves to: match i of round r feeds side i % 2 of match i / 2.
+  function arrives(r, i, side) {
+    return !!(advance && pending && pending.round === r - 1 && Math.floor(pending.index / 2) === i
+      && pending.index % 2 === side);
   }
 
   function legsOf(m, name) {
@@ -47,14 +54,18 @@
                role={pickable ? 'button' : undefined} tabindex={pickable ? 0 : undefined}
                onclick={() => pickable && onMatch({ round: r, index: i })}
                onkeydown={(e) => pickable && (e.key === 'Enter' || e.key === ' ') && onMatch({ round: r, index: i })}>
-            {#each [m.a, m.b] as name, side}
+            {#each [m.a, m.b] as seated, side}
+              {@const moved = !seated && arrives(r, i, side)}
+              {@const name = moved ? pending.winner : seated}
               {#if editable && r === 0}
                 <button type="button" class="seat clickable" class:picked={picked === 2 * i + side} class:empty={!name}
                         onclick={() => onSeat(2 * i + side)}>
                   <span class="name">{name ? shownName(name) : t('Bye')}</span>
                 </button>
               {:else}
-                <div class="seat" class:winner={win && name === win} class:lost={win && name && name !== win} class:empty={!name}>
+                <div class="seat" class:winner={win && name === win} class:lost={win && name && name !== win} class:empty={!name}
+                     class:glow={advance?.animate && win && name === win && pending?.round === r && pending?.index === i}
+                     class:arrived={moved} class:fly={moved && advance?.animate}>
                   <span class="name">{#if name}{shownName(name)}{:else if m.bye || r === 0}{t('Bye')}{:else}…{/if}</span>
                   {#if name && m.walkover === name}
                     <span class="absent">{t('absent')}</span>
@@ -97,6 +108,19 @@
   .seat.winner { color: var(--green); font-weight: 700; background: color-mix(in srgb, var(--green) 10%, transparent); }
   .seat.lost { color: var(--muted); }
   .seat.empty { color: var(--muted); font-style: italic; }
+  .seat.lost { transition: color 0.6s, opacity 0.6s; }
+  .seat.glow { animation: glow 1.2s ease-out; }
+  .seat.arrived { color: var(--green); font-weight: 700; }
+  .seat.fly .name { display: inline-block; animation: fly 1s 0.4s ease-out backwards; }
+  @keyframes glow {
+    0% { background: color-mix(in srgb, var(--green) 10%, transparent); }
+    35% { background: color-mix(in srgb, var(--green) 45%, transparent); }
+    100% { background: color-mix(in srgb, var(--green) 10%, transparent); }
+  }
+  @keyframes fly {
+    from { transform: translateX(-120%); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .score { font-weight: 700; min-width: 1ch; text-align: right; }
   .absent { font-size: 0.75em; color: var(--muted); font-style: italic; white-space: nowrap; align-self: center; }
