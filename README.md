@@ -172,7 +172,7 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   of a dart work as in Elimination.
   A summary of the match (averages, the remaining score per turn, the darts on the board and every turn with the
   fields hit) opens from the result on the TV view and from the match list of the X01 statistics; it can be saved as an image.
-- **X01 tournament**: single elimination in the X01 mode of Breakfast. Pick the players (a new one can be added on the
+- **X01 tournament**: single elimination in the X01 mode of Breakfast, optionally after a group stage. Pick the players (a new one can be added on the
   spot), the base score, the in and out mode, the max rounds, a bull-off or a draw for who throws first, and the legs to win per round,
   so the final can be longer than the first round. A tournament can be played for prize money: a pot, a currency (free text,
   CHF by default) and the split in percent over the winner only, 1st and 2nd, or 1st to 3rd (amounts in whole units, the
@@ -192,6 +192,15 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   of tournaments played opens it too): the places with their prize money, per player the matches won, the
   average, the highest turn and checkout, the 180s and the best leg, the best of each kind, and the walkovers. The summary
   and the bracket can each be saved as an image.
+  With the format *Groups + knockout* the players are first drawn into groups (choose how many, 3 to 6 players each; two
+  players can be swapped by hand). Everyone plays everyone in their group, over the legs set for the group stage, and the
+  best 1 or 2 of each group move on into the bracket. The table of a group ranks by wins, then leg difference, then the
+  matches among the players who are level, then the average; players still level play one deciding leg, all of them
+  together, when it decides who moves on or who is 1st and 2nd. A walkover counts as a win by the legs to win to nil.
+  Until the group stage is over the bracket shows the group places ("1st group A"): group winners get the byes, and with
+  two moving on the places cross over (1st A against 2nd B, 1st B against 2nd A), so players of the same group meet as
+  late as possible. The scene trigger *Player advances* fires once for a player as soon as they are sure to move on out
+  of the group. The summary and the bracket picture show the final group tables.
 - **Elimination**: any number of players, each with a number of lives. Every turn has to beat the total of
   the previous turn, otherwise the player loses a life; the last player with lives left wins. Turns can be
   corrected and undone, and a dart the board did not detect can be entered by hand and the Next button ends a turn without pulling the darts. An optional hint on the TV view marks the fields on the board that still beat the

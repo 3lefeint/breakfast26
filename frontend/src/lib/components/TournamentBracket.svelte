@@ -5,11 +5,12 @@
   // player is a bye; a player who was absent gave a walkover. Lines lead from each match to the one its winner plays
   // next. The third-place match (the second match of the last round) sits below the final; dashed lines lead to it
   // from the semi-finals, whose losers play it. After a semi-final walkover there is no such match: the loser of the
-  // other semi-final takes 3rd, shown as a plain 3rd-place box without lines. With prize money the amounts at stake stand below the final and the
-  // third-place match, and after the tournament next to the players who won them.
+  // other semi-final takes 3rd, shown as a plain 3rd-place box without lines. With prize money the amounts at stake stand
+  // below the final and the third-place match, and after the tournament next to the players who won them. During a group
+  // stage the seats of the first round are still empty and named by the group place that will sit there (`snap.seeds`).
   import { onDestroy, tick } from 'svelte';
   import { shownName } from '../util.js';
-  import { roundName, legsLabel, legsToWin, isPickable, money } from '../tournament.js';
+  import { roundName, legsLabel, legsToWin, isPickable, money, seedLabel } from '../tournament.js';
 
   // `editable`: the seats of the first round can be clicked (`onSeat(seat)`, `picked` is the one that is selected),
   // for the setup page. `onMatch({round, index})`: open pairings and walkovers that can be taken back can be
@@ -25,6 +26,7 @@
   let prizes = $derived(snap?.prizes || null);
   let currency = $derived(snap?.config?.prize?.currency || '');
   let finished = $derived(snap?.status === 'finished');
+  let seeds = $derived(snap?.stage === 'groups' ? snap?.seeds || null : null);
   const PLACE = [() => t('1st'), () => t('2nd'), () => t('3rd')];
 
   let lastRound = $derived(rounds.length - 1);
@@ -146,10 +148,10 @@
 
 {#snippet matchCard(r, i, m)}
   {@const win = winnerOf(r, i, m)}
-  {@const pickable = !!onMatch && isPickable(snap, r, i)}
+  {@const pickable = !!onMatch && isPickable(snap, { round: r, index: i })}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex: the card is a button whenever it takes the focus -->
   <div class="match {kind(r, i)}" class:bye={m.bye} class:pickable use:card={`${r}:${i}`}
-       class:selected={selected && selected.round === r && selected.index === i}
+       class:selected={selected && selected.group == null && selected.round === r && selected.index === i}
        role={pickable ? 'button' : undefined} tabindex={pickable ? 0 : undefined}
        onclick={() => pickable && onMatch({ round: r, index: i })}
        onkeydown={(e) => pickable && (e.key === 'Enter' || e.key === ' ') && onMatch({ round: r, index: i })}>
@@ -165,7 +167,7 @@
         <div class="seat" class:winner={win && name === win} class:lost={win && name && name !== win} class:empty={!name}
              class:glow={advance?.animate && win && name === win && pending?.round === r && pending?.index === i}
              class:arrived={moved} class:fly={moved && advance?.animate}>
-          <span class="name">{#if name}{shownName(name)}{:else if m.bye || r === 0}{t('Bye')}{:else}…{/if}</span>
+          <span class="name">{#if name}{shownName(name)}{:else if r === 0 && seeds?.[2 * i + side]}{seedLabel(seeds[2 * i + side])}{:else if m.bye || r === 0}{t('Bye')}{:else}…{/if}</span>
           {#if name && m.walkover === name}
             <span class="absent">{t('absent')}</span>
           {:else if name && m.walkover}

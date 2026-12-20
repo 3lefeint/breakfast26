@@ -13,11 +13,14 @@
   // paused tournament is shown with its bracket while nothing else is played. Any open pairing can be clicked
   // to start it or to give a walkover. Right after a win a large overlay names the winner, then the bracket shows
   // the winner moving into the next round (the backend holds the countdown for that time, `pending.intro`). After the
-  // final the bracket stays with the winner; a button switches between it and the summary of the tournament.
+  // final the bracket stays with the winner; a button switches between it and the summary of the tournament. During a
+  // group stage the groups are shown instead of the bracket; a button switches between them.
   import { shownName } from '../../lib/util.js';
   import { api } from '../../lib/api.js';
-  import { nextMatch, abortTournament, closeTournament, roundName, pauseTournament, resumeTournament } from '../../lib/tournament.js';
+  import { nextMatch, abortTournament, closeTournament, roundName, matchName, matchPlayers, groupName, sameMatch, pauseTournament,
+    resumeTournament } from '../../lib/tournament.js';
   import TournamentBracket from '../../lib/components/TournamentBracket.svelte';
+  import TournamentGroups from '../../lib/components/TournamentGroups.svelte';
   import TournamentMatchPanel from '../../lib/components/TournamentMatchPanel.svelte';
   import TournamentSummary from '../../lib/components/TournamentSummary.svelte';
   import Crown from '../../lib/components/Crown.svelte';
@@ -33,18 +36,24 @@
 
   let paused = $derived(snap.phase === 'paused');
   let showSummary = $state(false);      // after the final: the bracket, or the summary
+  // The groups during the group stage, the bracket after it; `flipped` shows the other one, until the stage changes.
+  let flipped = $state(false);
+  let stageNow = $derived(snap.stage);
+  $effect(() => { void stageNow; flipped = false; });
+  let showGroups = $derived(!!snap.groups && ((snap.stage === 'groups') !== flipped));
   let pick = $state(null);
   // A choice that is no longer possible (the match started, the bracket moved on) closes the panel.
   $effect(() => {
     if (pick && !(snap.status === 'running' && [...(snap.open || []), ...(snap.undoable || [])]
-      .some((m) => m.round === pick.round && m.index === pick.index))) pick = null;
+      .some((m) => sameMatch(m, pick)))) pick = null;
   });
 
   let pending = $derived(snap.pending);
   let next = $derived(snap.next);
   let rounds = $derived(snap.rounds?.length || 0);
-  let isFinal = $derived(pending && pending.round === rounds - 1 && pending.index === 0);
-  let isThird = $derived(pending && pending.round === rounds - 1 && pending.index === 1);
+  let inGroup = $derived(pending?.group != null);       // a group match: nobody moves on by it
+  let isFinal = $derived(pending && !inGroup && pending.round === rounds - 1 && pending.index === 0);
+  let isThird = $derived(pending && !inGroup && pending.round === rounds - 1 && pending.index === 1);
   let isLast = $derived(!!pending?.last);      // its result ends the tournament
   let result = $derived.by(() => {
     if (!pending?.legs) return '';
@@ -74,8 +83,9 @@
     });
   });
   onDestroy(clearTimers);
-  let advance = $derived(pending && !paused && stage !== 'overlay' ? { animate: stage === 'move' } : null);
-  let nextRound = $derived(pending && pending.round < rounds - 1 ? roundName(pending.round + 1, rounds) : '');
+  let advance = $derived(pending && !inGroup && !paused && stage !== 'overlay' ? { animate: stage === 'move' } : null);
+  let nextRound = $derived(inGroup ? matchName(pending, rounds, snap)
+    : pending && pending.round < rounds - 1 ? roundName(pending.round + 1, rounds) : '');
 
   async function undo() {
     await api('POST', '/api/x01/undo');
@@ -98,7 +108,7 @@
     <div class="card">
       <Avatar name={pending.winner} color={$gameState.player_colors?.[pending.winner] || null} size={160} />
       <div class="who">{shownName(pending.winner)}</div>
-      <div class="what">{isFinal ? t('wins the final') : isThird ? t('takes third place') : t('advances')}</div>
+      <div class="what">{isFinal ? t('wins the final') : isThird ? t('takes third place') : inGroup ? t('wins') : t('advances')}</div>
       {#if nextRound}<div class="where">{nextRound}</div>{/if}
       {#if result}<div class="legs-result">{result}</div>{/if}
     </div>
@@ -114,12 +124,14 @@
     {:else if pending}
       <div class="winner">{t('{name} wins', { name: shownName(pending.winner) })}<span class="result">{result}</span></div>
     {:else if next}
-      <div class="winner small">{roundName(next.round, rounds, next.index)}: {shownName(next.a || '')} – {shownName(next.b || '')}</div>
+      <div class="winner small">{matchName(next, rounds, snap)}: {matchPlayers(next).map((n) => shownName(n || '')).join(' – ')}</div>
     {/if}
   </div>
 
   {#if snap.phase === 'finished' && showSummary}
     <div class="bracket-area"><TournamentSummary tournamentId={snap.id} tv /></div>
+  {:else if showGroups}
+    <div class="bracket-area"><TournamentGroups {snap} onMatch={(m) => (pick = m)} selected={pick} tv /></div>
   {:else}
     <div class="bracket-area"><TournamentBracket {snap} onMatch={(m) => (pick = m)} selected={pick} {advance} /></div>
   {/if}
@@ -144,6 +156,9 @@
     {/if}
     {#if snap.phase === 'idle' || (pending && !isLast)}
       <button class="btn ghost" onclick={pauseTournament}>{t('Pause tournament')}</button>
+    {/if}
+    {#if snap.groups && !(snap.phase === 'finished' && showSummary)}
+      <button class="btn ghost" onclick={() => (flipped = !flipped)}>{showGroups ? t('Bracket') : t('Groups')}</button>
     {/if}
     {#if snap.phase === 'finished'}
       <button class="btn ghost" onclick={() => (showSummary = !showSummary)}>{showSummary ? t('Bracket') : t('Summary')}</button>

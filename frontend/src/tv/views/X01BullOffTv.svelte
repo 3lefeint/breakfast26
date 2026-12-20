@@ -13,7 +13,7 @@
   import { ruleChips, remoteTurn } from '../../lib/x01.js';
   import OnlineBanner from '../../lib/components/OnlineBanner.svelte';
   import BotPausedBanner from '../../lib/components/BotPausedBanner.svelte';
-  import { abortTournament, roundName } from '../../lib/tournament.js';
+  import { abortTournament, matchName } from '../../lib/tournament.js';
   import DartBoard from '../../lib/components/DartBoard.svelte';
   import { gameState } from '../../lib/stores/gameState.js';
   import DartCorrectModal from './DartCorrectModal.svelte';
@@ -66,7 +66,7 @@
         {#if x.tiebreak}<span class="turn-hint">{t('Max Rounds reached: the Bull-Off decides the leg')}</span>{/if}
       </div>
       <div class="rules">
-        {#if inTournament}<span class="rule-chip">{roundName(tournament.current.round, tournament.rounds.length, tournament.current.index)}</span>{/if}
+        {#if inTournament}<span class="rule-chip">{matchName(tournament.current, tournament.rounds.length, tournament)}</span>{/if}
         <span class="rule-chip">{x.rules.start}</span>
         {#each ruleChips(x) as chip}<span class="rule-chip">{chip}</span>{/each}
       </div>

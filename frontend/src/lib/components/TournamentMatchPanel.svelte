@@ -3,36 +3,38 @@
   // What can be done with the match chosen in the bracket of a running tournament: start it (between matches),
   // give a walkover for an absent player, or take a walkover back. `onclose` is called when it is done.
   import { shownName } from '../util.js';
-  import { roundName, nextMatch, giveWalkover, undoWalkover } from '../tournament.js';
+  import { matchName, matchAt, matchPlayers, sameMatch, nextMatch, giveWalkover, undoWalkover } from '../tournament.js';
 
   let { snap, pick, onclose = () => {}, tv = false } = $props();
 
-  let match = $derived(snap?.rounds?.[pick.round]?.[pick.index] || null);
+  let match = $derived(matchAt(snap, pick));
   let rounds = $derived(snap?.rounds?.length || 0);
   let canStart = $derived(snap && (snap.phase === 'idle' || snap.phase === 'pending')
-    && (snap.open || []).some((m) => m.round === pick.round && m.index === pick.index));
+    && (snap.open || []).some((m) => sameMatch(m, pick)));
   let isOpen = $derived(match && match.a && match.b && !match.winner);
+  let players = $derived(matchPlayers(match));
 
   async function start() {
     if (await nextMatch(pick)) onclose();
   }
   async function walkover(absent) {
-    if (await giveWalkover(pick.round, pick.index, absent)) onclose();
+    if (await giveWalkover(pick, absent)) onclose();
   }
   async function undo() {
-    if (await undoWalkover(pick.round, pick.index)) onclose();
+    if (await undoWalkover(pick)) onclose();
   }
 </script>
 
 {#if match}
   <div class="panel" class:tv>
-    <span class="title">{roundName(pick.round, rounds, pick.index)}: {shownName(match.a || '')} – {shownName(match.b || '')}</span>
+    <span class="title">{matchName(pick, rounds, snap)}: {players.map((n) => shownName(n || '')).join(' – ')}</span>
     {#if isOpen}
       {#if canStart}
         <button class="btn" onclick={start}>{t('Start this match')}</button>
       {/if}
-      <button class="btn ghost" onclick={() => walkover(match.a)}>{t('{name} is absent', { name: shownName(match.a) })}</button>
-      <button class="btn ghost" onclick={() => walkover(match.b)}>{t('{name} is absent', { name: shownName(match.b) })}</button>
+      {#each players as name (name)}
+        <button class="btn ghost" onclick={() => walkover(name)}>{t('{name} is absent', { name: shownName(name) })}</button>
+      {/each}
     {:else if match.walkover}
       <button class="btn ghost" onclick={undo}>{t('Undo walkover')}</button>
     {/if}

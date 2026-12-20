@@ -6,6 +6,9 @@
   // is random, byes included. Two seats are swapped by clicking one and then the other, a bye is a seat
   // like any. Optional prize money: a pot, a currency (free text) and the split in percent over 1 to 3 paying places;
   // three places add a third-place match, which needs at least four players. Local state until Start is pressed.
+  // Format "Groups + knockout": the players are drawn into a number of groups (3 to 6 players each), everyone plays
+  // everyone in their group over the group legs, and 1 or 2 per group move on into the bracket, whose seats are
+  // drawn as group places. Two players are swapped between the groups like two seats.
   import { players } from '../../lib/stores/players.js';
   import { apiJson } from '../../lib/api.js';
   import Toggle from '../../lib/components/Toggle.svelte';
@@ -13,9 +16,10 @@
   import BotAdder from '../../lib/components/BotAdder.svelte';
   import { shownName } from '../../lib/util.js';
   import { START_SCORES, MODES, MAX_LEGS, MAX_ROUNDS_CHOICES, botStageName } from '../../lib/x01.js';
-  import { roundName, roundsFor, previewSnap, drawSeats, startTournament, SPLIT_SUGGESTIONS, MIN_PLAYERS_THIRD }
-    from '../../lib/tournament.js';
+  import { roundName, roundsFor, previewSnap, drawSeats, startTournament, SPLIT_SUGGESTIONS, MIN_PLAYERS_THIRD,
+    groupCounts, drawGroups, previewGroups } from '../../lib/tournament.js';
   import TournamentBracket from '../../lib/components/TournamentBracket.svelte';
+  import TournamentGroups from '../../lib/components/TournamentGroups.svelte';
 
   let gamePlayers = $state([]);
   let bots = $state({});
@@ -34,6 +38,18 @@
   let places = $state(2);
   let split = $state([...SPLIT_SUGGESTIONS[2]]);
   let thirdDropped = $state(false);
+  let format = $state('knockout');       // 'knockout' or 'groups'
+  let groupCount = $state(null);
+  let advance = $state(2);
+  let groupLegs = $state(1);
+  let groups = $state(null);             // the names per group, as drawn and swapped
+  let seeds = $state(null);              // the bracket seats as group places
+  let pickedPlayer = $state(null);       // {group, index}
+
+  let counts = $derived(groupCounts(gamePlayers.length));
+  let grouped = $derived(format === 'groups');
+  // The players who play the bracket: all of them, or those who move on from the groups.
+  let bracketPlayers = $derived(grouped ? (groupCount || 0) * advance : gamePlayers.length);
 
   const PLACE = [() => t('1st'), () => t('2nd'), () => t('3rd')];
   const PLACES_LABEL = { 1: () => t('Winner only'), 2: () => t('1st and 2nd'), 3: () => t('1st to 3rd') };
@@ -45,7 +61,7 @@
   }
   // Too few players for a third-place match: only 1st and 2nd pay, and the split has to be set again.
   $effect(() => {
-    if (places === 3 && gamePlayers.length < MIN_PLAYERS_THIRD) {
+    if (places === 3 && bracketPlayers < MIN_PLAYERS_THIRD) {
       setPlaces(2);
       thirdDropped = true;
     }
@@ -64,19 +80,46 @@
 
   const MODE_LABEL = { straight: () => t('Straight'), double: () => t('Double'), master: () => t('Master') };
 
-  let rounds = $derived(roundsFor(Math.max(2, gamePlayers.length)));
+  let rounds = $derived(roundsFor(Math.max(2, bracketPlayers)));
   $effect(() => {
     if (legsByRound.length !== rounds) {
       legsByRound = Array.from({ length: rounds }, (_, i) => legsByRound[i] ?? 1);
     }
   });
 
-  // Every change of the players draws the bracket again.
+  // The suggested number of groups: about four players each.
+  function suggestedCount() {
+    if (!counts.length) return null;
+    return counts.reduce((best, g) => (Math.abs(gamePlayers.length / g - 4) < Math.abs(gamePlayers.length / best - 4) ? g : best));
+  }
+
+  // Every change of the players (or of the groups) draws the bracket again.
   async function redraw() {
     picked = null;
+    pickedPlayer = null;
+    if (grouped) {
+      if (!counts.includes(groupCount)) groupCount = suggestedCount();
+      if (groupCount === 1) advance = 2;
+      if (!groupCount) { groups = null; seeds = null; return; }
+      const result = await drawGroups(gamePlayers, groupCount, advance);
+      if (result) { groups = result.groups; seeds = result.seeds; }
+      return;
+    }
     if (gamePlayers.length < 2) { seats = null; return; }
     const result = await drawSeats(gamePlayers);
     if (result) seats = result;
+  }
+
+  function setFormat(f) { format = f; redraw(); }
+  function setGroupCount(g) { groupCount = g; redraw(); }
+  function setAdvance(n) { advance = n; redraw(); }
+
+  // Click a player, then another one: they swap places, also between groups.
+  function pickPlayer(g, k) {
+    if (!pickedPlayer) { pickedPlayer = { group: g, index: k }; return; }
+    const p = pickedPlayer;
+    if (p.group !== g || p.index !== k) [groups[p.group][p.index], groups[g][k]] = [groups[g][k], groups[p.group][p.index]];
+    pickedPlayer = null;
   }
 
   function toggle(name) {
@@ -105,15 +148,20 @@
     picked = null;
   }
 
-  let preview = $derived(seats ? previewSnap(seats, legsByRound, prize) : null);
-  let valid = $derived(!!seats && seats.every((_, i) => i % 2 || seats[i] || seats[i + 1]));
+  let preview = $derived(grouped
+    ? (groups && seeds ? previewGroups(groups, seeds, legsByRound, groupLegs, prize) : null)
+    : (seats ? previewSnap(seats, legsByRound, prize) : null));
+  let valid = $derived(grouped
+    ? !!groups && !!seeds && counts.includes(groupCount)
+      && groups.reduce((n, g) => n + g.length, 0) === gamePlayers.length
+    : !!seats && seats.every((_, i) => i % 2 || seats[i] || seats[i + 1]));
 
   async function start() {
     if (!valid || !prizeValid) return;
-    const ok = await startTournament({
-      seats, start: startScore, in_mode: inMode, out_mode: outMode, bull_off: bullOff, max_rounds: maxRounds,
-      legs_by_round: legsByRound, bots, auto_next: autoNext, prize,
-    });
+    const common = { start: startScore, in_mode: inMode, out_mode: outMode, bull_off: bullOff, max_rounds: maxRounds,
+                     legs_by_round: legsByRound, bots, auto_next: autoNext, prize };
+    const ok = await startTournament(grouped ? { ...common, groups, seeds, advance, group_legs: groupLegs }
+      : { ...common, seats });
     if (ok) openTv();
   }
 </script>
@@ -158,6 +206,36 @@
         </div>
       </div>
 
+      <div class="option-row">
+        <span class="label">{t('Format')}</span>
+        <div class="seg">
+          <button type="button" class="seg-btn" class:active={!grouped} onclick={() => setFormat('knockout')}>{t('Knockout')}</button>
+          <button type="button" class="seg-btn" class:active={grouped} onclick={() => setFormat('groups')}>{t('Groups + knockout')}</button>
+        </div>
+      </div>
+
+      {#if grouped}
+        <div class="option-row">
+          <span class="label">{t('Groups')}</span>
+          <div class="seg">
+            {#each counts as g (g)}
+              <button type="button" class="seg-btn" class:active={groupCount === g} onclick={() => setGroupCount(g)}>{g}</button>
+            {:else}
+              <span class="hint">{t('At least three players are needed for a group.')}</span>
+            {/each}
+          </div>
+        </div>
+        <div class="option-row">
+          <span class="label">{t('Move on per group')}</span>
+          <div class="seg">
+            {#each [1, 2] as n (n)}
+              <button type="button" class="seg-btn" class:active={advance === n} disabled={n === 1 && groupCount === 1}
+                      onclick={() => setAdvance(n)}>{n}</button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
       <Toggle bind:checked={bullOff} label={t('Bull-Off')} />
       <Toggle bind:checked={autoNext} label={t('Start next match automatically')} />
 
@@ -187,6 +265,16 @@
 
   <div class="section-title legs-title">{t('Legs per round')}</div>
   <div class="legs">
+    {#if grouped}
+      <div class="leg-item">
+        <span class="label">{t('Group stage')}</span>
+        <div class="counter">
+          <button class="btn-counter" onclick={() => (groupLegs = Math.max(1, groupLegs - 1))}>−</button>
+          <span class="counter-val">{groupLegs}</span>
+          <button class="btn-counter" onclick={() => (groupLegs = Math.min(MAX_LEGS, groupLegs + 1))}>+</button>
+        </div>
+      </div>
+    {/if}
     {#each legsByRound as n, r (r)}
       <div class="leg-item">
         <span class="label">{roundName(r, rounds)}</span>
@@ -212,7 +300,7 @@
         <div class="seg">
           {#each [1, 2, 3] as n (n)}
             <button type="button" class="seg-btn" class:active={places === n} onclick={() => setPlaces(n)}
-                    disabled={n === 3 && gamePlayers.length < MIN_PLAYERS_THIRD}>{PLACES_LABEL[n]()}</button>
+                    disabled={n === 3 && bracketPlayers < MIN_PLAYERS_THIRD}>{PLACES_LABEL[n]()}</button>
           {/each}
         </div>
       </div>
@@ -232,14 +320,19 @@
     {/if}
   </div>
 
-  {#if preview}
+  {#if preview && grouped}
+    <div class="section-title">{t('Click two players to swap them')}</div>
+    <TournamentGroups snap={preview} editable picked={pickedPlayer} onPlayer={pickPlayer} />
+    <div class="section-title bracket-title">{t('Knockout round')}</div>
+    <TournamentBracket snap={preview} />
+  {:else if preview}
     <div class="section-title">{t('Click two seats to swap them')}</div>
     <TournamentBracket snap={preview} editable {picked} onSeat={pick} />
     {#if !valid}<p class="warn">{t('A bye cannot face a bye.')}</p>{/if}
   {/if}
 
   <div class="actions">
-    <button class="btn ghost" disabled={gamePlayers.length < 2} onclick={redraw}>{t('Redraw')}</button>
+    <button class="btn ghost" disabled={grouped ? !groupCount : gamePlayers.length < 2} onclick={redraw}>{t('Redraw')}</button>
     <button class="btn btn-start" disabled={!valid || !prizeValid} onclick={start}>{t('▶ Start')}</button>
   </div>
 </div>
@@ -248,6 +341,7 @@
   .section { background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem; }
   .section-title { font-size: 0.8rem; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 1rem; }
   .legs-title { margin-top: 1.2rem; }
+  .bracket-title { margin-top: 1.2rem; }
   .hint { color: var(--muted); font-size: 0.75rem; text-transform: none; letter-spacing: normal; }
   /* The left column has a fixed height, the list of players on the right fills it and scrolls: nothing moves
      when players are added. */

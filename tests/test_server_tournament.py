@@ -266,3 +266,27 @@ def test_the_summary_of_an_unknown_tournament_is_not_found(client):
     c, *_ = client
     assert c.get("/api/tournament/nope/summary").status_code == 404
 
+
+
+def test_a_draw_with_groups_gives_the_groups_and_the_bracket_seats(client):
+    c, *_ = client
+    res = c.post("/api/tournament/draw", json={"players": [f"p{i}" for i in range(9)], "groups": 3, "advance": 2}).json()
+    assert sorted(len(g) for g in res["groups"]) == [3, 3, 3] and len(res["seeds"]) == 8
+    assert "move on" in c.post("/api/tournament/draw", json={"players": ["a", "b", "c"], "groups": 1}).json()["error"]
+    assert "cannot be split" in c.post("/api/tournament/draw", json={"players": ["a", "b", "c", "d"], "groups": 2,
+                                                                       "advance": 1}).json()["error"]
+
+
+def test_a_group_tournament_starts_and_its_matches_are_addressed_by_group(client):
+    c, x01, tour, *_ = client
+    body = {"groups": [["ana", "bo", "cy"], ["dee", "ed", "flo"]], "advance": 1, "group_legs": 1, "start": 2,
+            "legs_by_round": [1], "auto_next": False}
+    assert c.post("/api/tournament/start", json=body).json() == {"ok": True}
+    snap = tour.snapshot()
+    assert snap["stage"] == "groups" and snap["current"] == {"group": 0, "index": 0}
+    win(x01, x01.game.order[0])
+    assert c.post("/api/tournament/next", json={"group": 1, "index": 2}).json() == {"ok": True}
+    assert tour.snapshot()["current"] == {"group": 1, "index": 2}
+    m = tour.t["groups"].matches[0][1]
+    assert c.post("/api/tournament/walkover", json={"group": 0, "index": 1, "absent": m["a"]}).json() == {"ok": True}
+    assert c.post("/api/tournament/walkover/undo", json={"group": 0, "index": 1}).json() == {"ok": True}

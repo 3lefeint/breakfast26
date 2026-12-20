@@ -1,10 +1,11 @@
 <script>
   import { t } from '../i18n.js';
   // The summary of a finished tournament: the places with their prize money, a table with the figures of every
-  // player over the matches played, the best of each kind, and the walkovers (which count in none of the figures).
-  // The summary and the bracket can be saved as pictures. Used on the TV and on Home's Tournament page.
+  // player over the matches played, the best of each kind, the final tables of the groups (with a group stage), and
+  // the walkovers (which count in none of the figures). The summary and the bracket (with the group tables below it)
+  // can be saved as pictures. Used on the TV and on Home's Tournament page.
   import { shownName, formatDateTime } from '../util.js';
-  import { roundName, legsLabel, legsToWin, money } from '../tournament.js';
+  import { roundName, matchName, groupName, legsLabel, legsToWin, money } from '../tournament.js';
   import { alertDialog } from '../confirm.js';
   import { saveTournamentSummaryImage, saveBracketImage } from '../tournamentImage.js';
   import Crown from './Crown.svelte';
@@ -71,7 +72,20 @@
     ].filter((h) => h.names);
   });
 
-  let walkovers = $derived((s?.walkovers || []).map((w) => `${roundName(w.round, rounds, w.index)}: ${t('{absent} absent, {winner} advances', { absent: shownName(w.absent), winner: shownName(w.winner) })}`));
+  // A walkover in the group stage is a win, one in the bracket moves the other player on.
+  let walkovers = $derived((s?.walkovers || []).map((w) => `${matchName(w, rounds)}: ${w.group != null
+    ? t('{absent} absent, {winner} wins', { absent: shownName(w.absent), winner: shownName(w.winner) })
+    : t('{absent} absent, {winner} advances', { absent: shownName(w.absent), winner: shownName(w.winner) })}`));
+
+  // The final tables of the groups; the places that moved on are marked.
+  let groups = $derived(s?.groups || []);
+  let advance = $derived(s?.config?.advance || 1);
+  const diffText = (d) => (d > 0 ? `+${d}` : String(d));
+  const groupColumns = () => [
+    { label: t('M'), show: (r) => r.played }, { label: t('W'), show: (r) => r.won }, { label: t('L'), show: (r) => r.lost },
+    { label: t('Legs'), show: (r) => `${r.legs_for}:${r.legs_against}` }, { label: '+/−', show: (r) => diffText(r.diff) },
+    { label: t('Avg'), show: (r) => (r.avg3 ? r.avg3.toFixed(1) : '—') },
+  ];
 
   let title = $derived(s?.winner ? t('{name} wins the tournament', { name: shownName(s.winner) }) : t('Tournament'));
   let sub = $derived(s ? `${s.created_at ? formatDateTime(s.created_at) : ''} · ${s.players.length} ${t('players')}` : '');
@@ -97,6 +111,8 @@
     try {
       await saveBracketImage({
         title, sub, chips, rounds: s.rounds,
+        groups: groups.map((g, k) => ({ title: groupName(k), table: g.table })), advance,
+        groupColumns: groupColumns(), groupStageTitle: t('Group stage'),
         roundTitle: (r, i) => roundName(r, rounds, i),
         thirdTitle: t('3rd place'), thirdNote: t('Walkover in a semi-final'),
         legsTitle: (r, i = 0) => legsLabel(legsToWin(s.config.legs_by_round, r, i, rounds)),
@@ -159,6 +175,32 @@
       </table>
     </div>
 
+    {#if groups.length}
+      <div class="groups">
+        <div class="wo-title">{t('Group stage')}</div>
+        <div class="group-grid">
+          {#each groups as g, k (k)}
+            <div class="group">
+              <div class="group-name">{groupName(k)}</div>
+              <table class="gt">
+                <thead>
+                  <tr><th></th><th></th>{#each groupColumns() as col (col.label)}<th>{col.label}</th>{/each}</tr>
+                </thead>
+                <tbody>
+                  {#each g.table as row, n (row.name)}
+                    <tr class:through={n < advance}>
+                      <td class="pos">{n + 1}</td><td class="name">{shownName(row.name)}</td>
+                      {#each groupColumns() as col (col.label)}<td>{col.show(row)}</td>{/each}
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
     {#if highlights.length}
       <div class="highlights">
         {#each highlights as h (h.label)}
@@ -211,6 +253,16 @@
   .hl b { font-size: 1.6rem; }
   .walkovers { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 14px; padding: 0.7rem 1rem; display: flex; flex-direction: column; gap: 0.25rem; }
   .wo-title { color: var(--muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  .groups { display: flex; flex-direction: column; gap: 0.5rem; }
+  .group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); gap: 0.8rem; }
+  .group { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 14px; padding: 0.6rem 0.9rem; min-width: 0; overflow: hidden; }
+  .group-name { color: var(--muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  .gt th, .gt td { text-align: right; font-size: 0.9rem; padding: 0.35rem 0 0.35rem 0.5rem; }
+  .gt td.pos, .gt td.name { text-align: left; }
+  .gt td.pos { color: var(--muted); padding-left: 0; width: 1.2rem; }
+  .gt td.name { font-weight: 600; width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .gt tr.through td { color: var(--green); }
+  .tv .group-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 38rem), 1fr)); }
   .tv td { font-size: clamp(1rem, 1.5vw, 1.5rem); }
   .tv th { font-size: clamp(0.8rem, 1.1vw, 1.1rem); }
 </style>

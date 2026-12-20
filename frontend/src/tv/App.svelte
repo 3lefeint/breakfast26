@@ -9,7 +9,7 @@
   import { killer } from '../lib/stores/killer.js';
   import { x01Own } from '../lib/stores/x01Own.js';
   import { tournament } from '../lib/stores/tournament.js';
-  import { roundName } from '../lib/tournament.js';
+  import { matchName } from '../lib/tournament.js';
   import { ruleChips } from '../lib/x01.js';
   import { fieldTraining } from '../lib/stores/fieldTraining.js';
   import { blackBelt } from '../lib/stores/blackBelt.js';
@@ -86,14 +86,14 @@
     if ($checkoutTraining && ($checkoutTraining.state === 'finished' || $checkoutTraining.active)) return t('Checkout Training');
     if (view === 'tournament-paused') return `${t('Tournament')} · ${t('Paused')}`;
     if ($tournament && $tournament.active) {
-      const round = $tournament.current ? roundName($tournament.current.round, $tournament.rounds.length, $tournament.current.index) : '';
+      const round = $tournament.current ? matchName($tournament.current, $tournament.rounds.length, $tournament) : '';
       return [t('Tournament'), round].filter(Boolean).join(' · ');
     }
     if ($x01Own && ($x01Own.state === 'finished' || ($x01Own.active && !game.match_started))) return t('X01');
     if (!game.match_started) return game.board_status ? `${t('Board')}: ${game.board_status}` : '—';
     const ownMatch = $x01Own && $x01Own.active && $x01Own.phase === 'playing';
     const round = $tournament && $tournament.active && $tournament.current
-      ? roundName($tournament.current.round, $tournament.rounds.length, $tournament.current.index) : null;
+      ? matchName($tournament.current, $tournament.rounds.length, $tournament) : null;
     const legLabel = game.current_leg > 1 ? t('Leg {n}', { n: game.current_leg }) : null;
     return [game.game_mode, game.points_start ? `${game.points_start} ${t('pts')}` : null, round, game.special, legLabel,
       ...(ownMatch ? ruleChips($x01Own) : [])].filter(Boolean).join(' · ');
