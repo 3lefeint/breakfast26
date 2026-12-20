@@ -84,6 +84,7 @@
     if ($blackBelt && ($blackBelt.state === 'finished' || $blackBelt.active)) return t('Black Belt');
     if ($warmUp && ($warmUp.state === 'finished' || $warmUp.active)) return t('Warm-up');
     if ($checkoutTraining && ($checkoutTraining.state === 'finished' || $checkoutTraining.active)) return t('Checkout Training');
+    if (view === 'tournament-paused') return `${t('Tournament')} · ${t('Paused')}`;
     if ($tournament && $tournament.active) {
       const round = $tournament.current ? roundName($tournament.current.round, $tournament.rounds.length) : '';
       return [t('Tournament'), round].filter(Boolean).join(' · ');
@@ -119,6 +120,8 @@
     // The bull-off, and the moment between its end and the start of the match.
     if ($x01Own && $x01Own.active && (!game.match_started || $x01Own.phase === 'bull_off')) return 'x01own-bulloff';
     if (game.match_started) return 'x01';
+    // A paused tournament shows its bracket while nothing else is played.
+    if ($tournament && $tournament.paused && $tournament.paused.length) return 'tournament-paused';
     return 'idle';
   });
 
@@ -199,6 +202,10 @@
 {:else if view === 'tournament'}
   <div id="activeElim">
     <TournamentTv snap={$tournament} />
+  </div>
+{:else if view === 'tournament-paused'}
+  <div id="activeElim">
+    <TournamentTv snap={$tournament.paused[0]} />
   </div>
 {:else if view === 'x01own-bulloff'}
   <div id="activeLive">

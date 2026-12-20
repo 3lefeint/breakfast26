@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+- X01 tournament: a tournament can be paused between its matches and resumed later, also after a restart; while it is paused
+  the board is free for other games and the bracket stays on the Home page and the TV view. Several tournaments can be
+  paused at once. (#271)
+- X01 tournament: any open pairing can be chosen as the next match in the bracket, and the automatic start of the next match
+  can be switched off in the setup. (#271)
+- X01 tournament: a walkover for an absent player moves the other one on without a match; it is marked in the bracket, counts
+  in no statistics and can be taken back until that player's next match starts. (#271)
+
 ## [1.20.0] - 2026-12-19
 
 ### Added

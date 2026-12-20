@@ -1,15 +1,17 @@
 <script>
   import { openTv } from '../../lib/router.js';
   import { t } from '../../lib/i18n.js';
-  // Home's Tournament page: the setup and the tournaments played so far, or, while one is on, its bracket
-  // with the controls. The matches themselves are played in the TV view.
+  // Home's Tournament page: the setup, the paused tournaments and the ones played so far, or, while one is on,
+  // its bracket with the controls (an open pairing can be clicked to start it or to give a walkover). The
+  // matches themselves are played in the TV view.
   import { onMount } from 'svelte';
   import { tournament } from '../../lib/stores/tournament.js';
   import { shownName } from '../../lib/util.js';
   import { apiJson } from '../../lib/api.js';
-  import { nextMatch, abortTournament, closeTournament } from '../../lib/tournament.js';
+  import { nextMatch, abortTournament, closeTournament, pauseTournament, resumeTournament } from '../../lib/tournament.js';
   import TournamentSetup from './TournamentSetup.svelte';
   import TournamentBracket from '../../lib/components/TournamentBracket.svelte';
+  import TournamentMatchPanel from '../../lib/components/TournamentMatchPanel.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
 
   let history = $state([]);
@@ -20,6 +22,14 @@
   $effect(() => { if (!$tournament?.active) loadHistory(); });
 
   let snap = $derived($tournament);
+  let paused = $derived($tournament?.paused || []);
+  let played = $derived(history.filter((h) => h.status !== 'paused' && h.status !== 'running'));
+  let pick = $state(null);
+  $effect(() => {
+    if (pick && !(snap?.status === 'running' && [...(snap.open || []), ...(snap.undoable || [])]
+      .some((m) => m.round === pick.round && m.index === pick.index))) pick = null;
+  });
+  let finalPending = $derived(snap?.pending && snap.pending.round === (snap.rounds?.length || 0) - 1);
   const STATUS = { finished: () => t('Finished'), aborted: () => t('Aborted') };
 
   function dateOf(iso) {
@@ -36,7 +46,8 @@
       <li><strong>{t('Legs per round')}:</strong> {t('Number of legs required to win a match in that round, e.g. more legs in the semi-finals and the final.')}</li>
       <li><strong>{t('Bracket')}:</strong> {t('The bracket is drawn at random as soon as two players are chosen. Click two seats to swap them, or draw again.')}</li>
     </ul>
-    <p>{t('The next match starts by itself half a minute after a result; the final waits until you start it.')}</p>
+    <p>{t('The next match starts by itself half a minute after a result, unless this is switched off in the setup; the final waits until you start it.')}</p>
+    <p>{t('Click an open match in the bracket to start it next, or to mark an absent player: the other player moves on without a match (a walkover). Between matches the tournament can be paused; the board is then free for other games until the tournament is resumed.')}</p>
   {/snippet}
 </PageHeader>
 
@@ -45,29 +56,50 @@
     {#if snap.phase === 'finished'}
       <div class="heading">{t('{name} wins the tournament', { name: shownName(snap.winner || '') })}</div>
     {/if}
-    <TournamentBracket {snap} />
+    <TournamentBracket {snap} onMatch={(m) => (pick = m)} selected={pick} />
+    {#if pick}
+      <div class="panel-wrap"><TournamentMatchPanel {snap} {pick} onclose={() => (pick = null)} /></div>
+    {/if}
     <div class="actions">
       <a class="btn btn-start" href="#tv" onclick={openTv}>{t('Open TV')}</a>
       {#if snap.phase === 'idle'}
-        <button class="btn ghost" onclick={nextMatch}>{t('Start next match')}</button>
+        <button class="btn ghost" onclick={() => nextMatch()}>{t('Start next match')}</button>
+      {/if}
+      {#if snap.phase === 'idle' || (snap.phase === 'pending' && !finalPending)}
+        <button class="btn ghost" onclick={pauseTournament}>{t('Pause tournament')}</button>
       {/if}
       {#if snap.phase === 'finished'}
         <button class="btn ghost" onclick={closeTournament}>{t('Done')}</button>
       {:else}
-        <button class="btn ghost" onclick={abortTournament}>{t('Abort tournament')}</button>
+        <button class="btn ghost" onclick={() => abortTournament()}>{t('Abort tournament')}</button>
       {/if}
     </div>
   </div>
-{:else}
+{/if}
+
+{#each paused as p (p.id)}
+  <div class="section">
+    <div class="section-title">{t('Tournament paused')} · {dateOf(p.created_at)} · {p.config.players.length} {t('players')}</div>
+    <TournamentBracket snap={p} />
+    <div class="actions">
+      {#if !(snap && snap.active && snap.status === 'running')}
+        <button class="btn btn-start" onclick={() => resumeTournament(p.id)}>{t('Resume tournament')}</button>
+      {/if}
+      <button class="btn ghost" onclick={() => abortTournament(p.id)}>{t('Abort tournament')}</button>
+    </div>
+  </div>
+{/each}
+
+{#if !(snap && snap.active)}
   <TournamentSetup />
 
   <div class="section">
     <div class="section-title">{t('Tournaments played')}</div>
-    {#if history.length === 0}
+    {#if played.length === 0}
       <p class="muted">{t('No tournaments yet.')}</p>
     {:else}
       <ul class="history">
-        {#each history as h (h.id)}
+        {#each played as h (h.id)}
           <li>
             <span class="when">{dateOf(h.created_at)}</span>
             <span class="who">{h.winner ? t('{name} wins', { name: shownName(h.winner) }) : (STATUS[h.status] ? STATUS[h.status]() : h.status)}</span>
@@ -85,6 +117,7 @@
   .section-title { font-size: 0.8rem; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 1rem; }
   .heading { font-size: 1.6rem; font-weight: 800; color: var(--green); margin-bottom: 1rem; }
   .muted { color: var(--muted); margin: 0; }
+  .panel-wrap { margin-top: 0.8rem; }
   .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; }
   .btn { border: none; border-radius: 8px; padding: 0.65rem 1.5rem; font-size: 0.95rem; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
   .btn-start { background: #166534; color: #fff; }

@@ -177,8 +177,13 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   so the final can be longer than the first round. The bracket is drawn at random as soon as there are two players, byes
   included (it is rounded up to the next power of two, a bye moves on without a match), and any two seats can be swapped
   by hand. After a match its result waits half a minute, then the
-  next pairing starts by itself; the TV view shows the whole bracket between the matches. The tournament is stored, so it
-  survives a restart (a match in play is offered again, see [Updates](#updates)), and its matches count in the statistics like any X01 match.
+  next pairing starts by itself (this can be switched off); the TV view shows the whole bracket between the matches. Any open
+  pairing can be clicked in the bracket to start it next, or to mark an absent player: the other one moves on without a match
+  (a walkover, marked in the bracket, which can be taken back until that player's next match starts). Between matches a
+  tournament can be paused, for example to go on another day: the board is then free for every other game, and the
+  tournament waits with its bracket on the Home page and the TV view until it is resumed. Several tournaments can be paused
+  at once. The tournament is stored, so it survives a restart (a match in play is offered again, see [Updates](#updates)),
+  and its matches count in the statistics like any X01 match; a walkover counts in none.
 - **Elimination**: any number of players, each with a number of lives. Every turn has to beat the total of
   the previous turn, otherwise the player loses a life; the last player with lives left wins. Turns can be
   corrected and undone, and a dart the board did not detect can be entered by hand and the Next button ends a turn without pulling the darts. An optional hint on the TV view marks the fields on the board that still beat the
