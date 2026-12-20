@@ -209,7 +209,7 @@ class TestPlaying:
         assert s.db.list_tournaments()[0]["status"] == "finished"
         assert s.db.list_tournaments()[0]["data"]["winner"] == "a"
         assert s.t.running is False and s.t.close()
-        assert s.t.snapshot() == {"active": False}
+        assert s.t.snapshot() == {"active": False, "paused": []}
 
     def test_a_whole_tournament_with_byes(self):
         s = Setup()
@@ -322,7 +322,7 @@ class TestAbortAndRestart:
         s.win("a")
         s.t.next()
         assert s.t.abort()
-        assert s.t.snapshot() == {"active": False} and s.x01.game is None
+        assert s.t.snapshot() == {"active": False, "paused": []} and s.x01.game is None
         row = s.db.list_tournaments()[0]
         assert row["status"] == "aborted" and row["ended_at"]
         assert row["data"]["bracket"]["rounds"][0][0]["winner"] == "a"
@@ -351,7 +351,191 @@ class TestAbortAndRestart:
         s.start(["a", "b"])
         s.win("a")
         s.t.next()
-        assert Setup(db=StatsDB(str(tmp_path / "t.db"))).t.snapshot() == {"active": False}
+        assert Setup(db=StatsDB(str(tmp_path / "t.db"))).t.snapshot() == {"active": False, "paused": []}
+
+
+class TestChooseTheNextMatch:
+    def test_any_open_pairing_can_be_started_next(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d", "e", "f", "g", "h"])
+        s.win("a")
+        assert s.t.snapshot()["open"] == [{"round": 0, "index": 1}, {"round": 0, "index": 2}, {"round": 0, "index": 3}]
+        assert s.t.next((0, 3))
+        assert s.t.snapshot()["current"] == {"round": 0, "index": 3} and sorted(s.game.order) == ["g", "h"]
+
+    def test_a_pairing_that_is_not_open_is_refused_but_the_result_is_recorded(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"])
+        s.win("a")
+        assert not s.t.next((1, 0))
+        snap = s.t.snapshot()
+        assert snap["phase"] == "idle" and snap["rounds"][0][0]["winner"] == "a"
+        assert s.t.next((0, 1)) and sorted(s.game.order) == ["c", "d"]
+
+    def test_without_the_automatic_start_a_result_waits_until_a_match_is_chosen(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"], auto_next=False)
+        assert s.t.snapshot()["config"]["auto_next"] is False
+        s.win("a")
+        assert s.t.snapshot()["pending"]["next_in"] is None and not FakeTimer.created
+        assert s.t.next((0, 1)) and sorted(s.game.order) == ["c", "d"]
+
+    def test_a_tournament_stored_before_the_option_starts_by_itself(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"])
+        del s.t.t["config"]["auto_next"]
+        s.win("a")
+        assert s.t.snapshot()["pending"]["next_in"] == 3
+
+
+class TestWalkover:
+    def test_the_other_player_moves_on_without_a_match(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"])
+        s.t.walkover(0, 1, "c")
+        snap = s.t.snapshot()
+        m = snap["rounds"][0][1]
+        assert m["winner"] == "d" and m["walkover"] == "c" and m["match_id"] is None
+        assert snap["rounds"][1][0]["b"] == "d"
+        assert snap["undoable"] == [{"round": 0, "index": 1}]
+        s.win("a")
+        s.t.next()
+        assert sorted(s.game.order) == ["a", "d"]
+        assert s.db._conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0] == 1   # only the match played
+
+    def test_the_match_in_play_cannot_be_a_walkover(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"])
+        with pytest.raises(ValueError, match="in play"):
+            s.t.walkover(0, 0, "a")
+        s.win("a")
+        with pytest.raises(ValueError, match="in play"):
+            s.t.walkover(0, 0, "a")
+
+    def test_a_pairing_with_an_unknown_player_or_a_stranger_is_refused(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"])
+        with pytest.raises(ValueError):
+            s.t.walkover(1, 0, "a")
+        with pytest.raises(ValueError, match="not in that match"):
+            s.t.walkover(0, 1, "x")
+
+    def test_it_can_be_undone_until_the_next_match_of_that_player_starts(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"])
+        s.t.walkover(0, 1, "c")
+        s.t.undo_walkover(0, 1)
+        snap = s.t.snapshot()
+        assert snap["rounds"][0][1]["winner"] is None and snap["rounds"][1][0]["b"] is None and snap["undoable"] == []
+        s.t.walkover(0, 1, "d")
+        s.win("a")
+        s.t.next()                                             # a vs c, the final, starts
+        assert s.t.snapshot()["undoable"] == []
+        with pytest.raises(ValueError, match="cannot be undone"):
+            s.t.undo_walkover(0, 1)
+
+    def test_a_walkover_in_the_final_ends_the_tournament(self):
+        s = Setup()
+        s.start(["a", "b"])
+        s.x01.stop()
+        s.t.phase, s.t.current = "idle", None
+        s.t.walkover(0, 0, "b")
+        snap = s.t.snapshot()
+        assert snap["phase"] == "finished" and snap["winner"] == "a"
+        assert s.db.list_tournaments()[0]["status"] == "finished"
+
+    def test_it_is_stored_with_the_bracket(self, tmp_path):
+        s = Setup(db=StatsDB(str(tmp_path / "t.db")))
+        s.start(["a", "b", "c", "d"])
+        s.t.walkover(0, 1, "c")
+        again = Setup(db=StatsDB(str(tmp_path / "t.db")))
+        assert again.t.snapshot()["rounds"][0][1]["walkover"] == "c"
+
+    def test_a_bracket_stored_before_walkovers_still_loads(self):
+        b = Bracket(["a", "b", "c", "d"], [1, 1])
+        data = b.to_dict()
+        for matches in data["rounds"]:
+            for m in matches:
+                del m["walkover"]
+        old = Bracket.from_dict(data)
+        assert old.open_matches() == [(0, 0), (0, 1)] and not old.can_undo_walkover(0, 0)
+        old.walkover(0, 0, "a")
+        assert old.rounds[1][0]["a"] == "b"
+
+
+class TestPause:
+    def test_between_matches_it_frees_the_board_and_is_stored_as_paused(self):
+        s = Setup()
+        tid = s.start(["a", "b", "c", "d"])
+        assert not s.t.pause()                                 # a match is in play
+        s.win("a")
+        assert s.t.pause()                                     # the waiting result is recorded first
+        assert not s.t.running and s.t.t is None and s.x01.game is None
+        snap = s.t.snapshot()
+        assert snap["active"] is False and [p["id"] for p in snap["paused"]] == [tid]
+        assert snap["paused"][0]["phase"] == "paused" and snap["paused"][0]["rounds"][0][0]["winner"] == "a"
+        row = s.db.list_tournaments()[0]
+        assert row["status"] == "paused" and row["ended_at"] is None and row["data"]["paused_at"]
+        assert all(t.cancelled for t in FakeTimer.created)
+
+    def test_a_paused_final_result_ends_the_tournament_instead(self):
+        s = Setup()
+        s.start(["a", "b"])
+        s.win("a")
+        assert s.t.pause()
+        assert s.t.snapshot()["phase"] == "finished" and s.t.paused == []
+
+    def test_resume_goes_on_where_it_stopped(self):
+        s = Setup()
+        tid = s.start(["a", "b", "c", "d"])
+        s.win("b")
+        s.t.pause()
+        s.t.resume(tid)
+        snap = s.t.snapshot()
+        assert s.t.running and snap["phase"] == "idle" and snap["paused"] == []
+        assert snap["next"] == {"round": 0, "index": 1, "a": "c", "b": "d"}
+        assert s.db.list_tournaments()[0]["status"] == "running"
+        assert "paused_at" not in s.db.list_tournaments()[0]["data"]
+        assert s.t.next() and sorted(s.game.order) == ["c", "d"]
+
+    def test_several_can_be_paused_but_only_one_runs(self):
+        s = Setup()
+        first = s.start(["a", "b", "c", "d"])
+        s.x01.stop()
+        s.t.phase, s.t.current = "idle", None
+        s.t.pause()
+        second = s.start(["e", "f", "g", "h"])
+        s.x01.stop()
+        s.t.phase, s.t.current = "idle", None
+        with pytest.raises(ValueError, match="already running"):
+            s.t.resume(first)
+        s.t.pause()
+        assert [p["id"] for p in s.t.snapshot()["paused"]] == [second, first]
+        with pytest.raises(ValueError, match="no such"):
+            s.t.resume("nope")
+        s.t.resume(first)
+        assert s.t.t["id"] == first and [p["id"] for p in s.t.snapshot()["paused"]] == [second]
+
+    def test_paused_tournaments_survive_a_restart(self, tmp_path):
+        s = Setup(db=StatsDB(str(tmp_path / "t.db")))
+        tid = s.start(["a", "b", "c", "d"])
+        s.win("a")
+        s.t.pause()
+        again = Setup(db=StatsDB(str(tmp_path / "t.db")))
+        snap = again.t.snapshot()
+        assert snap["active"] is False and snap["paused"][0]["id"] == tid
+        again.t.resume(tid)
+        assert again.t.next() and sorted(again.game.order) == ["c", "d"]
+
+    def test_a_paused_tournament_can_be_aborted(self):
+        s = Setup()
+        tid = s.start(["a", "b"])
+        s.x01.stop()
+        s.t.phase, s.t.current = "idle", None
+        s.t.pause()
+        assert s.t.abort(tid) and s.t.paused == []
+        assert s.db.list_tournaments()[0]["status"] == "aborted"
+        assert not s.t.abort(tid)
 
 
 def test_the_stats_see_the_matches_as_normal_x01_matches():

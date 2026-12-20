@@ -1758,6 +1758,43 @@ class TournamentStartBody(BaseModel):
     bull_off: bool = True      # a bull-off decides who throws first in the first leg of a match, else it is drawn
     max_rounds: int | None = None   # after this many rounds without a checkout a bull-off decides the leg; None is no limit
     bots: dict[PlayerName, int] = {}   # name -> stage 1 to 5 of the seats the computer plays, see bot.X01_LEVELS
+    auto_next: bool = True     # the next match starts by itself after a result, else only when it is chosen
+
+
+class TournamentPickBody(BaseModel):
+    round: int
+    index: int
+
+
+class TournamentWalkoverBody(BaseModel):
+    round: int
+    index: int
+    absent: PlayerName
+
+
+class TournamentIdBody(BaseModel):
+    id: str
+
+
+def _tournament_blocked():
+    """Another game in play keeps a tournament from starting or resuming. Returns an error to send back, else None
+    (a finished X01 match that is left over is closed)."""
+    if _online and _online.active:
+        return {"error": "an online match is open, leave it first"}
+    for ctrl, message in ((_elim_ctrl, "an Elimination game is running, cancel it first"),
+                          (_tb_ctrl, "a Target Battle is running, cancel it first"),
+                          (_killer_ctrl, "a Killer game is running, cancel it first"),
+                          (_ft_ctrl, "a Field Training run is open, cancel it first"),
+                          (_bb_ctrl, "a Black Belt run is open, cancel it first"),
+                          (_wu_ctrl, "a Warm-up run is open, cancel it first"),
+                          (_co_ctrl, "a Checkout Training run is open, cancel it first")):
+        if ctrl and ctrl.active:
+            return {"error": message}
+    if _x01_ctrl and _x01_ctrl.game:
+        if _x01_ctrl.active:
+            return {"error": "an X01 match is running, cancel it first"}
+        _x01_ctrl.stop()
+    return None
 
 
 @app.post("/api/tournament/draw")
@@ -1778,21 +1815,9 @@ async def tournament_start(body: TournamentStartBody):
         return {"error": "no tournament controller"}
     if _tournament_ctrl.running:
         return {"error": "a tournament is already running"}
-    if _online and _online.active:
-        return {"error": "an online match is open, leave it first"}
-    for ctrl, message in ((_elim_ctrl, "an Elimination game is running, cancel it first"),
-                          (_tb_ctrl, "a Target Battle is running, cancel it first"),
-                          (_killer_ctrl, "a Killer game is running, cancel it first"),
-                          (_ft_ctrl, "a Field Training run is open, cancel it first"),
-                          (_bb_ctrl, "a Black Belt run is open, cancel it first"),
-                          (_wu_ctrl, "a Warm-up run is open, cancel it first"),
-                          (_co_ctrl, "a Checkout Training run is open, cancel it first")):
-        if ctrl and ctrl.active:
-            return {"error": message}
-    if _x01_ctrl and _x01_ctrl.game:
-        if _x01_ctrl.active:
-            return {"error": "an X01 match is running, cancel it first"}
-        _x01_ctrl.stop()
+    blocked = _tournament_blocked()
+    if blocked:
+        return blocked
     seats = [s.strip() if isinstance(s, str) and s.strip() else None for s in body.seats]
     bots, error = _check_bots([s for s in seats if s], body.bots, X01_LEVELS)
     if error:
@@ -1800,24 +1825,76 @@ async def tournament_start(body: TournamentStartBody):
     try:
         _tournament_ctrl.start(seats, start=body.start, in_mode=body.in_mode, out_mode=body.out_mode,
                                legs_by_round=body.legs_by_round, bull_off=body.bull_off,
-                               max_rounds=body.max_rounds, bots=bots)
+                               max_rounds=body.max_rounds, bots=bots, auto_next=body.auto_next)
     except ValueError as e:
         return {"error": str(e)}
     return {"ok": True}
 
 
 @app.post("/api/tournament/next")
-async def tournament_next():
-    """Go on at once: start the next match without waiting, or finish the tournament after the final."""
-    if not (_tournament_ctrl and _tournament_ctrl.next()):
+async def tournament_next(body: TournamentPickBody | None = None):
+    """Go on at once: start the next match without waiting (or the pairing given in the body), or finish the
+    tournament after the final."""
+    pick = (body.round, body.index) if body else None
+    if not (_tournament_ctrl and _tournament_ctrl.next(pick)):
         return {"error": "nothing to go on with"}
     return {"ok": True}
 
 
+@app.post("/api/tournament/pause")
+async def tournament_pause():
+    """Pause the tournament between its matches; the board is free for other games until it is resumed."""
+    if not (_tournament_ctrl and _tournament_ctrl.pause()):
+        return {"error": "the tournament can only be paused between its matches"}
+    return {"ok": True}
+
+
+@app.post("/api/tournament/resume")
+async def tournament_resume(body: TournamentIdBody):
+    """Play on a paused tournament."""
+    if not _tournament_ctrl:
+        return {"error": "no tournament controller"}
+    if _tournament_ctrl.running:
+        return {"error": "a tournament is already running"}
+    blocked = _tournament_blocked()
+    if blocked:
+        return blocked
+    try:
+        _tournament_ctrl.resume(body.id)
+    except ValueError as e:
+        return {"error": str(e)}
+    return {"ok": True}
+
+
+@app.post("/api/tournament/walkover")
+async def tournament_walkover(body: TournamentWalkoverBody):
+    """The absent player of an open pairing gives a walkover: the other one moves on without a match."""
+    if not _tournament_ctrl:
+        return {"error": "no tournament controller"}
+    try:
+        _tournament_ctrl.walkover(body.round, body.index, body.absent.strip())
+    except ValueError as e:
+        return {"error": str(e)}
+    return {"ok": True}
+
+
+@app.post("/api/tournament/walkover/undo")
+async def tournament_walkover_undo(body: TournamentPickBody):
+    """Take a walkover back while the next match of the player who moved on has not started."""
+    if not _tournament_ctrl:
+        return {"error": "no tournament controller"}
+    try:
+        _tournament_ctrl.undo_walkover(body.round, body.index)
+    except ValueError as e:
+        return {"error": str(e)}
+    return {"ok": True}
+
+
 @app.post("/api/tournament/abort")
-async def tournament_abort():
-    """End the tournament and mark it as aborted; the matches played and their statistics stay."""
-    if not (_tournament_ctrl and _tournament_ctrl.abort()):
+async def tournament_abort(body: TournamentIdBody | None = None):
+    """End the tournament and mark it as aborted; the matches played and their statistics stay. With an id in
+    the body it aborts that paused tournament."""
+    if not (_tournament_ctrl and _tournament_ctrl.abort(body.id if body else None)):
         return {"error": "no tournament is running"}
     return {"ok": True}
 

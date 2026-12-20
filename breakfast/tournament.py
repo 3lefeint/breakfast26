@@ -3,8 +3,14 @@
 The bracket is rounded up to the next power of two. A seat without a player is a bye: the player facing it moves on
 without a match. Every tournament has one start score and in/out mode and a number of legs to win per round. After a
 match is won its result waits for half a minute (so it can still be undone or corrected), then the next open pairing
-starts by itself; the result of the final waits for the owner. Bracket and progress are stored in `stats.db`, so a
-tournament survives a restart of the backend (a match that was running does not: its pairing is played again).
+starts by itself (unless the automatic start is switched off); the result of the final waits until it is taken over by hand. Any open
+pairing can be chosen as the next match instead. A player who is absent gives a walkover: the other one moves on
+without a match, and it can be taken back until that player's next match starts.
+
+A tournament can be paused between its matches: it then frees the board for every other game and waits, stored as
+`paused`, until it is resumed. Several tournaments can be paused at the same time; only one runs. Bracket and progress
+are stored in `stats.db`, so a tournament survives a restart of the backend (a match that was running does not: its
+pairing is played again).
 
 `Bracket` is the plain logic (draw, seats, rounds, winners). `TournamentController` plays it: it starts one match at a
 time through the X01 controller, learns how the match ended from the callback of the game, and stores the progress.
@@ -92,7 +98,9 @@ def validate_rules(start, in_mode, out_mode, legs_by_round, rounds, max_rounds=N
 
 class Bracket:
     """The rounds of a tournament. Round 0 is made from the seats, each later round from the winners of the one
-    before. A match is {a, b, winner, bye, match_id, legs}; a and b are names or None."""
+    before. A match is {a, b, winner, bye, walkover, match_id, legs}; a and b are names or None, walkover is the name
+    of the player who was absent (None for a match that was played). Matches stored before walkovers existed have no
+    walkover key."""
 
     def __init__(self, seats, legs_by_round, rounds=None):
         validate_seats(seats)
@@ -111,22 +119,52 @@ class Bracket:
 
     @staticmethod
     def _match():
-        return {"a": None, "b": None, "winner": None, "bye": False, "match_id": None, "legs": None}
+        return {"a": None, "b": None, "winner": None, "bye": False, "walkover": None, "match_id": None, "legs": None}
 
-    def _set_winner(self, r, i, winner, bye=False, match_id=None, legs=None):
+    def _set_winner(self, r, i, winner, bye=False, match_id=None, legs=None, walkover=None):
         match = self.rounds[r][i]
-        match.update(winner=winner, bye=bye, match_id=match_id, legs=legs)
+        match.update(winner=winner, bye=bye, match_id=match_id, legs=legs, walkover=walkover)
         if r + 1 < len(self.rounds):
             self.rounds[r + 1][i // 2]["a" if i % 2 == 0 else "b"] = winner
 
+    def open_matches(self):
+        """(round, index) of every match that can be played now: both players known, no winner yet, in bracket
+        order."""
+        return [(r, i) for r, matches in enumerate(self.rounds) for i, m in enumerate(matches)
+                if m["a"] and m["b"] and not m["winner"]]
+
     def next_match(self):
-        """(round, index) of the first match that can be played: both players known, no winner yet. None when
-        there is none (the tournament is over)."""
-        for r, matches in enumerate(self.rounds):
-            for i, m in enumerate(matches):
-                if m["a"] and m["b"] and not m["winner"]:
-                    return r, i
-        return None
+        """(round, index) of the first match that can be played. None when there is none (the tournament is
+        over)."""
+        found = self.open_matches()
+        return found[0] if found else None
+
+    def walkover(self, r, i, absent):
+        """*absent* does not play the match (r, i): the other player moves on without one."""
+        if (r, i) not in self.open_matches():
+            raise ValueError("not a match that can be given as a walkover")
+        match = self.rounds[r][i]
+        if absent not in (match["a"], match["b"]):
+            raise ValueError("the absent player is not in that match")
+        self._set_winner(r, i, match["b"] if absent == match["a"] else match["a"], walkover=absent)
+
+    def can_undo_walkover(self, r, i):
+        """A walkover can be taken back while the next match of the player who moved on has not started."""
+        if not 0 <= r < len(self.rounds) or not 0 <= i < len(self.rounds[r]):
+            return False
+        if not self.rounds[r][i].get("walkover"):
+            return False
+        if r + 1 == len(self.rounds):
+            return True
+        nxt = self.rounds[r + 1][i // 2]
+        return not nxt["winner"] and not nxt["match_id"]
+
+    def undo_walkover(self, r, i):
+        if not self.can_undo_walkover(r, i):
+            raise ValueError("the walkover cannot be undone any more")
+        self.rounds[r][i].update(winner=None, walkover=None)
+        if r + 1 < len(self.rounds):
+            self.rounds[r + 1][i // 2]["a" if i % 2 == 0 else "b"] = None
 
     def record(self, r, i, winner, match_id=None, legs=None):
         match = self.rounds[r][i]
@@ -162,6 +200,7 @@ class TournamentController:
         self.phase = None           # None, "idle" (between matches), "match", "pending" (a result waits), "finished"
         self.current = None         # (round, index) of the match in play
         self.pending = None         # {"round", "index", "winner", "legs", "next_in"}
+        self.paused = []            # the paused tournaments, newest pause first: like `t`, plus "paused_at"
         self._restore()
 
     # ── state ────────────────────────────────────────────────────────────────
@@ -171,56 +210,84 @@ class TournamentController:
         """A tournament is on: it blocks the other games, also between its matches."""
         return self.t is not None and self.t["status"] == "running"
 
+    @staticmethod
+    def _entry(row, status):
+        data = row["data"]
+        return {"id": row["id"], "created_at": row["created_at"], "config": data["config"],
+                "bracket": Bracket.from_dict(data["bracket"]), "status": status, "paused_at": data.get("paused_at")}
+
     def _restore(self):
-        row = self.stats_db.running_tournament() if self.stats_db else None
+        if not self.stats_db:
+            return
+        self.paused = [self._entry(row, "paused") for row in self.stats_db.paused_tournaments()]
+        row = self.stats_db.running_tournament()
         if not row:
             return
-        data = row["data"]
-        self.t = {"id": row["id"], "created_at": row["created_at"], "config": data["config"],
-                  "bracket": Bracket.from_dict(data["bracket"]), "status": "running"}
+        self.t = self._entry(row, "running")
         self.phase = "idle"
         log.info("Tournament %s resumed", row["id"])
 
-    def _persist(self):
-        if not (self.stats_db and self.t):
+    def _persist(self, entry=None):
+        entry = entry or self.t
+        if not (self.stats_db and entry):
             return
-        self.stats_db.save_tournament(
-            self.t["id"], self.t["status"],
-            {"config": self.t["config"], "bracket": self.t["bracket"].to_dict(),
-             "winner": self.t["bracket"].winner}, created_at=self.t["created_at"])
+        data = {"config": entry["config"], "bracket": entry["bracket"].to_dict(), "winner": entry["bracket"].winner}
+        if entry.get("paused_at"):
+            data["paused_at"] = entry["paused_at"]
+        self.stats_db.save_tournament(entry["id"], entry["status"], data, created_at=entry["created_at"])
 
     def _changed(self):
         if self._on_change:
             self._on_change()
 
+    @staticmethod
+    def _bracket_view(entry):
+        """What the screens need of a tournament's bracket: the rounds, the open pairings, the next one, and the
+        walkovers that can still be taken back."""
+        bracket = entry["bracket"]
+        opened = bracket.open_matches()
+        nxt = opened[0] if opened else None
+        match = bracket.rounds[nxt[0]][nxt[1]] if nxt else None
+        return {
+            "id": entry["id"],
+            "created_at": entry["created_at"],
+            "status": entry["status"],
+            "config": entry["config"],
+            "rounds": bracket.to_dict()["rounds"],
+            "open": [{"round": r, "index": i} for r, i in opened],          # the match in play is taken out later
+            "undoable": [{"round": r, "index": i} for r, matches in enumerate(bracket.rounds)
+                         for i, _ in enumerate(matches) if bracket.can_undo_walkover(r, i)],
+            "next": {"round": nxt[0], "index": nxt[1], "a": match["a"], "b": match["b"]} if match else None,
+            "winner": bracket.winner,
+        }
+
     def snapshot(self):
         with self._lock:
+            paused = [dict(self._bracket_view(p), active=True, phase="paused", current=None, pending=None,
+                           paused_at=p.get("paused_at")) for p in self.paused]
             if not self.t:
-                return {"active": False}
-            bracket = self.t["bracket"]
-            nxt = bracket.next_match()
-            match = bracket.rounds[nxt[0]][nxt[1]] if nxt else None
-            return {
+                return {"active": False, "paused": paused}
+            view = self._bracket_view(self.t)
+            busy = [self.current] + ([(self.pending["round"], self.pending["index"])] if self.pending else [])
+            view["open"] = [m for m in view["open"] if (m["round"], m["index"]) not in busy]
+            view.update({
                 "active": True,
                 "phase": self.phase,
-                "id": self.t["id"],
-                "status": self.t["status"],
-                "config": self.t["config"],
-                "rounds": bracket.to_dict()["rounds"],
                 "current": {"round": self.current[0], "index": self.current[1]} if self.current else None,
                 "pending": dict(self.pending) if self.pending else None,
-                "next": {"round": nxt[0], "index": nxt[1], "a": match["a"], "b": match["b"]} if match else None,
-                "winner": bracket.winner,
-            }
+                "paused": paused,
+            })
+            return view
 
     # ── playing it ───────────────────────────────────────────────────────────
 
     def start(self, seats, start=501, in_mode="straight", out_mode="double", legs_by_round=None, bull_off=True,
-              max_rounds=None, bots=None):
+              max_rounds=None, bots=None, auto_next=True):
         """Start a tournament with these seats (None is a bye). *bull_off*: a bull-off decides who throws first in the
         first leg of every match, else it is drawn. *max_rounds*: after this many rounds without a checkout a bull-off
-        decides the leg, None is no limit. *bots*: {name: level} of the seats the computer plays. Raises ValueError for a
-        setup that cannot be played."""
+        decides the leg, None is no limit. *bots*: {name: level} of the seats the computer plays. *auto_next*: the next
+        match starts by itself after a result, else only when it is chosen. Raises ValueError for a setup that cannot
+        be played."""
         with self._lock:
             if self.running:
                 raise ValueError("a tournament is already running")
@@ -233,7 +300,8 @@ class TournamentController:
                       "config": {"start": int(start), "in_mode": in_mode, "out_mode": out_mode,
                                  "legs_by_round": [int(n) for n in legs_by_round], "bull_off": bool(bull_off),
                                  "max_rounds": int(max_rounds) if max_rounds is not None else None,
-                                 "players": names, "bots": {p: lv for p, lv in (bots or {}).items() if p in names}},
+                                 "players": names, "bots": {p: lv for p, lv in (bots or {}).items() if p in names},
+                                 "auto_next": bool(auto_next)},
                       "bracket": bracket, "status": "running"}
             self.phase, self.current, self.pending = "idle", None, None
             self._persist()
@@ -241,8 +309,8 @@ class TournamentController:
         self._start_next()
         return self.t["id"]
 
-    def _start_next(self):
-        """Start the next open pairing, or end the tournament when there is none."""
+    def _start_next(self, pick=None):
+        """Start the pairing *pick* (round, index), or the next open one; end the tournament when there is none."""
         with self._lock:
             if not self.running:
                 return False
@@ -251,6 +319,11 @@ class TournamentController:
             if not nxt:
                 self._finish()
                 return False
+            if pick is not None:
+                if tuple(pick) not in bracket.open_matches():
+                    self._changed()
+                    return False
+                nxt = tuple(pick)
             r, i = nxt
             match = bracket.rounds[r][i]
             cfg = self.t["config"]
@@ -297,12 +370,13 @@ class TournamentController:
             else:
                 r, i = self.current
                 final = r == len(self.t["bracket"].rounds) - 1
+                auto = not final and self.t["config"].get("auto_next", True)
                 game = self.x01.game
                 self.pending = {"round": r, "index": i, "winner": winner,
                                 "legs": dict(game.legs_won) if game else None,
-                                "next_in": None if final else self._next_delay}
+                                "next_in": self._next_delay if auto else None}
                 self.phase = "pending"
-                if not final and self._next_delay > 0:
+                if auto and self._next_delay > 0:
                     self._arm_timer()
         self._changed()
 
@@ -329,36 +403,122 @@ class TournamentController:
         else:
             self._changed()
 
-    def next(self):
+    def _record_pending(self):
+        """Record the result that waits. True when it ended the tournament."""
+        self._cancel_timer()
+        p, bracket = self.pending, self.t["bracket"]
+        match = bracket.rounds[p["round"]][p["index"]]
+        bracket.record(p["round"], p["index"], p["winner"], match_id=match["match_id"], legs=p["legs"])
+        self.pending, self.current = None, None
+        if bracket.winner is not None:
+            self._finish()
+            return True
+        self.phase = "idle"
+        self._persist()
+        return False
+
+    def next(self, pick=None):
         """Go on at once: record a waiting result and start the next match (or end the tournament after the final),
-        or start the next match when none is in play (after a restart). False when there is nothing to do."""
+        or start the next match when none is in play (after a restart). *pick* (round, index) chooses the match to
+        start instead of the next one in bracket order. False when there is nothing to do or *pick* is not an open
+        pairing (a waiting result is recorded all the same)."""
         with self._lock:
             if self.phase == "pending":
-                self._cancel_timer()
-                p, bracket = self.pending, self.t["bracket"]
-                match = bracket.rounds[p["round"]][p["index"]]
-                bracket.record(p["round"], p["index"], p["winner"], match_id=match["match_id"], legs=p["legs"])
-                self.pending, self.current = None, None
-                done = bracket.winner is not None
-                if done:
-                    self._finish()
-                else:
-                    self.phase = "idle"
-                    self._persist()
+                done = self._record_pending()
             elif self.phase == "idle":
                 done = False
             else:
                 return False
         self.x01.stop()            # the match that was won, for the screens
+        started = True
         if not done:
-            self._start_next()
+            started = self._start_next(pick)
+        self._changed()
+        return started or pick is None
+
+    def pause(self):
+        """Pause the tournament between its matches: a waiting result is recorded first, then the board is free for
+        other games until it is resumed. False while a match is in play or when no tournament runs."""
+        with self._lock:
+            if not self.running or self.phase not in ("idle", "pending"):
+                return False
+            if self.phase == "pending" and self._record_pending():
+                done = True
+            else:
+                done = False
+                entry = self.t
+                entry["status"] = "paused"
+                entry["paused_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                self._persist(entry)
+                self.paused.insert(0, entry)
+                self.t, self.phase, self.current, self.pending = None, None, None, None
+        self.x01.stop()
+        self._changed()
+        if not done:
+            log.info("Tournament %s paused", entry["id"])
+        return True
+
+    def resume(self, tournament_id):
+        """Play on a paused tournament. Raises ValueError while another one runs or for an unknown id."""
+        with self._lock:
+            if self.running:
+                raise ValueError("a tournament is already running")
+            entry = next((p for p in self.paused if p["id"] == tournament_id), None)
+            if entry is None:
+                raise ValueError("no such paused tournament")
+            self.paused.remove(entry)
+            entry["status"] = "running"
+            entry.pop("paused_at", None)
+            self.t, self.phase, self.current, self.pending = entry, "idle", None, None
+            self._persist()
+        log.info("Tournament %s resumed", tournament_id)
         self._changed()
         return True
 
-    def abort(self):
-        """End the tournament and mark it as aborted; the played matches and their statistics stay, a match in
-        play is discarded. False when no tournament is running."""
+    def _check_free(self, r, i):
+        if not self.running:
+            raise ValueError("no tournament is running")
+        if self.current == (r, i) or (self.pending and (self.pending["round"], self.pending["index"]) == (r, i)):
+            raise ValueError("that match is in play")
+
+    def walkover(self, r, i, absent):
+        """*absent* does not come: the other player of the open pairing (r, i) moves on without a match. A
+        walkover in the final ends the tournament. Raises ValueError for a match that cannot be given."""
         with self._lock:
+            self._check_free(r, i)
+            bracket = self.t["bracket"]
+            bracket.walkover(r, i, absent)
+            if bracket.winner is not None:
+                self._finish()
+            else:
+                self._persist()
+        log.info("Tournament walkover: %s absent in round %d match %d", absent, r, i)
+        self._changed()
+
+    def undo_walkover(self, r, i):
+        """Take a walkover back while the next match of the player who moved on has not started."""
+        with self._lock:
+            self._check_free(r, i)
+            self.t["bracket"].undo_walkover(r, i)
+            self._persist()
+        self._changed()
+
+    def abort(self, tournament_id=None):
+        """End the tournament and mark it as aborted; the played matches and their statistics stay, a match in
+        play is discarded. *tournament_id* of a paused tournament aborts that one. False when there is no such
+        tournament."""
+        with self._lock:
+            if tournament_id is not None and not (self.running and self.t["id"] == tournament_id):
+                entry = next((p for p in self.paused if p["id"] == tournament_id), None)
+                if entry is None:
+                    return False
+                self.paused.remove(entry)
+                entry["status"] = "aborted"
+                entry.pop("paused_at", None)
+                self._persist(entry)
+                self._changed()
+                log.info("Paused tournament %s aborted", tournament_id)
+                return True
             if not self.running:
                 return False
             self._cancel_timer()

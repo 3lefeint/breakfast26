@@ -4,6 +4,11 @@
   import { fly } from 'svelte/transition';
   import Icon from '../../lib/components/Icon.svelte';
   import { t } from '../../lib/i18n.js';
+  import { tournament } from '../../lib/stores/tournament.js';
+
+  // A paused tournament gets its own card to go back to it.
+  let resumeCard = $derived($tournament?.paused?.length && !$tournament?.active
+    ? [{ href: '#tournament', icon: 'trophy', label: t('Resume tournament') }] : []);
 
   const SECTIONS = [
     { title: t('Multiplayer'), columns: 3, cards: [
@@ -26,7 +31,7 @@
 {#each SECTIONS as section, s (section.title)}
   <h2>{section.title}</h2>
   <div class="grid" style="--columns: {section.columns}">
-    {#each section.cards as card, i (card.label)}
+    {#each s === 0 ? [...resumeCard, ...section.cards] : section.cards as card, i (card.label)}
       <a class="card" href={card.href} in:fly={{ y: 14, duration: 320, delay: (s * 3 + i) * 55 }}>
         <span class="icon-tile"><Icon name={card.icon} size={52} stroke={1.5} /></span>
         <span class="label">{card.label}</span>

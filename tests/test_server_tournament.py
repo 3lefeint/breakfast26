@@ -58,7 +58,7 @@ def test_a_draw_of_one_player_is_an_error(client):
 
 def test_a_tournament_starts_and_shows_up_in_the_state(client):
     c, x01, tour, *_ = client
-    assert server._build_payload()["tournament"] == {"active": False}
+    assert server._build_payload()["tournament"] == {"active": False, "paused": []}
     assert c.post("/api/tournament/start", json=START).json() == {"ok": True}
     snap = server._build_payload()["tournament"]
     assert snap["active"] and snap["phase"] == "match" and snap["config"]["start"] == 2
@@ -86,7 +86,7 @@ def test_the_tournament_is_played_through_the_routes(client):
     snap = server._build_payload()["tournament"]
     assert snap["phase"] == "finished" and snap["winner"] == "cy"
     assert c.post("/api/tournament/close").json() == {"ok": True}
-    assert server._build_payload()["tournament"] == {"active": False}
+    assert server._build_payload()["tournament"] == {"active": False, "paused": []}
     history = c.get("/api/tournament/history").json()
     assert [(h["status"], h["winner"]) for h in history] == [("finished", "cy")]
     assert sorted(history[0]["players"]) == ["ana", "bo", "cy"]
@@ -173,3 +173,43 @@ def test_a_tournament_of_bots_alone_is_refused(client):
     body = {**START, "seats": ["bot 1", "bot 3", None, None], "bots": {"bot 1": 1, "bot 3": 3}}
     assert c.post("/api/tournament/start", json=body).json() == {"error": "at least one player has to be human"}
     assert not tour.running
+
+
+def test_a_paused_tournament_frees_the_board_and_resumes(client):
+    c, x01, tour, *_ = client
+    tour._next_delay = 5
+    c.post("/api/tournament/start", json=dict(START, auto_next=False))
+    assert c.post("/api/tournament/pause").json()["error"]           # a match is in play
+    win(x01, x01.game.order[0])
+    assert c.post("/api/tournament/pause").json() == {"ok": True}
+    tid = server._build_payload()["tournament"]["paused"][0]["id"]
+    assert server._build_payload()["running_game"] is None
+    assert c.post("/api/x01/start", json={"players": ["x", "y"], "start": 2}).json() == {"ok": True}
+    assert "X01 match is running" in c.post("/api/tournament/resume", json={"id": tid}).json()["error"]
+    c.post("/api/x01/stop")
+    assert c.post("/api/tournament/resume", json={"id": tid}).json() == {"ok": True}
+    assert tour.running and tour.phase == "idle"
+    assert "tournament is running" in c.post("/api/x01/start", json={"players": ["x", "y"], "start": 2}).json()["error"]
+
+
+def test_the_next_match_and_walkovers_through_the_routes(client):
+    c, x01, tour, *_ = client
+    c.post("/api/tournament/start", json={"seats": ["ana", "bo", "cy", "di"], "start": 2, "auto_next": False})
+    win(x01, "ana")
+    assert c.post("/api/tournament/walkover", json={"round": 0, "index": 0, "absent": "bo"}).json()["error"]
+    assert c.post("/api/tournament/walkover", json={"round": 0, "index": 1, "absent": "cy"}).json() == {"ok": True}
+    assert c.post("/api/tournament/walkover/undo", json={"round": 0, "index": 1}).json() == {"ok": True}
+    assert c.post("/api/tournament/next", json={"round": 0, "index": 1}).json() == {"ok": True}
+    assert sorted(x01.game.order) == ["cy", "di"]
+    assert c.post("/api/tournament/walkover/undo", json={"round": 0, "index": 1}).json()["error"]
+
+
+def test_a_paused_tournament_is_aborted_by_its_id(client):
+    c, x01, tour, *_ = client
+    c.post("/api/tournament/start", json={"seats": ["ana", "bo"], "start": 2})
+    x01.stop()
+    tour.phase, tour.current = "idle", None
+    c.post("/api/tournament/pause")
+    tid = tour.paused[0]["id"]
+    assert c.post("/api/tournament/abort", json={"id": tid}).json() == {"ok": True}
+    assert server._build_payload()["tournament"] == {"active": False, "paused": []}

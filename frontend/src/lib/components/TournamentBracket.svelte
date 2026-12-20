@@ -2,13 +2,14 @@
   import { t } from '../i18n.js';
   // The bracket of a tournament: one column per round, a card per match with both players. The winner of
   // a match is marked, the match in play and the pairing that is next are outlined. A seat without a
-  // player is a bye.
+  // player is a bye; a player who was absent gave a walkover.
   import { shownName } from '../util.js';
-  import { roundName, legsLabel } from '../tournament.js';
+  import { roundName, legsLabel, isPickable } from '../tournament.js';
 
   // `editable`: the seats of the first round can be clicked (`onSeat(seat)`, `picked` is the one that is selected),
-  // for the setup page.
-  let { snap, editable = false, picked = null, onSeat = () => {} } = $props();
+  // for the setup page. `onMatch({round, index})`: open pairings and walkovers that can be taken back can be
+  // clicked; `selected` is the one that is chosen.
+  let { snap, editable = false, picked = null, onSeat = () => {}, onMatch = null, selected = null } = $props();
 
   let rounds = $derived(snap?.rounds || []);
   let legs = $derived(snap?.config?.legs_by_round || []);
@@ -40,7 +41,12 @@
       <div class="matches">
         {#each matches as m, i (i)}
           {@const win = winnerOf(r, i, m)}
-          <div class="match {kind(r, i)}" class:bye={m.bye}>
+          {@const pickable = !!onMatch && isPickable(snap, r, i)}
+          <div class="match {kind(r, i)}" class:bye={m.bye} class:pickable
+               class:selected={selected && selected.round === r && selected.index === i}
+               role={pickable ? 'button' : undefined} tabindex={pickable ? 0 : undefined}
+               onclick={() => pickable && onMatch({ round: r, index: i })}
+               onkeydown={(e) => pickable && (e.key === 'Enter' || e.key === ' ') && onMatch({ round: r, index: i })}>
             {#each [m.a, m.b] as name, side}
               {#if editable && r === 0}
                 <button type="button" class="seat clickable" class:picked={picked === 2 * i + side} class:empty={!name}
@@ -50,7 +56,13 @@
               {:else}
                 <div class="seat" class:winner={win && name === win} class:lost={win && name && name !== win} class:empty={!name}>
                   <span class="name">{#if name}{shownName(name)}{:else if m.bye || r === 0}{t('Bye')}{:else}…{/if}</span>
-                  <span class="score">{name ? legsOf(m, name) : ''}</span>
+                  {#if name && m.walkover === name}
+                    <span class="absent">{t('absent')}</span>
+                  {:else if name && m.walkover}
+                    <span class="absent">{t('Walkover')}</span>
+                  {:else}
+                    <span class="score">{name ? legsOf(m, name) : ''}</span>
+                  {/if}
                 </div>
               {/if}
             {/each}
@@ -74,6 +86,9 @@
   .match.live { border-color: var(--green); box-shadow: 0 0 0 1px var(--green), var(--glass-shadow); }
   .match.next { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--glass-shadow); }
   .match.bye { opacity: 0.6; }
+  .match.pickable { cursor: pointer; }
+  .match.pickable:hover { border-color: var(--accent); }
+  .match.selected { border-color: var(--yellow); box-shadow: 0 0 0 1px var(--yellow), var(--glass-shadow); }
   .seat { display: flex; justify-content: space-between; gap: 0.8rem; padding: 0.45rem 0.8rem; font-size: clamp(0.85rem, 1.3vw, 1.3rem); width: 100%; box-sizing: border-box; background: none; border: none; color: inherit; font-family: inherit; text-align: left; }
   .seat.clickable { cursor: pointer; }
   .seat.clickable:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -84,4 +99,5 @@
   .seat.empty { color: var(--muted); font-style: italic; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .score { font-weight: 700; min-width: 1ch; text-align: right; }
+  .absent { font-size: 0.75em; color: var(--muted); font-style: italic; white-space: nowrap; align-self: center; }
 </style>

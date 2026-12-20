@@ -53,14 +53,50 @@ export async function startTournament(setup) {
   return true;
 }
 
-export function nextMatch() {
-  return api('POST', '/api/tournament/next');
+// Start the next match, or the pairing `pick` ({round, index}) when it is given.
+export async function nextMatch(pick = null) {
+  const res = pick ? await apiJson('POST', '/api/tournament/next', { round: pick.round, index: pick.index })
+    : await apiJson('POST', '/api/tournament/next');
+  if (res.error && pick) alertDialog(t(res.error));
+  return !res.error;
 }
 
-export async function abortTournament() {
-  if (!await confirmDialog(t('Abort the tournament? The matches played and their statistics stay.'))) return false;
-  await api('POST', '/api/tournament/abort');
+async function post(path, body) {
+  const res = await apiJson('POST', path, body);
+  if (res.error) { alertDialog(t(res.error)); return false; }
   return true;
+}
+
+export function pauseTournament() {
+  return post('/api/tournament/pause');
+}
+
+export function resumeTournament(id) {
+  return post('/api/tournament/resume', { id });
+}
+
+export function giveWalkover(round, index, absent) {
+  return post('/api/tournament/walkover', { round, index, absent });
+}
+
+export function undoWalkover(round, index) {
+  return post('/api/tournament/walkover/undo', { round, index });
+}
+
+// `id`: a paused tournament; without it the running one.
+export async function abortTournament(id = null) {
+  if (!await confirmDialog(t('Abort the tournament? The matches played and their statistics stay.'))) return false;
+  if (id) await apiJson('POST', '/api/tournament/abort', { id });
+  else await api('POST', '/api/tournament/abort');
+  return true;
+}
+
+// The match {round, index} can be chosen in the bracket: an open pairing (to start it or give a walkover), or a
+// walkover that can still be taken back. Only while the tournament runs.
+export function isPickable(snap, round, index) {
+  if (!snap || snap.status !== 'running') return false;
+  const same = (m) => m.round === round && m.index === index;
+  return (snap.open || []).some(same) || (snap.undoable || []).some(same);
 }
 
 export function closeTournament() {

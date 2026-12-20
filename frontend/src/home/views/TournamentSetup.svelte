@@ -21,6 +21,7 @@
   let inMode = $state('straight');
   let outMode = $state('double');
   let bullOff = $state(true);
+  let autoNext = $state(true);
   let maxRounds = $state(null);
   let legsByRound = $state([1]);
   let seats = $state(null);
@@ -76,7 +77,7 @@
     if (!valid) return;
     const ok = await startTournament({
       seats, start: startScore, in_mode: inMode, out_mode: outMode, bull_off: bullOff, max_rounds: maxRounds,
-      legs_by_round: legsByRound, bots,
+      legs_by_round: legsByRound, bots, auto_next: autoNext,
     });
     if (ok) openTv();
   }
@@ -123,6 +124,7 @@
       </div>
 
       <Toggle bind:checked={bullOff} label={t('Bull-Off')} />
+      <Toggle bind:checked={autoNext} label={t('Start next match automatically')} />
 
       <div class="section-title">{t('Choose Players')}</div>
       <div class="known-chips">

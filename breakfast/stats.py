@@ -785,11 +785,11 @@ class StatsDB:
     # ── Tournaments ───────────────────────────────────────────────────────────
 
     def save_tournament(self, tournament_id: str, status: str, data: dict, created_at: str | None = None):
-        """Store a tournament (its settings and bracket as JSON). status: running, finished or aborted; one that is
-        not running keeps the time it ended."""
+        """Store a tournament (its settings and bracket as JSON). status: running, paused, finished or aborted; one
+        that has ended keeps the time it ended."""
         with self._lock:
             row = self._conn.execute("SELECT ended_at FROM tournaments WHERE id = ?", (tournament_id,)).fetchone()
-            ended = None if status == "running" else ((row["ended_at"] if row else None) or _now_iso())
+            ended = None if status in ("running", "paused") else ((row["ended_at"] if row else None) or _now_iso())
             if row:
                 self._conn.execute("UPDATE tournaments SET status = ?, data = ?, ended_at = ? WHERE id = ?",
                                    (status, json.dumps(data), ended, tournament_id))
@@ -805,6 +805,13 @@ class StatsDB:
             row = self._conn.execute(
                 "SELECT * FROM tournaments WHERE status = 'running' ORDER BY created_at DESC LIMIT 1").fetchone()
         return self._tournament_row(row)
+
+    def paused_tournaments(self) -> list:
+        """The paused tournaments, the one paused last first."""
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM tournaments WHERE status = 'paused'").fetchall()
+        found = [self._tournament_row(r) for r in rows]
+        return sorted(found, key=lambda t: t["data"].get("paused_at") or t["created_at"], reverse=True)
 
     def list_tournaments(self, limit: int = 20) -> list:
         with self._lock:
