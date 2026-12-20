@@ -139,6 +139,29 @@ def prize_amounts(prize):
     return amounts
 
 
+def summary(row, stats_db):
+    """The summary of a stored tournament: places and prize money, the figures of every player over the matches
+    played (a walkover and a bye count in none of them; a player who played none has `figures` None), the walkovers,
+    and the rounds for the bracket. *row* is the tournament as `StatsDB.get_tournament` returns it."""
+    data = row["data"]
+    config = data["config"]
+    bracket = Bracket.from_dict(data["bracket"])
+    played = [m for matches in bracket.rounds for m in matches
+              if m["winner"] and m["match_id"] and not m.get("walkover") and not m["bye"]]
+    figures = stats_db.x01_figures([m["match_id"] for m in played]) if stats_db else {}
+    places = bracket.places()
+    players = [{"name": name, "bot": name in (config.get("bots") or {}),
+                "place": places.index(name) + 1 if name in places else None,
+                "played": sum(1 for m in played if name in (m["a"], m["b"])),
+                "won": sum(1 for m in played if m["winner"] == name),
+                "figures": figures.get(name)} for name in config["players"]]
+    walkovers = [{"round": r, "index": i, "absent": m["walkover"], "winner": m["winner"]}
+                 for r, matches in enumerate(bracket.rounds) for i, m in enumerate(matches) if m.get("walkover")]
+    return {"id": row["id"], "created_at": row["created_at"], "ended_at": row["ended_at"], "status": row["status"],
+            "config": config, "winner": bracket.winner, "places": places, "prizes": prize_amounts(config.get("prize")),
+            "players": players, "walkovers": walkovers, "rounds": bracket.to_dict()["rounds"]}
+
+
 class Bracket:
     """The rounds of a tournament. Round 0 is made from the seats, each later round from the winners of the one
     before. A match is {a, b, winner, bye, walkover, match_id, legs}; a and b are names or None, walkover is the name

@@ -7,7 +7,7 @@ import crownUrl from './assets/crown.png';
 
 const WIDTH = 1080, PAD = 48, SCALE = 2;
 
-function token(name, fallback) {
+export function token(name, fallback) {
   try {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   } catch (e) {
@@ -15,13 +15,13 @@ function token(name, fallback) {
   }
 }
 
-function round(ctx, x, y, w, h, r) {
+export function round(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
 }
 
 // Text that is shortened with an ellipsis when it does not fit in `max` pixels.
-function fit(ctx, text, max) {
+export function fit(ctx, text, max) {
   const s = String(text);
   if (ctx.measureText(s).width <= max) return s;
   let cut = s;
@@ -165,24 +165,37 @@ export function drawSummary(data) {
 }
 
 // '#rrggbb' as an rgba() with the given opacity; any other color notation is returned as it is.
-function hexAlpha(color, alpha) {
+export function hexAlpha(color, alpha) {
   const m = /^#([0-9a-f]{6})$/i.exec(color);
   if (!m) return color;
   const n = parseInt(m[1], 16);
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-// Saves the picture through the share dialog where the browser can share files, else as a download.
+// Saves the picture of the match summary.
 export async function saveSummaryImage(data) {
-  const crown = await new Promise((resolve) => {
+  const crown = await loadCrown();
+  const canvas = drawSummary({ ...data, crown });
+  await saveCanvas(canvas, `x01-${(data.summary.started_at || '').slice(0, 10) || 'match'}.png`);
+}
+
+// The font family of the page, for text drawn on a canvas.
+export function pageFont() {
+  try { return getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif'; } catch (e) { return 'system-ui, sans-serif'; }
+}
+
+export function loadCrown() {
+  return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);       // the picture is fine without the crown
     img.src = crownUrl;
   });
-  const canvas = drawSummary({ ...data, crown });
+}
+
+// Saves a canvas as a PNG through the share dialog where the browser can share files, else as a download.
+export async function saveCanvas(canvas, name) {
   const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob'))), 'image/png'));
-  const name = `x01-${(data.summary.started_at || '').slice(0, 10) || 'match'}.png`;
   const file = new File([blob], name, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) {
     try {

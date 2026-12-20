@@ -1,8 +1,9 @@
 <script>
   import { openTv } from '../../lib/router.js';
   import { t } from '../../lib/i18n.js';
-  // Home's Tournament page: the setup, the paused tournaments and the ones played so far, or, while one is on,
-  // its bracket with the controls (an open pairing can be clicked to start it or to give a walkover). The
+  // Home's Tournament page: the setup, the paused tournaments and the ones played so far (a finished one opens its
+  // summary below its line), or, while one is on,
+  // its bracket with the controls (after the final also its summary) (an open pairing can be clicked to start it or to give a walkover). The
   // matches themselves are played in the TV view.
   import { onMount } from 'svelte';
   import { tournament } from '../../lib/stores/tournament.js';
@@ -12,6 +13,7 @@
   import TournamentSetup from './TournamentSetup.svelte';
   import TournamentBracket from '../../lib/components/TournamentBracket.svelte';
   import TournamentMatchPanel from '../../lib/components/TournamentMatchPanel.svelte';
+  import TournamentSummary from '../../lib/components/TournamentSummary.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
 
   let history = $state([]);
@@ -25,6 +27,7 @@
   let paused = $derived($tournament?.paused || []);
   let played = $derived(history.filter((h) => h.status !== 'paused' && h.status !== 'running'));
   let pick = $state(null);
+  let opened = $state(null);          // the finished tournament in the list whose summary is open
   $effect(() => {
     if (pick && !(snap?.status === 'running' && [...(snap.open || []), ...(snap.undoable || [])]
       .some((m) => m.round === pick.round && m.index === pick.index))) pick = null;
@@ -76,6 +79,12 @@
       {/if}
     </div>
   </div>
+  {#if snap.phase === 'finished'}
+    <div class="section">
+      <div class="section-title">{t('Summary')}</div>
+      <TournamentSummary tournamentId={snap.id} />
+    </div>
+  {/if}
 {/if}
 
 {#each paused as p (p.id)}
@@ -102,10 +111,17 @@
       <ul class="history">
         {#each played as h (h.id)}
           <li>
-            <span class="when">{dateOf(h.created_at)}</span>
-            <span class="who">{h.winner ? t('{name} wins', { name: shownName(h.winner) }) : (STATUS[h.status] ? STATUS[h.status]() : h.status)}</span>
-            <span class="meta">{h.players.length} {t('players')} · {h.config.start}</span>
-            <span class="status" class:aborted={h.status === 'aborted'}>{STATUS[h.status] ? STATUS[h.status]() : ''}</span>
+            <button type="button" class="row" class:open={opened === h.id} disabled={h.status !== 'finished'}
+                    title={h.status === 'finished' ? t('Summary') : undefined}
+                    onclick={() => (opened = opened === h.id ? null : h.id)}>
+              <span class="when">{dateOf(h.created_at)}</span>
+              <span class="who">{h.winner ? t('{name} wins', { name: shownName(h.winner) }) : (STATUS[h.status] ? STATUS[h.status]() : h.status)}</span>
+              <span class="meta">{h.players.length} {t('players')} · {h.config.start}</span>
+              <span class="status" class:aborted={h.status === 'aborted'}>{STATUS[h.status] ? STATUS[h.status]() : ''}</span>
+            </button>
+            {#if opened === h.id}
+              <div class="detail"><TournamentSummary tournamentId={h.id} /></div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -125,7 +141,11 @@
   .btn.ghost { background: var(--glass); color: color-mix(in srgb, var(--text) 82%, transparent); border: 1px solid var(--glass-border); }
   .btn.ghost:hover { border-color: var(--accent); color: var(--text); }
   .history { list-style: none; margin: 0; padding: 0; }
-  .history li { display: grid; grid-template-columns: 6rem 1fr auto auto; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--glass-border); align-items: center; }
+  .history li { border-bottom: 1px solid var(--glass-border); }
+  .row { display: grid; grid-template-columns: 6rem 1fr auto auto; gap: 1rem; padding: 0.5rem 0.4rem; align-items: center; width: 100%; background: none; border: none; color: inherit; font: inherit; text-align: left; border-radius: 8px; cursor: pointer; }
+  .row:disabled { cursor: default; }
+  .row:not(:disabled):hover, .row.open { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .detail { padding: 0.8rem 0 1rem; }
   .history li:last-child { border: none; }
   .when, .meta { color: var(--muted); font-size: 0.85rem; }
   .status { font-size: 0.75rem; color: var(--muted); }

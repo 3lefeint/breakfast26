@@ -12,12 +12,14 @@
   // undo is still possible), the pairing that is next after a restart, or the winner of the tournament. A
   // paused tournament is shown with its bracket while nothing else is played. Any open pairing can be clicked
   // to start it or to give a walkover. Right after a win a large overlay names the winner, then the bracket shows
-  // the winner moving into the next round (the backend holds the countdown for that time, `pending.intro`).
+  // the winner moving into the next round (the backend holds the countdown for that time, `pending.intro`). After the
+  // final the bracket stays with the winner; a button switches between it and the summary of the tournament.
   import { shownName } from '../../lib/util.js';
   import { api } from '../../lib/api.js';
   import { nextMatch, abortTournament, closeTournament, roundName, pauseTournament, resumeTournament } from '../../lib/tournament.js';
   import TournamentBracket from '../../lib/components/TournamentBracket.svelte';
   import TournamentMatchPanel from '../../lib/components/TournamentMatchPanel.svelte';
+  import TournamentSummary from '../../lib/components/TournamentSummary.svelte';
   import Crown from '../../lib/components/Crown.svelte';
   import ConfettiBurst from '../../lib/components/ConfettiBurst.svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
@@ -30,6 +32,7 @@
   let { snap } = $props();
 
   let paused = $derived(snap.phase === 'paused');
+  let showSummary = $state(false);      // after the final: the bracket, or the summary
   let pick = $state(null);
   // A choice that is no longer possible (the match started, the bracket moved on) closes the panel.
   $effect(() => {
@@ -115,7 +118,11 @@
     {/if}
   </div>
 
-  <div class="bracket-area"><TournamentBracket {snap} onMatch={(m) => (pick = m)} selected={pick} {advance} /></div>
+  {#if snap.phase === 'finished' && showSummary}
+    <div class="bracket-area"><TournamentSummary tournamentId={snap.id} tv /></div>
+  {:else}
+    <div class="bracket-area"><TournamentBracket {snap} onMatch={(m) => (pick = m)} selected={pick} {advance} /></div>
+  {/if}
 
   {#if pick}
     <TournamentMatchPanel {snap} {pick} tv onclose={() => (pick = null)} />
@@ -139,6 +146,7 @@
       <button class="btn ghost" onclick={pauseTournament}>{t('Pause tournament')}</button>
     {/if}
     {#if snap.phase === 'finished'}
+      <button class="btn ghost" onclick={() => (showSummary = !showSummary)}>{showSummary ? t('Bracket') : t('Summary')}</button>
       <button class="btn" onclick={done}>{t('Done')}</button>
     {:else}
       <button class="btn ghost danger" onclick={abort}>{t('Abort tournament')}</button>

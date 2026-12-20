@@ -224,3 +224,45 @@ def test_a_paused_tournament_is_aborted_by_its_id(client):
     tid = tour.paused[0]["id"]
     assert c.post("/api/tournament/abort", json={"id": tid}).json() == {"ok": True}
     assert server._build_payload()["tournament"] == {"active": False, "paused": []}
+
+
+def win_late(x01, who):
+    """Like win, but *who* misses the first turn, so both players have thrown when the match is won."""
+    if x01.game.phase == "bull_off":
+        for k in range(len(x01.game.order)):
+            play(x01.game, hit(25, 1, x=0.2 + 0.1 * k, y=0.0))
+    first = True
+    while x01.game.snapshot()["state"] == "playing":
+        mine = x01.game.snapshot()["current_player"] == who
+        play(x01.game, hit(1, 2) if mine and not first else MISS)
+        first = first and not mine
+
+
+def test_the_summary_adds_up_the_matches_played_and_leaves_walkovers_out(client):
+    c, x01, tour, *_ = client
+    c.post("/api/tournament/start", json={"seats": ["ana", "bo", "cy", "di"], "start": 2, "auto_next": False})
+    tid = tour.t["id"]
+    win_late(x01, "ana")
+    assert c.post("/api/tournament/walkover", json={"round": 0, "index": 1, "absent": "cy"}).json() == {"ok": True}
+    c.post("/api/tournament/next")
+    win_late(x01, "ana")
+    c.post("/api/tournament/next")
+    s = c.get(f"/api/tournament/{tid}/summary").json()
+    assert s["status"] == "finished" and s["winner"] == "ana" and s["places"] == ["ana", "di"]
+    assert s["walkovers"] == [{"round": 0, "index": 1, "absent": "cy", "winner": "di"}]
+    players = {p["name"]: p for p in s["players"]}
+    assert [p["name"] for p in s["players"]] == ["ana", "bo", "cy", "di"]
+    assert (players["ana"]["place"], players["ana"]["won"], players["ana"]["figures"]["matches"]) == (1, 2, 2)
+    assert players["ana"]["figures"]["highest_finish"] == 2 and players["ana"]["figures"]["avg3"] > 0
+    assert players["ana"]["figures"]["best_leg_darts"] is not None
+    assert players["cy"]["figures"] is None and players["cy"]["place"] is None
+    assert (players["di"]["place"], players["di"]["won"], players["di"]["figures"]["matches"]) == (2, 0, 1)
+    assert players["di"]["figures"]["highest_finish"] is None
+    assert players["bo"]["figures"]["matches"] == 1
+    assert len(s["rounds"]) == 2
+
+
+def test_the_summary_of_an_unknown_tournament_is_not_found(client):
+    c, *_ = client
+    assert c.get("/api/tournament/nope/summary").status_code == 404
+

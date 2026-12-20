@@ -17,6 +17,11 @@
   to 3rd; three places add a third-place match for the semi-final losers, played over the legs of the semi-finals (after a semi-final walkover the other semi-final loser takes 3rd without it). The amounts at stake stand below the final and the
   third-place match, and after the tournament next to the players who won them. Lines connect the matches of the bracket.
   (#274)
+- X01 tournament: a summary after the final on the Home page and, behind a button, on the TV view, also opened from the
+  list of tournaments played, with the places and prize money, the figures
+  of every player over the matches played (matches won, average, highest turn, highest checkout, 180s, best leg), the best
+  of each kind and the walkovers, which count in none of the figures. The summary and the bracket can be saved as an image.
+  (#272)
 
 ## [1.20.0] - 2026-12-19
 

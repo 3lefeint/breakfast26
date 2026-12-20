@@ -187,7 +187,11 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   tournament can be paused, for example to go on another day: the board is then free for every other game, and the
   tournament waits with its bracket on the Home page and the TV view until it is resumed. Several tournaments can be paused
   at once. The tournament is stored, so it survives a restart (a match in play is offered again, see [Updates](#updates)),
-  and its matches count in the statistics like any X01 match; a walkover counts in none.
+  and its matches count in the statistics like any X01 match; a walkover counts in none. After the final the Home page
+  shows a summary of the tournament (on the TV a button switches from the bracket to it; a finished tournament in the list
+  of tournaments played opens it too): the places with their prize money, per player the matches won, the
+  average, the highest turn and checkout, the 180s and the best leg, the best of each kind, and the walkovers. The summary
+  and the bracket can each be saved as an image.
 - **Elimination**: any number of players, each with a number of lives. Every turn has to beat the total of
   the previous turn, otherwise the player loses a life; the last player with lives left wins. Turns can be
   corrected and undone, and a dart the board did not detect can be entered by hand and the Next button ends a turn without pulling the darts. An optional hint on the TV view marks the fields on the board that still beat the
