@@ -158,9 +158,12 @@ export function drawTournamentSummary(data) {
 // `data`: `title`, `sub`, `chips`, `rounds` (as the snapshot has them), `roundTitle(r, i)`, `legsTitle(r, i)`,
 // `seatText(m, name, r)` (the name, or Bye / … for an empty seat), `markOf(m, name)` (absent / Walkover or ''),
 // `prizeLine(r, i)` (the amounts a match pays, or ''), `wonOf(r, i, m, name)` (the amount a player won, or ''),
-// `thirdTitle` and `thirdNote` (after a semi-final walkover 3rd is given without a match: a plain box, no lines).
+// `thirdTitle` and `thirdNote` (after a semi-final walkover 3rd is given without a match: a plain box, no lines);
+// with a group stage `groups` ([{ title, table }]), `advance`, `groupColumns` ({ label, show }) and `groupStageTitle`:
+// the final group tables below the bracket.
 export function drawBracket(data) {
-  const { title, sub, chips, rounds, roundTitle, legsTitle, seatText, markOf, prizeLine, wonOf, thirdTitle, thirdNote } = data;
+  const { title, sub, chips, rounds, roundTitle, legsTitle, seatText, markOf, prizeLine, wonOf, thirdTitle, thirdNote,
+    groups = [], advance = 1, groupColumns = [], groupStageTitle = '' } = data;
   const c = colors();
   const family = pageFont();
   const font = (weight, size) => `${weight} ${size}px ${family}`;
@@ -179,7 +182,14 @@ export function drawBracket(data) {
   const thirdTop = third ? finalY + CARD / 2 + 40 + 64 : 0;   // below the final's prize line, with its own title
   if (third) centers[last].push(thirdTop + CARD / 2);
   const bottom = Math.max(top0 + rounds[0].length * SLOT, third ? thirdTop + CARD + 40 : 0);
-  const height = bottom + 24 + PAD / 2;
+  // The group tables: as many side by side as fit, each a panel with a row per player.
+  const G_W = 520, G_GAP = 24, G_HEAD = 76, G_ROW = 40;
+  const perRow = Math.max(1, Math.floor((WIDTH - 2 * PAD + G_GAP) / (G_W + G_GAP)));
+  const gRows = Math.ceil(groups.length / perRow);
+  const gMax = Math.max(0, ...groups.map((g) => g.table.length));
+  const gPanel = G_HEAD + gMax * G_ROW + 12;
+  const groupsH = groups.length ? 52 + gRows * (gPanel + G_GAP) : 0;
+  const height = bottom + groupsH + 24 + PAD / 2;
 
   const { canvas, ctx } = canvasOf(WIDTH, height, c.bg);
   heading(ctx, c, font, WIDTH, title, sub, chips);
@@ -286,6 +296,39 @@ export function drawBracket(data) {
       }
     });
   });
+
+  if (groups.length) {
+    let gy = bottom + 20;
+    ctx.font = font(600, 20); ctx.fillStyle = c.muted;
+    ctx.fillText(groupStageTitle.toUpperCase(), PAD, gy + 20);
+    gy += 40;
+    const nameW = 150, colW = (G_W - 32 - 30 - nameW) / Math.max(1, groupColumns.length);
+    groups.forEach((g, k) => {
+      const gx = PAD + (k % perRow) * (G_W + G_GAP), top = gy + Math.floor(k / perRow) * (gPanel + G_GAP);
+      round(ctx, gx, top, G_W, gPanel, 16);
+      ctx.fillStyle = c.panel; ctx.fill(); ctx.strokeStyle = c.line; ctx.lineWidth = 1; ctx.stroke();
+      ctx.font = font(600, 18); ctx.fillStyle = c.muted;
+      ctx.fillText(g.title.toUpperCase(), gx + 16, top + 30);
+      ctx.textAlign = 'right';
+      ctx.font = font(600, 16);
+      groupColumns.forEach((col, j) => ctx.fillText(col.label, gx + 16 + 30 + nameW + (j + 1) * colW, top + 60));
+      g.table.forEach((row, n) => {
+        const ry = top + G_HEAD + n * G_ROW;
+        ctx.strokeStyle = c.line;
+        ctx.beginPath(); ctx.moveTo(gx + 16, ry); ctx.lineTo(gx + G_W - 16, ry); ctx.stroke();
+        const through = n < advance;
+        ctx.textAlign = 'left';
+        ctx.font = font(600, 18); ctx.fillStyle = through ? c.green : c.muted;
+        ctx.fillText(String(n + 1), gx + 16, ry + 27);
+        ctx.font = font(through ? 700 : 400, 20); ctx.fillStyle = through ? c.green : c.text;
+        ctx.fillText(fit(ctx, shownName(row.name), nameW - 8), gx + 16 + 30, ry + 27);
+        ctx.textAlign = 'right';
+        ctx.font = font(600, 18);
+        groupColumns.forEach((col, j) => ctx.fillText(String(col.show(row)), gx + 16 + 30 + nameW + (j + 1) * colW, ry + 27));
+      });
+      ctx.textAlign = 'left';
+    });
+  }
 
   footer(ctx, c, font, WIDTH, height);
   return canvas;

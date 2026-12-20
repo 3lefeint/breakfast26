@@ -22,6 +22,15 @@
   of every player over the matches played (matches won, average, highest turn, highest checkout, 180s, best leg), the best
   of each kind and the walkovers, which count in none of the figures. The summary and the bracket can be saved as an image.
   (#272)
+- X01 tournament: a group stage before the knockout round. In the setup the format "Groups + knockout" draws the players
+  into a chosen number of groups of 3 to 6; everyone plays everyone in their group over its own number of legs, and the best
+  1 or 2 of each group move on. Each group has a table with matches, wins, losses, legs, leg difference and average (ranked
+  by wins, leg difference, the matches among the players who are level, then the average; players still level play one
+  deciding leg together when it decides who moves on or who is 1st and 2nd). The bracket shows the group places until the
+  group stage is over; group winners get the byes and the places cross over (1st A against 2nd B, 1st B against 2nd A).
+  The scene trigger "Player advances" fires once for a player who is sure to move on out of the group. The summary and the
+  bracket picture show the final group tables. Pause, choosing the next match and walkovers work in the group stage too.
+  (#273)
 
 ## [1.20.0] - 2026-12-19
 

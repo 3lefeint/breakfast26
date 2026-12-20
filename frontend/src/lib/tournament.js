@@ -22,6 +22,57 @@ export function legsToWin(legsByRound, round, index, rounds) {
   return (round === rounds - 1 && index === 1 ? legsByRound[round - 1] : legsByRound[round]) || 1;
 }
 
+// The letter of group g: A, B, C, ...
+export function groupLetter(g) {
+  return String.fromCharCode(65 + g);
+}
+
+export function groupName(g) {
+  return t('Group {g}', { g: groupLetter(g) });
+}
+
+// The name of a match for headings: its group in the group stage ({group, index}), else its round ({round, index}).
+// With `snap` a deciding leg of a group is named as one.
+export function matchName(key, rounds, snap = null) {
+  if (!key) return '';
+  if (key.group == null) return roundName(key.round, rounds, key.index);
+  return matchAt(snap, key)?.decider ? `${groupName(key.group)} · ${t('Deciding leg')}` : groupName(key.group);
+}
+
+// The players of a match: both of a pairing, all who are still in a deciding leg.
+export function matchPlayers(m) {
+  if (!m) return [];
+  return m.players || [m.a, m.b];
+}
+
+// Two match addresses are the same match: {round, index} in the bracket, {group, index} in the group stage.
+export function sameMatch(a, b) {
+  return !!a && !!b && a.index === b.index && (a.group ?? null) === (b.group ?? null)
+    && (a.group != null || a.round === b.round);
+}
+
+// The match at an address of a snapshot.
+export function matchAt(snap, key) {
+  if (!snap || !key) return null;
+  if (key.group != null) return snap.groups?.[key.group]?.matches?.[key.index] || null;
+  return snap.rounds?.[key.round]?.[key.index] || null;
+}
+
+// The label of a bracket seat during the group stage: the group place that will sit there ({group, place}).
+export function seedLabel(seed) {
+  if (!seed) return '';
+  return t('{place} group {g}', { place: t(seed.place === 1 ? '1st' : '2nd'), g: groupLetter(seed.group) });
+}
+
+// The numbers of groups this many players can be split into, with 3 to 6 per group, like the backend.
+export function groupCounts(players) {
+  const found = [];
+  for (let g = 1; g <= Math.floor(players / 3); g++) {
+    if (Math.floor(players / g) >= 3 && Math.ceil(players / g) <= 6) found.push(g);
+  }
+  return found;
+}
+
 export function legsLabel(n) {
   return n > 1 ? t('First to {n} legs', { n }) : t('One leg');
 }
@@ -68,6 +119,31 @@ export function previewSnap(seats, legsByRound, prize = null) {
            current: null, next: null, pending: null };
 }
 
+// The setup of a group tournament shaped like a snapshot: the groups with their empty tables and the bracket
+// whose seats are named by the group places.
+export function previewGroups(groups, seeds, legsByRound, groupLegs, prize = null) {
+  const empty = () => ({ a: null, b: null, winner: null, bye: false, match_id: null, legs: null });
+  const rounds = [];
+  for (let n = seeds.length / 2; n >= 1; n /= 2) rounds.push(Array.from({ length: n }, empty));
+  rounds[0].forEach((m, i) => { m.bye = !seeds[2 * i] !== !seeds[2 * i + 1]; });
+  if (prize?.split?.length === 3 && rounds.length >= 2) rounds[rounds.length - 1].push(empty());
+  return {
+    active: true, stage: 'groups', rounds, seeds, prizes: prizeAmounts(prize),
+    config: { legs_by_round: legsByRound, group_legs: groupLegs, prize },
+    groups: groups.map((players, g) => ({
+      name: groupLetter(g), players, matches: [],
+      table: players.map((name) => ({ name, played: 0, won: 0, lost: 0, legs_for: 0, legs_against: 0, diff: 0, avg3: 0 })),
+    })),
+    current: null, next: null, pending: null,
+  };
+}
+
+export async function drawGroups(players, groups, advance) {
+  const res = await apiJson('POST', '/api/tournament/draw', { players, groups, advance });
+  if (res.error) { alertDialog(t(res.error)); return null; }
+  return res;
+}
+
 export async function drawSeats(players) {
   const res = await apiJson('POST', '/api/tournament/draw', { players });
   if (res.error) { alertDialog(t(res.error)); return null; }
@@ -80,9 +156,9 @@ export async function startTournament(setup) {
   return true;
 }
 
-// Start the next match, or the pairing `pick` ({round, index}) when it is given.
+// Start the next match, or the pairing `pick` ({round, index} or {group, index}) when it is given.
 export async function nextMatch(pick = null) {
-  const res = pick ? await apiJson('POST', '/api/tournament/next', { round: pick.round, index: pick.index })
+  const res = pick ? await apiJson('POST', '/api/tournament/next', keyBody(pick))
     : await apiJson('POST', '/api/tournament/next');
   if (res.error && pick) alertDialog(t(res.error));
   return !res.error;
@@ -102,12 +178,16 @@ export function resumeTournament(id) {
   return post('/api/tournament/resume', { id });
 }
 
-export function giveWalkover(round, index, absent) {
-  return post('/api/tournament/walkover', { round, index, absent });
+function keyBody(key) {
+  return key.group != null ? { group: key.group, index: key.index } : { round: key.round, index: key.index };
 }
 
-export function undoWalkover(round, index) {
-  return post('/api/tournament/walkover/undo', { round, index });
+export function giveWalkover(key, absent) {
+  return post('/api/tournament/walkover', { ...keyBody(key), absent });
+}
+
+export function undoWalkover(key) {
+  return post('/api/tournament/walkover/undo', keyBody(key));
 }
 
 // `id`: a paused tournament; without it the running one.
@@ -118,12 +198,11 @@ export async function abortTournament(id = null) {
   return true;
 }
 
-// The match {round, index} can be chosen in the bracket: an open pairing (to start it or give a walkover), or a
-// walkover that can still be taken back. Only while the tournament runs.
-export function isPickable(snap, round, index) {
+// The match `key` can be chosen: an open pairing (to start it or give a walkover), or a walkover that can still be
+// taken back. Only while the tournament runs.
+export function isPickable(snap, key) {
   if (!snap || snap.status !== 'running') return false;
-  const same = (m) => m.round === round && m.index === index;
-  return (snap.open || []).some(same) || (snap.undoable || []).some(same);
+  return [...(snap.open || []), ...(snap.undoable || [])].some((m) => sameMatch(m, key));
 }
 
 export function closeTournament() {

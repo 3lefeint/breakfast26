@@ -1747,6 +1747,8 @@ async def x01_correct_last_dart(body: CorrectDartBody):
 
 class TournamentDrawBody(BaseModel):
     players: list[PlayerName]
+    groups: int | None = None     # a group stage with this many groups instead of a bracket
+    advance: int = 1              # with groups: players per group who move on into the knockout bracket
 
 
 class TournamentPrizeBody(BaseModel):
@@ -1756,7 +1758,7 @@ class TournamentPrizeBody(BaseModel):
 
 
 class TournamentStartBody(BaseModel):
-    seats: list[PlayerName | None]            # the first round in order, seats 2k and 2k+1 face each other; null is a bye
+    seats: list[PlayerName | None] | None = None   # the first round in order, seats 2k and 2k+1 face each other; null is a bye
     start: int = 501
     in_mode: str = "straight"
     out_mode: str = "double"
@@ -1766,16 +1768,22 @@ class TournamentStartBody(BaseModel):
     bots: dict[PlayerName, int] = {}   # name -> stage 1 to 5 of the seats the computer plays, see bot.X01_LEVELS
     auto_next: bool = True     # the next match starts by itself after a result, else only when it is chosen
     prize: TournamentPrizeBody | None = None   # None: no prize money; three places add a third-place match
+    groups: list[list[PlayerName]] | None = None   # a group stage instead of seats: the names per group
+    advance: int = 1           # with groups: players per group who move on (1 or 2)
+    group_legs: int = 1        # with groups: legs to win in a group match
+    seeds: list[dict | None] | None = None   # with groups: the bracket seats as {group, place}, null a bye; drawn if absent
 
 
 class TournamentPickBody(BaseModel):
-    round: int
+    round: int | None = None   # a match of the bracket
+    group: int | None = None   # or a match of the group stage
     index: int
 
+    def key(self):
+        return ("g", self.group, self.index) if self.group is not None else (self.round or 0, self.index)
 
-class TournamentWalkoverBody(BaseModel):
-    round: int
-    index: int
+
+class TournamentWalkoverBody(TournamentPickBody):
     absent: PlayerName
 
 
@@ -1810,6 +1818,11 @@ async def tournament_draw(body: TournamentDrawBody):
     starts with the final ones."""
     players = [p.strip() for p in body.players if p.strip()]
     try:
+        if body.groups:
+            if body.advance not in tournament_mod.ADVANCE_CHOICES or body.groups * body.advance < 2:
+                return {"error": "at least two players have to move on into the knockout round"}
+            return {"groups": tournament_mod.draw_groups(players, body.groups),
+                    "seeds": tournament_mod.seed_layout(body.groups, body.advance)}
         return {"seats": tournament_mod.draw(players)}
     except ValueError as e:
         return {"error": str(e)}
@@ -1825,15 +1838,20 @@ async def tournament_start(body: TournamentStartBody):
     blocked = _tournament_blocked()
     if blocked:
         return blocked
-    seats = [s.strip() if isinstance(s, str) and s.strip() else None for s in body.seats]
-    bots, error = _check_bots([s for s in seats if s], body.bots, X01_LEVELS)
+    groups = [[n.strip() for n in g] for g in body.groups] if body.groups else None
+    seats = [s.strip() if isinstance(s, str) and s.strip() else None for s in body.seats or []]
+    if not groups and not seats:
+        return {"error": "a tournament needs at least 2 players"}
+    names = [n for g in groups for n in g] if groups else [s for s in seats if s]
+    bots, error = _check_bots(names, body.bots, X01_LEVELS)
     if error:
         return {"error": error}
     try:
-        _tournament_ctrl.start(seats, start=body.start, in_mode=body.in_mode, out_mode=body.out_mode,
+        _tournament_ctrl.start(seats or None, start=body.start, in_mode=body.in_mode, out_mode=body.out_mode,
                                legs_by_round=body.legs_by_round, bull_off=body.bull_off,
                                max_rounds=body.max_rounds, bots=bots, auto_next=body.auto_next,
-                               prize=body.prize.model_dump() if body.prize else None)
+                               prize=body.prize.model_dump() if body.prize else None, groups=groups,
+                               advance=body.advance, group_legs=body.group_legs, seeds=body.seeds)
     except ValueError as e:
         return {"error": str(e)}
     return {"ok": True}
@@ -1843,7 +1861,7 @@ async def tournament_start(body: TournamentStartBody):
 async def tournament_next(body: TournamentPickBody | None = None):
     """Go on at once: start the next match without waiting (or the pairing given in the body), or finish the
     tournament after the final."""
-    pick = (body.round, body.index) if body else None
+    pick = body.key() if body else None
     if not (_tournament_ctrl and _tournament_ctrl.next(pick)):
         return {"error": "nothing to go on with"}
     return {"ok": True}
@@ -1880,7 +1898,7 @@ async def tournament_walkover(body: TournamentWalkoverBody):
     if not _tournament_ctrl:
         return {"error": "no tournament controller"}
     try:
-        _tournament_ctrl.walkover(body.round, body.index, body.absent.strip())
+        _tournament_ctrl.walkover(body.key(), body.absent.strip())
     except ValueError as e:
         return {"error": str(e)}
     return {"ok": True}
@@ -1892,7 +1910,7 @@ async def tournament_walkover_undo(body: TournamentPickBody):
     if not _tournament_ctrl:
         return {"error": "no tournament controller"}
     try:
-        _tournament_ctrl.undo_walkover(body.round, body.index)
+        _tournament_ctrl.undo_walkover(body.key())
     except ValueError as e:
         return {"error": str(e)}
     return {"ok": True}
