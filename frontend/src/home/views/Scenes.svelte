@@ -29,9 +29,10 @@
     'elim.match_start': t('Match starts'), 'elim.dart_missed': t('Missed dart'), 'elim.turn_counted': t('Score read late'),
     'elim.turn_start': t('Turn starts'), 'elim.passed': t('Turn passed'), 'elim.life_lost': t('Life lost'),
     'elim.eliminated': t('Player eliminated'), 'elim.match_won': t('Match won'),
+    'tournament.advanced': t('Player advances'),
     'achievement.earned': t('Achievement earned'),
   };
-  const GAME_LABEL = { X01: 'X01', Elimination: t('Elimination'), Achievements: t('Achievements') };
+  const GAME_LABEL = { X01: 'X01', Elimination: t('Elimination'), Tournament: t('Tournament'), Achievements: t('Achievements') };
   const FIELD_LABEL = {
     player: t('Player'),
     score: t('Score'), remaining: t('Remaining'), leg: t('Leg'), target: t('Target'), lives: t('Lives'),
@@ -42,11 +43,11 @@
     dart: t('Dart of the turn'), miss: t('Missed'), fun: t('Fun mode'),
     announce: t('Player calls on'), change: t('Player change calls on'), total: t('Turn total calls on'),
     checkout: t('Checkout'), id: t('Achievement'), tier: t('Tier'), difficulty: t('Difficulty'), secret: t('Secret'),
-    first: t('Earned for the first time'),
+    first: t('Earned for the first time'), round: t('Round'), final: t('Won the final'),
   };
   const ANIMATION_LABEL = { confetti: t('Confetti'), flash: t('Flash'), banner: t('Banner') };
   const CHANNEL_LABEL = { voice: t('After the calls'), ambient: t('Next to the calls') };
-  const FLAGS = ['freipass', 'preview', 'close', 'last', 'announce', 'change', 'total', 'miss', 'fun', 'secret', 'first'];    // facts that are 1 or 0
+  const FLAGS = ['freipass', 'preview', 'close', 'last', 'announce', 'change', 'total', 'miss', 'fun', 'secret', 'first', 'final'];    // facts that are 1 or 0
   const SCOPE_LABEL = { match: t('once per match'), leg: t('once per leg') };
   const ICON = { trigger: '⚡', condition: '◆', action: '♪' };
   const MODE_LABEL = { all: t('all of'), any: t('any of'), none: t('none of') };

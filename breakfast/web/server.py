@@ -3856,7 +3856,7 @@ _SCENE_SAMPLE = {"score": 180, "remaining": 100, "leg": 1, "target": 60, "lives"
                  "close": 0, "preview": 1, "last": 0, "announce": 1, "change": 1, "total": 1, "checkout": 0,
                  "combo": "t20t20t20", "bracket": 150, "number": 20, "multiplier": 3, "points": 60, "dart": 1, "miss": 0,
                  "id": "bullseye", "tier": 1, "difficulty": 2, "secret": 0, "first": 1,
-                 "turn_points": 60, "dart1_points": 60, "dart2_points": 0}
+                 "turn_points": 60, "dart1_points": 60, "dart2_points": 0, "round": 1, "final": 0}
 
 
 _SCENE_EXAMPLE = {"nodes": [{"id": "t", "type": "trigger", "event": "x01.turn_start", "x": 40, "y": 40},

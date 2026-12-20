@@ -375,7 +375,8 @@ def run_direct(email, password, board_id, record_file=None,
             web.push()
     elim_ctrl.on_remote_darts = show_remote_darts
     x01_ctrl.on_remote_darts = show_remote_darts
-    tournament_ctrl = TournamentController(x01_ctrl, stats_db=stats_db_instance, on_change=web.push)
+    tournament_ctrl = TournamentController(x01_ctrl, stats_db=stats_db_instance, on_change=web.push,
+                                           scenes=scene_engine)
     resume_offers = ResumeOffers(
         stats_db_instance, {"X01": x01_ctrl, "Elimination": elim_ctrl, "Killer": killer_ctrl}, tournament=tournament_ctrl,
         board_darts=state.board_darts, on_change=web.push) if stats_db_instance else None

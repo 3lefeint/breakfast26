@@ -120,14 +120,15 @@ class FakeTimer:
 
 
 class Setup:
-    def __init__(self, db=None, delay=3):
+    def __init__(self, db=None, delay=3, intro=0, scenes=None):
         FakeTimer.created = []
         self.events = []
         self.state = GameState()
         self.db = db or StatsDB(":memory:")
         self.tracker = StatsTracker(self.db)
         self.x01 = X01Controller(self.emit, stats_db=self.db)
-        self.t = TournamentController(self.x01, stats_db=self.db, next_delay=delay, timer_factory=FakeTimer)
+        self.t = TournamentController(self.x01, stats_db=self.db, next_delay=delay, timer_factory=FakeTimer,
+                                    intro=intro, scenes=scenes)
 
     def emit(self, data):
         self.events.append(data)
@@ -269,6 +270,67 @@ class TestPlaying:
         with pytest.raises(ValueError):
             s.start(["a", "b"], **kw)
         assert not s.t.running
+
+
+class FakeScenes:
+    def __init__(self):
+        self.fired = []
+
+    def fire(self, event, ctx, **kw):
+        self.fired.append((event, ctx))
+        return False
+
+
+class TestAdvanceIntro:
+    def test_the_countdown_waits_for_the_intro(self):
+        s = Setup(intro=2)
+        s.start(["a", "b", "c", "d"])
+        s.win("b")
+        p = s.t.snapshot()["pending"]
+        assert p["intro"] == 2 and p["next_in"] == 3 and p["at"]
+        FakeTimer.fire()
+        FakeTimer.fire()
+        p = s.t.snapshot()["pending"]
+        assert p["intro"] == 0 and p["next_in"] == 3
+        FakeTimer.fire()
+        assert s.t.snapshot()["pending"]["next_in"] == 2
+
+    def test_without_the_automatic_start_only_the_intro_runs(self):
+        s = Setup(intro=1)
+        s.start(["a", "b", "c", "d"], auto_next=False)
+        s.win("a")
+        FakeTimer.fire()
+        assert s.t.snapshot()["pending"]["intro"] == 0
+        assert all(t.cancelled for t in FakeTimer.created)
+
+    def test_a_win_fires_the_scene_trigger_with_round_and_final(self):
+        scenes = FakeScenes()
+        s = Setup(scenes=scenes)
+        s.start(["a", "b", "c", "d"])
+        s.win("b")
+        assert scenes.fired == [("tournament.advanced", {"player": "b", "round": 1, "final": 0})]
+        s.t.next()
+        s.win("c")
+        s.t.next()
+        s.win("b")
+        assert scenes.fired[-1] == ("tournament.advanced", {"player": "b", "round": 2, "final": 1})
+
+    def test_an_undo_takes_the_result_back_and_a_new_win_fires_again(self):
+        scenes = FakeScenes()
+        s = Setup(intro=2, scenes=scenes)
+        s.start(["a", "b", "c", "d"])
+        s.win("a")
+        s.t._on_match_end(None)
+        assert s.t.snapshot()["phase"] == "match" and s.t.snapshot()["pending"] is None
+        s.t._on_match_end("a")
+        assert len(scenes.fired) == 2 and s.t.snapshot()["pending"]["intro"] == 2
+
+    def test_a_win_taken_over_after_a_restart_is_quiet(self):
+        scenes = FakeScenes()
+        s = Setup(intro=2, scenes=scenes)
+        s.start(["a", "b", "c", "d"])
+        s.t._on_match_end("a", quiet=True)
+        assert s.t.snapshot()["pending"]["intro"] == 0 and scenes.fired == []
 
 
 class TestBullOff:
