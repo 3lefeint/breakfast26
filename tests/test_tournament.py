@@ -600,6 +600,169 @@ class TestPause:
         assert not s.t.abort(tid)
 
 
+PRIZE3 = {"pot": 100, "currency": "CHF", "split": [50, 30, 20]}
+
+
+class TestPrize:
+    def test_the_amounts_are_rounded_down_and_the_rest_goes_to_first(self):
+        assert tm.prize_amounts({"pot": 100, "split": [50, 30, 20]}) == [50, 30, 20]
+        assert tm.prize_amounts({"pot": 50, "split": [33, 33, 34]}) == [17, 16, 17]
+        assert tm.prize_amounts({"pot": 7, "split": [60, 40]}) == [5, 2]
+        assert tm.prize_amounts({"pot": 7, "split": [100]}) == [7]
+        assert tm.prize_amounts(None) is None
+
+    @pytest.mark.parametrize("prize, players, message", [
+        ({"pot": 0, "split": [100]}, 4, "at least 1"),
+        ({"pot": 100, "split": []}, 4, "places"),
+        ({"pot": 100, "split": [40, 30, 20, 10]}, 8, "places"),
+        ({"pot": 100, "split": [60, 30]}, 4, "100 %"),
+        ({"pot": 100, "split": [100, 0]}, 4, "100 %"),
+        ({"pot": 100, "split": [50, 30, 20]}, 3, "four players"),
+        ({"pot": "x", "split": [100]}, 4, "whole numbers"),
+    ])
+    def test_settings_that_cannot_be_used_are_refused(self, prize, players, message):
+        with pytest.raises(ValueError, match=message):
+            tm.validate_prize(prize, players)
+
+    def test_the_currency_is_free_text_and_none_is_no_prize(self):
+        assert tm.validate_prize({"pot": 3, "currency": " Bier ", "split": [100]}, 2) == \
+            {"pot": 3, "currency": "Bier", "split": [100]}
+        assert tm.validate_prize(None, 4) is None
+
+    def test_the_settings_are_stored_and_the_snapshot_has_the_amounts(self, tmp_path):
+        db = StatsDB(str(tmp_path / "t.db"))
+        s = Setup(db=db)
+        s.start(["a", "b", "c", "d"], prize={"pot": 90, "currency": "CHF", "split": [60, 40]})
+        snap = s.t.snapshot()
+        assert snap["config"]["prize"] == {"pot": 90, "currency": "CHF", "split": [60, 40]}
+        assert snap["prizes"] == [54, 36] and len(snap["rounds"][-1]) == 1          # no third-place match
+        assert Setup(db=db).t.snapshot()["prizes"] == [54, 36]
+
+    def test_a_tournament_without_prize_money_has_none(self):
+        s = Setup()
+        s.start(["a", "b"])
+        assert s.t.snapshot()["prizes"] is None and s.t.snapshot()["config"]["prize"] is None
+
+    def test_three_places_with_three_players_are_refused(self):
+        s = Setup()
+        with pytest.raises(ValueError, match="four players"):
+            s.start(["a", "b", "c", None], prize=PRIZE3)
+
+
+class TestThirdPlace:
+    def test_three_paying_places_add_a_third_place_match_for_the_semifinal_losers(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"], prize=PRIZE3)
+        assert len(s.t.snapshot()["rounds"][-1]) == 2
+        s.win("a")
+        s.t.next()
+        s.win("d")
+        s.t.next()
+        snap = s.t.snapshot()
+        assert snap["rounds"][1][0]["a"] == "a" and snap["rounds"][1][0]["b"] == "d"
+        assert snap["rounds"][1][1]["a"] == "b" and snap["rounds"][1][1]["b"] == "c"
+        assert snap["current"] == {"round": 1, "index": 1}                  # the third-place match comes first
+        assert sorted(s.game.order) == ["b", "c"]
+
+    def test_the_tournament_ends_when_final_and_third_place_are_decided(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"], prize=PRIZE3, legs_by_round=[1, 2])
+        for who in ("a", "d"):
+            s.win(who)
+            s.t.next()
+        assert s.game.legs == 1                                   # played with the legs of the semi-finals
+        s.win("c")
+        snap = s.t.snapshot()
+        assert snap["pending"]["last"] is False and snap["pending"]["next_in"] == 3
+        s.t.next()
+        assert s.t.snapshot()["current"] == {"round": 1, "index": 0}
+        s.win("d")
+        snap = s.t.snapshot()
+        assert snap["pending"]["last"] is True and snap["pending"]["next_in"] is None
+        s.t.next()
+        snap = s.t.snapshot()
+        assert snap["phase"] == "finished" and snap["winner"] == "d" and snap["places"] == ["d", "a", "c"]
+        assert snap["prizes"] == [50, 30, 20]
+
+    def test_the_final_first_leaves_the_third_place_match_open(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"], prize=PRIZE3)
+        for who in ("a", "d"):
+            s.win(who)
+            s.t.next()
+        s.t.x01.stop()
+        s.t.phase, s.t.current = "idle", None
+        assert s.t.next(pick=(1, 0))
+        s.win("a")
+        snap = s.t.snapshot()
+        assert snap["pending"]["last"] is False
+        s.t.next()
+        assert s.t.snapshot()["current"] == {"round": 1, "index": 1} and s.t.running
+        s.win("b")
+        assert s.t.snapshot()["pending"]["last"] is True
+        s.t.next()
+        assert s.t.snapshot()["places"] == ["a", "d", "b"]
+
+    def test_a_semifinal_walkover_gives_3rd_to_the_other_semifinal_loser_without_a_match(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"], prize=PRIZE3)
+        s.t.walkover(0, 1, "c")
+        third = s.t.snapshot()["rounds"][1][1]
+        assert third["b"] is None and third["winner"] is None
+        s.win("a")
+        s.t.next()
+        third = s.t.snapshot()["rounds"][1][1]
+        assert third["a"] == "b" and third["winner"] == "b" and third["bye"]
+        assert s.t.snapshot()["current"] == {"round": 1, "index": 0}           # straight to the final
+        s.win("d")
+        s.t.next()
+        snap = s.t.snapshot()
+        assert snap["phase"] == "finished" and snap["places"] == ["d", "a", "b"]
+
+    def test_3rd_is_given_when_the_walkover_comes_after_the_other_semifinal(self):
+        b = Bracket(["a", "b", "c", "d"], [1, 1], third=True)
+        b.record(0, 0, "a")
+        b.walkover(0, 1, "c")
+        assert b.third["winner"] == "b" and b.third["bye"] and b.open_matches() == [(1, 0)]
+
+    def test_a_semifinal_walkover_can_be_undone_until_the_final_starts_and_takes_3rd_back(self):
+        b = Bracket(["a", "b", "c", "d"], [1, 1], third=True)
+        b.walkover(0, 1, "c")
+        b.record(0, 0, "a")
+        assert b.can_undo_walkover(0, 1)
+        b.undo_walkover(0, 1)
+        assert b.third["winner"] is None and not b.third["bye"] and b.third["a"] == "b" and b.third["b"] is None
+        b.record(0, 1, "d")
+        assert b.open_matches() == [(1, 1), (1, 0)]
+
+    def test_two_semifinal_walkovers_leave_3rd_empty(self):
+        b = Bracket(["a", "b", "c", "d"], [1, 1], third=True)
+        b.walkover(0, 0, "b")
+        b.walkover(0, 1, "c")
+        b.record(1, 0, "a")
+        assert b.done and b.places() == ["a", "d", None]
+
+    def test_a_bracket_without_a_third_place_match_is_done_with_the_final(self):
+        b = Bracket(["a", "b", "c", "d"], [1, 1])
+        b.record(0, 0, "a")
+        b.record(0, 1, "c")
+        assert not b.done and b.places() == [None, None]
+        b.record(1, 0, "c")
+        assert b.done and b.places() == ["c", "a"]
+
+    def test_a_semifinal_bye_voids_the_third_place_match(self):
+        b = Bracket(["a", None, "c", "d"], [1, 1], third=True)
+        b.record(0, 1, "c")
+        b.record(1, 0, "a")
+        assert b.done and b.places() == ["a", "c", None]
+
+    def test_it_survives_being_stored(self):
+        b = Bracket(["a", "b", "c", "d"], [1, 1], third=True)
+        b.record(0, 0, "a")
+        again = Bracket.from_dict(b.to_dict())
+        assert again.has_third and again.rounds[1][1]["a"] == "b"
+
+
 def test_the_stats_see_the_matches_as_normal_x01_matches():
     s = Setup()
     s.start(["a", "b"])

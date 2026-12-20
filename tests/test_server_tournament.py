@@ -128,6 +128,17 @@ def test_a_finished_match_that_is_left_over_does_not_block_a_tournament(client):
     assert c.post("/api/tournament/start", json=START).json() == {"ok": True}
 
 
+def test_prize_money_is_taken_with_the_start_and_checked(client):
+    c, *_ = client
+    bad = {**START, "seats": ["ana", "bo", "cy", "di"], "prize": {"pot": 100, "split": [60, 30]}}
+    assert "100 %" in c.post("/api/tournament/start", json=bad).json()["error"]
+    ok = {**bad, "prize": {"pot": 100, "split": [50, 30, 20]}}
+    assert c.post("/api/tournament/start", json=ok).json() == {"ok": True}
+    snap = server._build_payload()["tournament"]
+    assert snap["config"]["prize"] == {"pot": 100, "currency": "CHF", "split": [50, 30, 20]}
+    assert snap["prizes"] == [50, 30, 20] and len(snap["rounds"][-1]) == 2
+
+
 def test_next_and_close_without_a_tournament_say_so(client):
     c, *_ = client
     assert c.post("/api/tournament/next").json() == {"error": "nothing to go on with"}

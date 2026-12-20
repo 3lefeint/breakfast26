@@ -26,7 +26,7 @@
 
 {#if match}
   <div class="panel" class:tv>
-    <span class="title">{roundName(pick.round, rounds)}: {shownName(match.a || '')} – {shownName(match.b || '')}</span>
+    <span class="title">{roundName(pick.round, rounds, pick.index)}: {shownName(match.a || '')} – {shownName(match.b || '')}</span>
     {#if isOpen}
       {#if canStart}
         <button class="btn" onclick={start}>{t('Start this match')}</button>

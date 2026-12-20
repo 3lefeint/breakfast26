@@ -4,7 +4,8 @@
   // Tournament setup: the rules (base score, in and out mode, who throws first, legs to win per round), the
   // players, and the bracket itself. The players are drawn into the bracket as soon as there are two; a draw
   // is random, byes included. Two seats are swapped by clicking one and then the other, a bye is a seat
-  // like any. Local state until Start is pressed.
+  // like any. Optional prize money: a pot, a currency (free text) and the split in percent over 1 to 3 paying places;
+  // three places add a third-place match, which needs at least four players. Local state until Start is pressed.
   import { players } from '../../lib/stores/players.js';
   import { apiJson } from '../../lib/api.js';
   import Toggle from '../../lib/components/Toggle.svelte';
@@ -12,7 +13,8 @@
   import BotAdder from '../../lib/components/BotAdder.svelte';
   import { shownName } from '../../lib/util.js';
   import { START_SCORES, MODES, MAX_LEGS, MAX_ROUNDS_CHOICES, botStageName } from '../../lib/x01.js';
-  import { roundName, roundsFor, previewSnap, drawSeats, startTournament } from '../../lib/tournament.js';
+  import { roundName, roundsFor, previewSnap, drawSeats, startTournament, SPLIT_SUGGESTIONS, MIN_PLAYERS_THIRD }
+    from '../../lib/tournament.js';
   import TournamentBracket from '../../lib/components/TournamentBracket.svelte';
 
   let gamePlayers = $state([]);
@@ -26,6 +28,39 @@
   let legsByRound = $state([1]);
   let seats = $state(null);
   let picked = $state(null);
+  let prizeOn = $state(false);
+  let pot = $state(null);
+  let currency = $state('CHF');
+  let places = $state(2);
+  let split = $state([...SPLIT_SUGGESTIONS[2]]);
+  let thirdDropped = $state(false);
+
+  const PLACE = [() => t('1st'), () => t('2nd'), () => t('3rd')];
+  const PLACES_LABEL = { 1: () => t('Winner only'), 2: () => t('1st and 2nd'), 3: () => t('1st to 3rd') };
+
+  function setPlaces(n) {
+    places = n;
+    split = [...SPLIT_SUGGESTIONS[n]];
+    thirdDropped = false;
+  }
+  // Too few players for a third-place match: only 1st and 2nd pay, and the split has to be set again.
+  $effect(() => {
+    if (places === 3 && gamePlayers.length < MIN_PLAYERS_THIRD) {
+      setPlaces(2);
+      thirdDropped = true;
+    }
+  });
+  function setPot(e) {
+    const n = parseInt(e.target.value, 10);
+    pot = Number.isFinite(n) && n >= 1 ? n : null;
+  }
+  function setShare(k, e) {
+    const n = parseInt(e.target.value, 10);
+    split[k] = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
+  }
+  let splitSum = $derived(split.reduce((a, b) => a + b, 0));
+  let prizeValid = $derived(!prizeOn || (pot >= 1 && split.every((p) => p >= 1) && splitSum === 100));
+  let prize = $derived(prizeOn && prizeValid ? { pot, currency: currency.trim(), split: [...split] } : null);
 
   const MODE_LABEL = { straight: () => t('Straight'), double: () => t('Double'), master: () => t('Master') };
 
@@ -70,14 +105,14 @@
     picked = null;
   }
 
-  let preview = $derived(seats ? previewSnap(seats, legsByRound) : null);
+  let preview = $derived(seats ? previewSnap(seats, legsByRound, prize) : null);
   let valid = $derived(!!seats && seats.every((_, i) => i % 2 || seats[i] || seats[i + 1]));
 
   async function start() {
-    if (!valid) return;
+    if (!valid || !prizeValid) return;
     const ok = await startTournament({
       seats, start: startScore, in_mode: inMode, out_mode: outMode, bull_off: bullOff, max_rounds: maxRounds,
-      legs_by_round: legsByRound, bots, auto_next: autoNext,
+      legs_by_round: legsByRound, bots, auto_next: autoNext, prize,
     });
     if (ok) openTv();
   }
@@ -164,6 +199,39 @@
     {/each}
   </div>
 
+  <div class="prize-block">
+    <Toggle bind:checked={prizeOn} label={t('Prize money')} />
+    {#if prizeOn}
+      <div class="option-row">
+        <span class="label">{t('Prize pot')}</span>
+        <input class="score-input" type="number" min="1" step="1" value={pot ?? ''} oninput={setPot}>
+        <input class="currency-input" type="text" maxlength="12" bind:value={currency} aria-label={t('Currency')}>
+      </div>
+      <div class="option-row">
+        <span class="label">{t('Paying places')}</span>
+        <div class="seg">
+          {#each [1, 2, 3] as n (n)}
+            <button type="button" class="seg-btn" class:active={places === n} onclick={() => setPlaces(n)}
+                    disabled={n === 3 && gamePlayers.length < MIN_PLAYERS_THIRD}>{PLACES_LABEL[n]()}</button>
+          {/each}
+        </div>
+      </div>
+      <div class="option-row">
+        <span class="label">{t('Split')}</span>
+        <div class="seg">
+          {#each split as share, k (k)}
+            <label class="share">{PLACE[k]()}
+              <input class="score-input share-input" type="number" min="1" max="100" value={share} oninput={(e) => setShare(k, e)}> %
+            </label>
+          {/each}
+        </div>
+      </div>
+      {#if thirdDropped}<p class="warn">{t('A third-place match needs at least four players: only 1st and 2nd pay. Set the split again.')}</p>{/if}
+      {#if pot == null}<p class="warn">{t('Enter the prize pot.')}</p>
+      {:else if splitSum !== 100 || split.some((p) => p < 1)}<p class="warn">{t('The split has to add up to 100 %.')}</p>{/if}
+    {/if}
+  </div>
+
   {#if preview}
     <div class="section-title">{t('Click two seats to swap them')}</div>
     <TournamentBracket snap={preview} editable {picked} onSeat={pick} />
@@ -172,7 +240,7 @@
 
   <div class="actions">
     <button class="btn ghost" disabled={gamePlayers.length < 2} onclick={redraw}>{t('Redraw')}</button>
-    <button class="btn btn-start" disabled={!valid} onclick={start}>{t('▶ Start')}</button>
+    <button class="btn btn-start" disabled={!valid || !prizeValid} onclick={start}>{t('▶ Start')}</button>
   </div>
 </div>
 
@@ -215,6 +283,12 @@
   .btn-icon { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 6px; color: var(--muted); cursor: pointer; padding: 0.2rem 0.45rem; font-size: 0.8rem; }
   .btn-icon.remove:hover { border-color: var(--red); color: var(--red); }
   .warn { color: var(--red); font-size: 0.85rem; margin: 0.5rem 0 0; }
+  .prize-block { margin-bottom: 1.2rem; }
+  .prize-block .warn { margin: 0 0 0.5rem; }
+  .currency-input { background: rgba(0, 0, 0, 0.25); border: 1px solid var(--glass-border); border-radius: 12px; color: var(--text); padding: 0.3rem 0.6rem; font-family: inherit; width: 5rem; }
+  .share { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); margin-right: 0.6rem; }
+  .share-input { width: 4rem; }
+  .seg-btn:disabled { opacity: 0.4; cursor: default; }
   .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; }
   .btn { border: none; border-radius: 8px; padding: 0.65rem 1.5rem; font-size: 0.95rem; font-weight: 600; cursor: pointer; transition: opacity 0.15s; }
   .btn:hover:not(:disabled) { opacity: 0.85; }

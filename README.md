@@ -174,7 +174,10 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   fields hit) opens from the result on the TV view and from the match list of the X01 statistics; it can be saved as an image.
 - **X01 tournament**: single elimination in the X01 mode of Breakfast. Pick the players (a new one can be added on the
   spot), the base score, the in and out mode, the max rounds, a bull-off or a draw for who throws first, and the legs to win per round,
-  so the final can be longer than the first round. The bracket is drawn at random as soon as there are two players, byes
+  so the final can be longer than the first round. A tournament can be played for prize money: a pot, a currency (free text,
+  CHF by default) and the split in percent over the winner only, 1st and 2nd, or 1st to 3rd (amounts in whole units, the
+  rounding rest goes to 1st). With three paying places the losers of the semi-finals play a third-place match over the legs of the semi-finals, which needs at
+  least four players; after a walkover in a semi-final the loser of the other semi-final takes 3rd without a match. The bracket shows what the final and the third-place match are worth. The bracket is drawn at random as soon as there are two players, byes
   included (it is rounded up to the next power of two, a bye moves on without a match), and any two seats can be swapped
   by hand. After a match the TV view shows the winner in a large overlay and moves the winner into the next round of the
   bracket (the scene trigger *Player advances* can add a sound). Then its result waits half a minute, then the

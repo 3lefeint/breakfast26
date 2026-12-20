@@ -66,7 +66,7 @@
         {#if x.tiebreak}<span class="turn-hint">{t('Max Rounds reached: the Bull-Off decides the leg')}</span>{/if}
       </div>
       <div class="rules">
-        {#if inTournament}<span class="rule-chip">{roundName(tournament.current.round, tournament.rounds.length)}</span>{/if}
+        {#if inTournament}<span class="rule-chip">{roundName(tournament.current.round, tournament.rounds.length, tournament.current.index)}</span>{/if}
         <span class="rule-chip">{x.rules.start}</span>
         {#each ruleChips(x) as chip}<span class="rule-chip">{chip}</span>{/each}
       </div>

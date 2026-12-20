@@ -4,9 +4,14 @@ The bracket is rounded up to the next power of two. A seat without a player is a
 without a match. Every tournament has one start score and in/out mode and a number of legs to win per round. After a
 match is won the TV shows the winner and how the bracket moves on (`intro`, a few seconds; the scene trigger
 `tournament.advanced` fires with it), then its result waits for half a minute (so it can still be undone or corrected), then the next open pairing
-starts by itself (unless the automatic start is switched off); the result of the final waits until it is taken over by hand. Any open
+starts by itself (unless the automatic start is switched off); the result of the last match waits until it is taken over by hand. Any open
 pairing can be chosen as the next match instead. A player who is absent gives a walkover: the other one moves on
 without a match, and it can be taken back until that player's next match starts.
+
+A tournament can be played for a prize pot split in percent over up to three places: 1st and 2nd are the winner and the
+loser of the final, 3rd is the winner of a third-place match between the two losing semifinalists. That match is added
+to the last round (as its second match) only when three places pay; the tournament ends when the final and it are decided.
+A player who gives a semifinal walkover does not play for 3rd: the loser of the other semifinal takes it without a match.
 
 A tournament can be paused between its matches: it then frees the board for every other game and waits, stored as
 `paused`, until it is resumed. Several tournaments can be paused at the same time; only one runs. Bracket and progress
@@ -29,6 +34,10 @@ from . import x01_game
 log = logging.getLogger(__name__)
 
 MIN_PLAYERS = 2
+MAX_PLACES = 3                  # paying places: 1st, 2nd and the winner of the third-place match
+MIN_PLAYERS_THIRD = 4           # fewer players leave a semifinal with a bye: no third-place match
+MAX_POT = 10_000_000
+MAX_CURRENCY = 12
 NEXT_MATCH_DELAY_S = 30         # how long the result of a match waits before the next one starts
 INTRO_S = 5                     # the winner overlay and the move in the bracket on the TV; the countdown waits for it
 
@@ -98,19 +107,56 @@ def validate_rules(start, in_mode, out_mode, legs_by_round, rounds, max_rounds=N
         raise ValueError(f"max rounds have to be between 1 and {x01_game.MAX_ROUNDS}")
 
 
+def validate_prize(prize, players):
+    """The prize settings {pot, currency, split} in a clean form, or None for a tournament without prize money. *split*
+    is the percent per paying place, 1st first. Raises ValueError for settings that cannot be used."""
+    if not prize:
+        return None
+    try:
+        pot = int(prize.get("pot"))
+        split = [int(p) for p in prize.get("split") or []]
+    except (TypeError, ValueError):
+        raise ValueError("the prize pot and the split have to be whole numbers") from None
+    currency = str(prize.get("currency") or "").strip()[:MAX_CURRENCY]
+    if not 1 <= pot <= MAX_POT:
+        raise ValueError("the prize pot has to be at least 1")
+    if not 1 <= len(split) <= MAX_PLACES:
+        raise ValueError(f"between 1 and {MAX_PLACES} places can be paid")
+    if any(p < 1 for p in split) or sum(split) != 100:
+        raise ValueError("the split has to add up to 100 %")
+    if len(split) == 3 and players < MIN_PLAYERS_THIRD:
+        raise ValueError("a third place needs at least four players")
+    return {"pot": pot, "currency": currency, "split": split}
+
+
+def prize_amounts(prize):
+    """The amount per paying place in whole units: each share rounded down, the remainder goes to 1st so the amounts
+    add up to the pot. None without prize money."""
+    if not prize:
+        return None
+    amounts = [prize["pot"] * p // 100 for p in prize["split"]]
+    amounts[0] += prize["pot"] - sum(amounts)
+    return amounts
+
+
 class Bracket:
     """The rounds of a tournament. Round 0 is made from the seats, each later round from the winners of the one
     before. A match is {a, b, winner, bye, walkover, match_id, legs}; a and b are names or None, walkover is the name
     of the player who was absent (None for a match that was played). Matches stored before walkovers existed have no
-    walkover key."""
+    walkover key.
 
-    def __init__(self, seats, legs_by_round, rounds=None):
+    *third*: the last round gets a second match, the third-place match; the losers of the semifinals play it. It is
+    addressed like any match, (last round, 1), and is played with the legs of the semifinals."""
+
+    def __init__(self, seats, legs_by_round, rounds=None, third=False):
         validate_seats(seats)
         self.seats = list(seats)
         self.legs_by_round = [int(n) for n in legs_by_round]
         size = len(seats)
         if rounds is None:
             self.rounds = [[self._match() for _ in range(size >> (r + 1))] for r in range(round_count(size))]
+            if third and len(self.rounds) >= 2:
+                self.rounds[-1].append(self._match())
             for i, match in enumerate(self.rounds[0]):
                 match["a"], match["b"] = seats[2 * i], seats[2 * i + 1]
             for i, match in enumerate(self.rounds[0]):
@@ -123,17 +169,92 @@ class Bracket:
     def _match():
         return {"a": None, "b": None, "winner": None, "bye": False, "walkover": None, "match_id": None, "legs": None}
 
+    def legs_of(self, r, i):
+        """The legs to win in match (r, i): those of its round; the third-place match those of the semifinals."""
+        return self.legs_by_round[r - 1] if self.has_third and (r, i) == (len(self.rounds) - 1, 1) else self.legs_by_round[r]
+
+    @property
+    def has_third(self):
+        return len(self.rounds) >= 2 and len(self.rounds[-1]) == 2
+
+    @property
+    def third(self):
+        return self.rounds[-1][1] if self.has_third else None
+
+    def _is_semi(self, r):
+        return self.has_third and r == len(self.rounds) - 2
+
     def _set_winner(self, r, i, winner, bye=False, match_id=None, legs=None, walkover=None):
         match = self.rounds[r][i]
         match.update(winner=winner, bye=bye, match_id=match_id, legs=legs, walkover=walkover)
+        side = "a" if i % 2 == 0 else "b"
         if r + 1 < len(self.rounds):
-            self.rounds[r + 1][i // 2]["a" if i % 2 == 0 else "b"] = winner
+            self.rounds[r + 1][i // 2][side] = winner
+        if self._is_semi(r):
+            # a player who gave a semifinal walkover does not play for 3rd place
+            self.third[side] = None if walkover else (match["b"] if winner == match["a"] else match["a"])
+            self._settle_third()
+
+    def third_direct(self):
+        """3rd place is given without a match: a semifinal was decided by a walkover, so its loser does not play
+        for it and the loser of the other semifinal takes 3rd."""
+        return self.has_third and any(m.get("walkover") for m in self.rounds[-2])
+
+    def _settle_third(self):
+        """With a semifinal walkover, 3rd goes to the loser of the other semifinal as soon as that one is decided
+        (marked as a bye: no match was played); taken back when that walkover is undone."""
+        third = self.third
+        if not self.third_direct() or self._third_void():
+            if third["bye"]:
+                third.update(winner=None, bye=False)
+            return
+        semis = self.rounds[-2]
+        if all(m["winner"] for m in semis):
+            losers = [third["a"], third["b"]]
+            found = [x for x in losers if x]
+            third.update(winner=found[0] if len(found) == 1 else None, bye=len(found) == 1)
+
+    def _third_void(self):
+        """3rd place cannot be given: a semifinal is decided without a second player (a bye), or both semifinals
+        by walkovers."""
+        semis = self.rounds[-2]
+        return (any(m["winner"] and not (m["a"] and m["b"]) for m in semis)
+                or all(m.get("walkover") for m in semis))
+
+    def _order(self):
+        """(round, index) of every match in bracket order; in the last round the third-place match comes before the
+        final."""
+        for r, matches in enumerate(self.rounds):
+            last = r == len(self.rounds) - 1
+            for i in (reversed(range(len(matches))) if last else range(len(matches))):
+                yield r, i
 
     def open_matches(self):
         """(round, index) of every match that can be played now: both players known, no winner yet, in bracket
         order."""
-        return [(r, i) for r, matches in enumerate(self.rounds) for i, m in enumerate(matches)
-                if m["a"] and m["b"] and not m["winner"]]
+        return [(r, i) for r, i in self._order()
+                if self.rounds[r][i]["a"] and self.rounds[r][i]["b"] and not self.rounds[r][i]["winner"]]
+
+    def undecided(self):
+        """(round, index) of every match that still has to be decided (a third-place match that cannot be played is
+        not counted)."""
+        return [(r, i) for r, i in self._order() if not self.rounds[r][i]["winner"]
+                and not (self.has_third and (r, i) == (len(self.rounds) - 1, 1) and self._third_void())]
+
+    @property
+    def done(self):
+        return not self.undecided()
+
+    def places(self):
+        """The names on 1st, 2nd and 3rd place as far as they are decided (None where not); 3rd only with a
+        third-place match."""
+        final = self.rounds[-1][0]
+        first = final["winner"]
+        second = (final["b"] if first == final["a"] else final["a"]) if first else None
+        found = [first, second]
+        if self.has_third:
+            found.append(self.third["winner"])
+        return found
 
     def next_match(self):
         """(round, index) of the first match that can be played. None when there is none (the tournament is
@@ -158,15 +279,21 @@ class Bracket:
             return False
         if r + 1 == len(self.rounds):
             return True
-        nxt = self.rounds[r + 1][i // 2]
-        return not nxt["winner"] and not nxt["match_id"]
+        later = [self.rounds[r + 1][i // 2]]
+        if self._is_semi(r) and not self.third["bye"]:     # a 3rd place given directly is taken back with it
+            later.append(self.third)
+        return all(not m["winner"] and not m["match_id"] for m in later)
 
     def undo_walkover(self, r, i):
         if not self.can_undo_walkover(r, i):
             raise ValueError("the walkover cannot be undone any more")
         self.rounds[r][i].update(winner=None, walkover=None)
+        side = "a" if i % 2 == 0 else "b"
         if r + 1 < len(self.rounds):
-            self.rounds[r + 1][i // 2]["a" if i % 2 == 0 else "b"] = None
+            self.rounds[r + 1][i // 2][side] = None
+        if self._is_semi(r):
+            self.third[side] = None
+            self._settle_third()
 
     def record(self, r, i, winner, match_id=None, legs=None):
         match = self.rounds[r][i]
@@ -203,7 +330,7 @@ class TournamentController:
         self.t = None               # {"id", "created_at", "config", "bracket", "status"} of the tournament on screen
         self.phase = None           # None, "idle" (between matches), "match", "pending" (a result waits), "finished"
         self.current = None         # (round, index) of the match in play
-        self.pending = None         # {"round", "index", "winner", "legs", "next_in", "intro", "at"}; intro: seconds
+        self.pending = None         # {"round", "index", "winner", "legs", "next_in", "intro", "at", "last"}; intro: seconds
                                     # of the winner overlay left, the countdown next_in starts after it; at: when won
         self.paused = []            # the paused tournaments, newest pause first: like `t`, plus "paused_at"
         self._restore()
@@ -264,6 +391,8 @@ class TournamentController:
                          for i, _ in enumerate(matches) if bracket.can_undo_walkover(r, i)],
             "next": {"round": nxt[0], "index": nxt[1], "a": match["a"], "b": match["b"]} if match else None,
             "winner": bracket.winner,
+            "places": bracket.places(),
+            "prizes": prize_amounts(entry["config"].get("prize")),      # amount per paying place, 1st first
         }
 
     def snapshot(self):
@@ -287,12 +416,13 @@ class TournamentController:
     # ── playing it ───────────────────────────────────────────────────────────
 
     def start(self, seats, start=501, in_mode="straight", out_mode="double", legs_by_round=None, bull_off=True,
-              max_rounds=None, bots=None, auto_next=True):
+              max_rounds=None, bots=None, auto_next=True, prize=None):
         """Start a tournament with these seats (None is a bye). *bull_off*: a bull-off decides who throws first in the
         first leg of every match, else it is drawn. *max_rounds*: after this many rounds without a checkout a bull-off
         decides the leg, None is no limit. *bots*: {name: level} of the seats the computer plays. *auto_next*: the next
-        match starts by itself after a result, else only when it is chosen. Raises ValueError for a setup that cannot
-        be played."""
+        match starts by itself after a result, else only when it is chosen. *prize*: {pot, currency, split} (percent per
+        paying place), None for no prize money; three paying places add a third-place match. Raises ValueError for a
+        setup that cannot be played."""
         with self._lock:
             if self.running:
                 raise ValueError("a tournament is already running")
@@ -300,13 +430,14 @@ class TournamentController:
             rounds = round_count(len(seats))
             legs_by_round = list(legs_by_round) if legs_by_round is not None else [1] * rounds
             validate_rules(start, in_mode, out_mode, legs_by_round, rounds, max_rounds)
-            bracket = Bracket(seats, legs_by_round)
+            prize = validate_prize(prize, len(names))
+            bracket = Bracket(seats, legs_by_round, third=bool(prize and len(prize["split"]) == 3))
             self.t = {"id": uuid.uuid4().hex, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                       "config": {"start": int(start), "in_mode": in_mode, "out_mode": out_mode,
                                  "legs_by_round": [int(n) for n in legs_by_round], "bull_off": bool(bull_off),
                                  "max_rounds": int(max_rounds) if max_rounds is not None else None,
                                  "players": names, "bots": {p: lv for p, lv in (bots or {}).items() if p in names},
-                                 "auto_next": bool(auto_next)},
+                                 "auto_next": bool(auto_next), "prize": prize},
                       "bracket": bracket, "status": "running"}
             self.phase, self.current, self.pending = "idle", None, None
             self._persist()
@@ -334,7 +465,7 @@ class TournamentController:
             cfg = self.t["config"]
             self.current, self.pending, self.phase = (r, i), None, "match"
         game = self.x01.start([match["a"], match["b"]], start=cfg["start"], in_mode=cfg["in_mode"],
-                              out_mode=cfg["out_mode"], legs=cfg["legs_by_round"][r], bull_off=cfg.get("bull_off", True), max_rounds=cfg.get("max_rounds"),
+                              out_mode=cfg["out_mode"], legs=bracket.legs_of(r, i), bull_off=cfg.get("bull_off", True), max_rounds=cfg.get("max_rounds"),
                               tournament_id=self.t["id"], on_end=self._on_match_end, bots=cfg.get("bots"))
         with self._lock:
             match["match_id"] = game.match_id
@@ -376,13 +507,15 @@ class TournamentController:
                 self.phase, self.pending = "match", None
             else:
                 r, i = self.current
-                final = r == len(self.t["bracket"].rounds) - 1
-                auto = not final and self.t["config"].get("auto_next", True)
+                bracket = self.t["bracket"]
+                final = (r, i) == (len(bracket.rounds) - 1, 0)
+                last = bracket.undecided() == [(r, i)]       # its result ends the tournament: it waits to be taken over
+                auto = not last and self.t["config"].get("auto_next", True)
                 game = self.x01.game
                 intro = 0 if quiet else self._intro
                 self.pending = {"round": r, "index": i, "winner": winner,
                                 "legs": dict(game.legs_won) if game else None,
-                                "next_in": self._next_delay if auto else None, "intro": intro,
+                                "next_in": self._next_delay if auto else None, "intro": intro, "last": last,
                                 "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds")}
                 self.phase = "pending"
                 if intro > 0 or (auto and self._next_delay > 0):
@@ -428,7 +561,7 @@ class TournamentController:
         match = bracket.rounds[p["round"]][p["index"]]
         bracket.record(p["round"], p["index"], p["winner"], match_id=match["match_id"], legs=p["legs"])
         self.pending, self.current = None, None
-        if bracket.winner is not None:
+        if bracket.done:
             self._finish()
             return True
         self.phase = "idle"
@@ -436,7 +569,7 @@ class TournamentController:
         return False
 
     def next(self, pick=None):
-        """Go on at once: record a waiting result and start the next match (or end the tournament after the final),
+        """Go on at once: record a waiting result and start the next match (or end the tournament after its last match),
         or start the next match when none is in play (after a restart). *pick* (round, index) chooses the match to
         start instead of the next one in bracket order. False when there is nothing to do or *pick* is not an open
         pairing (a waiting result is recorded all the same)."""
@@ -501,12 +634,12 @@ class TournamentController:
 
     def walkover(self, r, i, absent):
         """*absent* does not come: the other player of the open pairing (r, i) moves on without a match. A
-        walkover in the final ends the tournament. Raises ValueError for a match that cannot be given."""
+        walkover in the last match that is open ends the tournament. Raises ValueError for a match that cannot be given."""
         with self._lock:
             self._check_free(r, i)
             bracket = self.t["bracket"]
             bracket.walkover(r, i, absent)
-            if bracket.winner is not None:
+            if bracket.done:
                 self._finish()
             else:
                 self._persist()
