@@ -1749,6 +1749,12 @@ class TournamentDrawBody(BaseModel):
     players: list[PlayerName]
 
 
+class TournamentPrizeBody(BaseModel):
+    pot: int                   # the prize pot in whole units
+    currency: str = "CHF"      # free text, also for prizes that are not money
+    split: list[int]           # percent per paying place, 1st first; 1 to 3 places, adds up to 100
+
+
 class TournamentStartBody(BaseModel):
     seats: list[PlayerName | None]            # the first round in order, seats 2k and 2k+1 face each other; null is a bye
     start: int = 501
@@ -1759,6 +1765,7 @@ class TournamentStartBody(BaseModel):
     max_rounds: int | None = None   # after this many rounds without a checkout a bull-off decides the leg; None is no limit
     bots: dict[PlayerName, int] = {}   # name -> stage 1 to 5 of the seats the computer plays, see bot.X01_LEVELS
     auto_next: bool = True     # the next match starts by itself after a result, else only when it is chosen
+    prize: TournamentPrizeBody | None = None   # None: no prize money; three places add a third-place match
 
 
 class TournamentPickBody(BaseModel):
@@ -1825,7 +1832,8 @@ async def tournament_start(body: TournamentStartBody):
     try:
         _tournament_ctrl.start(seats, start=body.start, in_mode=body.in_mode, out_mode=body.out_mode,
                                legs_by_round=body.legs_by_round, bull_off=body.bull_off,
-                               max_rounds=body.max_rounds, bots=bots, auto_next=body.auto_next)
+                               max_rounds=body.max_rounds, bots=bots, auto_next=body.auto_next,
+                               prize=body.prize.model_dump() if body.prize else None)
     except ValueError as e:
         return {"error": str(e)}
     return {"ok": True}

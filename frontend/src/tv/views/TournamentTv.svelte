@@ -40,7 +40,9 @@
   let pending = $derived(snap.pending);
   let next = $derived(snap.next);
   let rounds = $derived(snap.rounds?.length || 0);
-  let isFinal = $derived(pending && pending.round === rounds - 1);
+  let isFinal = $derived(pending && pending.round === rounds - 1 && pending.index === 0);
+  let isThird = $derived(pending && pending.round === rounds - 1 && pending.index === 1);
+  let isLast = $derived(!!pending?.last);      // its result ends the tournament
   let result = $derived.by(() => {
     if (!pending?.legs) return '';
     return Object.entries(pending.legs).map(([name, n]) => `${shownName(name)} ${n}`).join(' : ');
@@ -70,7 +72,7 @@
   });
   onDestroy(clearTimers);
   let advance = $derived(pending && !paused && stage !== 'overlay' ? { animate: stage === 'move' } : null);
-  let nextRound = $derived(pending && !isFinal ? roundName(pending.round + 1, rounds) : '');
+  let nextRound = $derived(pending && pending.round < rounds - 1 ? roundName(pending.round + 1, rounds) : '');
 
   async function undo() {
     await api('POST', '/api/x01/undo');
@@ -93,7 +95,7 @@
     <div class="card">
       <Avatar name={pending.winner} color={$gameState.player_colors?.[pending.winner] || null} size={160} />
       <div class="who">{shownName(pending.winner)}</div>
-      <div class="what">{isFinal ? t('wins the final') : t('advances')}</div>
+      <div class="what">{isFinal ? t('wins the final') : isThird ? t('takes third place') : t('advances')}</div>
       {#if nextRound}<div class="where">{nextRound}</div>{/if}
       {#if result}<div class="legs-result">{result}</div>{/if}
     </div>
@@ -109,7 +111,7 @@
     {:else if pending}
       <div class="winner">{t('{name} wins', { name: shownName(pending.winner) })}<span class="result">{result}</span></div>
     {:else if next}
-      <div class="winner small">{roundName(next.round, rounds)}: {shownName(next.a || '')} – {shownName(next.b || '')}</div>
+      <div class="winner small">{roundName(next.round, rounds, next.index)}: {shownName(next.a || '')} – {shownName(next.b || '')}</div>
     {/if}
   </div>
 
@@ -127,13 +129,13 @@
         <span class="info">{t('Next match in {n} s', { n: pending.next_in })}</span>
         <button class="btn" onclick={() => nextMatch()}>{t('Start now')}</button>
       {:else}
-        <button class="btn" onclick={() => nextMatch()}>{isFinal ? t('Finish the tournament') : t('Start now')}</button>
+        <button class="btn" onclick={() => nextMatch()}>{isLast ? t('Finish the tournament') : t('Start now')}</button>
       {/if}
       <button class="btn ghost" onclick={undo}>{t('↩ Undo last turn')}</button>
     {:else if snap.phase === 'idle'}
       <button class="btn" onclick={() => nextMatch()}>{t('Start next match')}</button>
     {/if}
-    {#if snap.phase === 'idle' || (pending && !isFinal)}
+    {#if snap.phase === 'idle' || (pending && !isLast)}
       <button class="btn ghost" onclick={pauseTournament}>{t('Pause tournament')}</button>
     {/if}
     {#if snap.phase === 'finished'}

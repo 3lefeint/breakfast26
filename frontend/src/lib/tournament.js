@@ -3,8 +3,10 @@ import { api, apiJson } from './api.js';
 import { t } from './i18n.js';
 
 // The name of a round counted from the final: Final, Semi-final, Quarter-final, then Round of 16 and so on.
-export function roundName(round, rounds) {
+// `index` 1 in the last round is the third-place match.
+export function roundName(round, rounds, index = 0) {
   const left = rounds - round;
+  if (left === 1 && index === 1) return t('Third-place match');
   if (left === 1) return t('Final');
   if (left === 2) return t('Semi-final');
   if (left === 3) return t('Quarter-final');
@@ -12,6 +14,12 @@ export function roundName(round, rounds) {
   if (left === 5) return t('Round of 32');
   if (left === 6) return t('Preliminary round');
   return t('Round of {n}', { n: 2 ** left, f: 2 ** (left - 1) });
+}
+
+// The legs to win in match `index` of `round`: those of its round; the third-place match (index 1 of the last
+// round) those of the semi-finals.
+export function legsToWin(legsByRound, round, index, rounds) {
+  return (round === rounds - 1 && index === 1 ? legsByRound[round - 1] : legsByRound[round]) || 1;
 }
 
 export function legsLabel(n) {
@@ -25,9 +33,26 @@ export function roundsFor(players) {
   return Math.log2(size);
 }
 
+// The suggested split in percent for 1, 2 or 3 paying places.
+export const SPLIT_SUGGESTIONS = { 1: [100], 2: [60, 40], 3: [50, 30, 20] };
+export const MIN_PLAYERS_THIRD = 4;
+
+// The amount per paying place in whole units, like the backend: each share rounded down, the remainder to 1st.
+export function prizeAmounts(prize) {
+  if (!prize || !(prize.pot > 0) || !prize.split?.length) return null;
+  const amounts = prize.split.map((p) => Math.floor((prize.pot * p) / 100));
+  amounts[0] += prize.pot - amounts.reduce((a, b) => a + b, 0);
+  return amounts;
+}
+
+export function money(amount, currency) {
+  return currency ? `${amount} ${currency}` : `${amount}`;
+}
+
 // The bracket for these seats, shaped like the snapshot of a running tournament, for the setup page: the
-// first round from the seats, a bye moves its player on, the later rounds are still empty.
-export function previewSnap(seats, legsByRound) {
+// first round from the seats, a bye moves its player on, the later rounds are still empty. With a `prize` of three
+// places the last round gets the third-place match.
+export function previewSnap(seats, legsByRound, prize = null) {
   // A match with one player is a bye only in the first round; later a slot is empty because it is not decided yet.
   const match = (a, b, first) => {
     const bye = first && !a !== !b;
@@ -38,7 +63,9 @@ export function previewSnap(seats, legsByRound) {
     const prev = rounds[rounds.length - 1];
     rounds.push(Array.from({ length: prev.length / 2 }, (_, i) => match(prev[2 * i].winner, prev[2 * i + 1].winner, false)));
   }
-  return { active: true, rounds, config: { legs_by_round: legsByRound }, current: null, next: null, pending: null };
+  if (prize?.split?.length === 3 && rounds.length >= 2) rounds[rounds.length - 1].push(match(null, null, false));
+  return { active: true, rounds, config: { legs_by_round: legsByRound, prize }, prizes: prizeAmounts(prize),
+           current: null, next: null, pending: null };
 }
 
 export async function drawSeats(players) {

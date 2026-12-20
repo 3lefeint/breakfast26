@@ -13,6 +13,10 @@
 - X01 tournament: after a won match the TV view shows the winner in a large overlay, then the winner moves into the next round
   of the bracket; the countdown to the next match starts after it. A new scene trigger "Player advances" (round, final) puts
   a sound or an effect on that moment. (#275)
+- X01 tournament: optional prize money, a pot with a free-text currency split in percent over the winner, 1st and 2nd, or 1st
+  to 3rd; three places add a third-place match for the semi-final losers, played over the legs of the semi-finals (after a semi-final walkover the other semi-final loser takes 3rd without it). The amounts at stake stand below the final and the
+  third-place match, and after the tournament next to the players who won them. Lines connect the matches of the bracket.
+  (#274)
 
 ## [1.20.0] - 2026-12-19
 

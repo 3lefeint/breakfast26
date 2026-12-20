@@ -29,7 +29,7 @@
     if (pick && !(snap?.status === 'running' && [...(snap.open || []), ...(snap.undoable || [])]
       .some((m) => m.round === pick.round && m.index === pick.index))) pick = null;
   });
-  let finalPending = $derived(snap?.pending && snap.pending.round === (snap.rounds?.length || 0) - 1);
+  let lastPending = $derived(!!snap?.pending?.last);       // the result that waits ends the tournament
   const STATUS = { finished: () => t('Finished'), aborted: () => t('Aborted') };
 
   function dateOf(iso) {
@@ -44,6 +44,7 @@
     <ul>
       <li>{t('Base Score, In Mode, Out Mode, Max Rounds and Bull-Off work as in X01 and apply to every match.')}</li>
       <li><strong>{t('Legs per round')}:</strong> {t('Number of legs required to win a match in that round, e.g. more legs in the semi-finals and the final.')}</li>
+      <li><strong>{t('Prize money')}:</strong> {t('A prize pot split in percent over the winner only, 1st and 2nd, or 1st to 3rd. The amounts are rounded down to whole units, the rest goes to 1st. With three places the losers of the semi-finals play a third-place match over the legs of the semi-finals; after a walkover in a semi-final the loser of the other semi-final takes 3rd without a match. The bracket shows what the final and the third-place match are worth.')}</li>
       <li><strong>{t('Bracket')}:</strong> {t('The bracket is drawn at random as soon as two players are chosen. Click two seats to swap them, or draw again.')}</li>
     </ul>
     <p>{t('The next match starts by itself half a minute after a result, unless this is switched off in the setup; the final waits until you start it.')}</p>
@@ -65,7 +66,7 @@
       {#if snap.phase === 'idle'}
         <button class="btn ghost" onclick={() => nextMatch()}>{t('Start next match')}</button>
       {/if}
-      {#if snap.phase === 'idle' || (snap.phase === 'pending' && !finalPending)}
+      {#if snap.phase === 'idle' || (snap.phase === 'pending' && !lastPending)}
         <button class="btn ghost" onclick={pauseTournament}>{t('Pause tournament')}</button>
       {/if}
       {#if snap.phase === 'finished'}
