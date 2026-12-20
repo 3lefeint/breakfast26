@@ -1925,6 +1925,16 @@ async def tournament_history():
              "config": t["data"]["config"]} for t in _stats_db.list_tournaments()]
 
 
+@app.get("/api/tournament/{tournament_id}/summary")
+async def tournament_summary(tournament_id: str):
+    """The summary of a tournament: places, prize money, the figures of every player over the matches played, the
+    walkovers and the bracket."""
+    row = _stats_db.get_tournament(tournament_id) if _stats_db else None
+    if not row:
+        raise HTTPException(status_code=404, detail="no such tournament")
+    return tournament_mod.summary(row, _stats_db)
+
+
 # ── REST: field training ──────────────────────────────────────────────────────
 
 class FieldTrainingStartBody(BaseModel):

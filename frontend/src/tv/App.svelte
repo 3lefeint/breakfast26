@@ -200,13 +200,13 @@
     <X01View {game} {sessionStats} hasCloudControl={!!$gameState.has_cloud_control} boardDarts={$gameState.board_view ?? []} own={$x01Own} tournament={$tournament} online={$online} />
   </div>
 {:else if view === 'tournament'}
-  <div id="activeElim">
+  <div id="activeTournament"><div class="fill">
     <TournamentTv snap={$tournament} />
-  </div>
+  </div></div>
 {:else if view === 'tournament-paused'}
-  <div id="activeElim">
+  <div id="activeTournament"><div class="fill">
     <TournamentTv snap={$tournament.paused[0]} />
-  </div>
+  </div></div>
 {:else if view === 'x01own-bulloff'}
   <div id="activeLive">
     <X01BullOffTv x={$x01Own} tournament={$tournament} online={$online} />
@@ -296,4 +296,8 @@
   }
   #activeLive, #activeElim { flex: 1; display: flex; min-height: 0; }
   #activeElim { flex-direction: row; gap: 1.5vw; padding: 1.3vw 2vw; }
+  /* The tournament takes the space below the header and never more: its bracket, groups or summary scroll inside
+     their box, so the buttons below stay on the screen (the page itself does not scroll on a TV). */
+  #activeTournament { flex: 1; position: relative; min-height: 0; }
+  #activeTournament .fill { position: absolute; inset: 0; display: flex; padding: 1.3vw 2vw; }
 </style>

@@ -819,6 +819,35 @@ class StatsDB:
                 "SELECT * FROM tournaments ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [self._tournament_row(r) for r in rows]
 
+    def get_tournament(self, tournament_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM tournaments WHERE id = ?", (tournament_id,)).fetchone()
+        return self._tournament_row(row)
+
+    def x01_figures(self, match_ids) -> dict:
+        """The figures of these X01 matches added up per player, from their match summaries: {name: {matches, avg3,
+        highest_turn, highest_finish, s180, best_leg_darts, darts_thrown}}. A match id that is not stored is skipped."""
+        found = {}
+        for match_id in match_ids:
+            summary = self.x01_match_summary(match_id)
+            if not summary:
+                continue
+            for p in summary["players"]:
+                f = found.setdefault(p["name"], {"matches": 0, "score": 0, "darts_thrown": 0, "highest_turn": 0,
+                                                 "highest_finish": None, "s180": 0, "best_leg_darts": None})
+                f["matches"] += 1
+                f["score"] += p["score"]
+                f["darts_thrown"] += p["darts_thrown"]
+                f["highest_turn"] = max(f["highest_turn"], p["highest_turn"])
+                f["s180"] += p["s180"]
+                for key, pick in (("highest_finish", max), ("best_leg_darts", min)):
+                    if p[key] is not None:
+                        f[key] = p[key] if f[key] is None else pick(f[key], p[key])
+        for f in found.values():
+            f["avg3"] = round(f["score"] / f["darts_thrown"] * 3, 1) if f["darts_thrown"] else 0.0
+            del f["score"]
+        return found
+
     @staticmethod
     def _tournament_row(row) -> dict | None:
         if not row:
@@ -2371,6 +2400,7 @@ class StatsDB:
             "name": n,
             "bot": n not in human_names,
             "turns": stats[n]["turns"],
+            "score": stats[n]["score"],
             "avg3": round(stats[n]["score"] / stats[n]["darts"] * 3, 1) if stats[n]["darts"] else 0.0,
             "first9": round(stats[n]["f9_score"] / stats[n]["f9_darts"] * 3, 1) if stats[n]["f9_darts"] else None,
             "color": colors.get(n),
