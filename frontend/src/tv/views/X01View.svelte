@@ -11,7 +11,7 @@
   import { api } from '../../lib/api.js';
   import { health } from '../../lib/stores/health.js';
   import { abortTournament } from '../../lib/tournament.js';
-  import { remoteTurn } from '../../lib/x01.js';
+  import { remoteTurn, ruleChips } from '../../lib/x01.js';
   import OnlineBanner from '../../lib/components/OnlineBanner.svelte';
   import BotPausedBanner from '../../lib/components/BotPausedBanner.svelte';
   import Avatar from '../../lib/components/Avatar.svelte';
@@ -64,6 +64,12 @@
       darts: p.leg_darts ?? 0,
     })).sort((a, b) => a.idx - b.idx);
   });
+
+  // Who threw first in this leg (marked in the table), and the rules of the match as chips above the table: start
+  // score, In and Out mode, legs to win, max rounds (only a match played in Breakfast knows them all; also in a
+  // tournament, whose title has no room for them).
+  let legStarter = $derived(game.leg_starter || null);
+  let rules = $derived(ownMatch && own.rules ? [String(own.rules.start), ...ruleChips(own)] : []);
 
   let selectedDartNum = $state(1);
   let boardOpen = $state(false);
@@ -180,6 +186,9 @@
   {/snippet}
 
   {#snippet list()}
+      {#if rules.length}
+        <div class="format">{#each rules as rule (rule)}<span class="format-chip">{rule}</span>{/each}</div>
+      {/if}
       <div class="list-fill"><div class="list-scroll"><table>
         <thead>
           <tr><th>{t('Player')}</th><th class="num-cell">{t('Remaining')}</th><th class="num-cell">{t('Legs')}</th><th class="num-cell">{t('Darts')}</th><th class="num-cell">{t('Avg')}</th></tr>
@@ -188,7 +197,8 @@
           {#each rows as r (r.idx)}
             {@const ps = sessionStats[r.name] || {}}
             <tr class:current-row={r.idx === game.active_player_index}>
-              <td>{shownName(r.name || '—')}</td>
+              <td class:starter={legStarter && r.name === legStarter}
+                  title={legStarter && r.name === legStarter ? t('Threw first in this leg') : undefined}>{shownName(r.name || '—')}</td>
               <td class="num-cell">{r.score}</td>
               <td class="num-cell muted">{r.legs_won}</td>
               <td class="num-cell muted">{r.darts}</td>
@@ -259,8 +269,17 @@
   .list-fill { position: relative; flex: 1; min-height: 0; }
   .list-scroll { position: absolute; inset: 0; overflow-y: auto; }
   table { width: 100%; border-collapse: collapse; }
-  th { font-size: clamp(0.65rem, 1.1vw, 1.2rem); color: var(--muted); font-weight: 500; text-align: left; padding: 0.4vw 0.6vw; border-bottom: 1px solid var(--glass-border); }
-  td { font-size: clamp(0.85rem, 1.5vw, 1.9rem); padding: 0.68vw 0.6vw; border-bottom: 1px solid var(--glass-border); transition: background 0.2s; }
+  .format { display: flex; flex-wrap: wrap; gap: 0.5vw; margin-bottom: 0.6vw; }
+  .format-chip { font-size: clamp(0.8rem, 1.3vw, 1.5rem); font-weight: 700; padding: 0.25em 0.9em; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
+  /* The player who threw first in the leg: a bar at the left edge of the row, the same with and without the rounded
+     highlight of the player who is up. */
+  td.starter { position: relative; }
+  td.starter::before { content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 0.3vw; min-width: 3px; border-radius: 999px; background: var(--accent); }
+  th { font-size: clamp(0.65rem, 1.1vw, 1.2rem); color: var(--muted); font-weight: 500; text-align: left; padding: 0.4vw 0.6vw; }
+  td { font-size: clamp(0.85rem, 1.5vw, 1.9rem); padding: 0.68vw 0.6vw; transition: background 0.2s; }
+  /* The lines between the rows stop short of both edges, so they do not run into the rounded corners of the row of
+     the player who is up. */
+  tr { background: linear-gradient(var(--glass-border), var(--glass-border)) no-repeat center bottom / calc(100% - 16px) 1px; }
   tr.current-row td { color: var(--text); background: color-mix(in srgb, var(--green) 10%, transparent); }
   tr.current-row td:first-child { color: var(--green); font-weight: 700; border-radius: 8px 0 0 8px; }
   tr.current-row td:last-child { border-radius: 0 8px 8px 0; }

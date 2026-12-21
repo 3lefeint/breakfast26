@@ -55,6 +55,7 @@ class GameState:
         self.throw_seq = 0
         self.current_leg = 1
         self.current_round = 0
+        self.leg_starter = None     # the player who threw first in this leg
         self._leg_darts = {}        # player name -> darts thrown in this leg
         self._leg_turns = 0         # turns completed in this leg
         # Track whether the current turn had per-dart events (dart1/2/3-thrown).
@@ -202,6 +203,9 @@ class GameState:
             self._take_own_counts(game)
             self.active_player_name = _safe_player_name(data.get("player"))
             self.active_player_index = _to_int(data.get("playerIndex"), None)
+            # The player who is up when a match or a leg starts threw first in it; a match played in Breakfast says
+            # it itself (`legStarter`, also after an undo back into an earlier leg).
+            self.leg_starter = game.get("legStarter") or self.active_player_name
             return {"type": "match_started", "mode": self.game_mode}
 
         if event == "match-ended":
@@ -223,6 +227,8 @@ class GameState:
             if player_index is not None:
                 self.active_player_index = player_index
                 self.active_player_name = player_name
+            if "dartsThrown" not in game:
+                self.leg_starter = game.get("legStarter") or player_name or self.leg_starter
             # Emitted per leg except the first (the translator suppresses it
             # when the leg start coincides with match start).
             return {"type": "game_started", "mode": self.game_mode}
@@ -235,6 +241,7 @@ class GameState:
             game = data.get("game", {})
             legs_won = game.get("legsWon") or {}
             self.current_leg = _to_int(game.get("leg"), self.current_leg)
+            self.leg_starter = game.get("legStarter") or self.leg_starter
             names = {i: n for i, n in enumerate(game.get("players") or [])}
             for idx, name in names.items():
                 player = self._ensure_player(idx, name)
@@ -493,6 +500,7 @@ class GameState:
             "remaining_scores": deepcopy(self.remaining_scores),
             "throw_seq": self.throw_seq,
             "current_leg": self.current_leg,
+            "leg_starter": self.leg_starter,
             "current_round": self.current_round,
             "current": current,
             "players": {i: {**p, "leg_darts": self._leg_darts.get(p.get("name"), 0)} for i, p in deepcopy(self.players).items()},
