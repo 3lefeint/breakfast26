@@ -1,0 +1,54 @@
+# Weekly version updates, grouped into one pull request per ecosystem and folder.
+# Security updates are not bound to this schedule: Dependabot opens them as soon as
+# an advisory is published (repository setting "Dependabot security updates").
+version: 2
+
+updates:
+  - package-ecosystem: pip
+    directories: ["/", "/updater"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    groups:
+      python:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directories: ["/frontend", "/relay"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    groups:
+      npm:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  # The base images follow a Python and Node line on purpose (python:3.11-slim,
+  # node:22-slim); moving to a new line is a decision, not a routine update.
+  - package-ecosystem: docker
+    directories: ["/", "/updater"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
