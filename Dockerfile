@@ -16,6 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libhidap
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt requirements-streamdeck.txt ./
+# The base image ships older pip, setuptools and wheel with known vulnerabilities.
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-streamdeck.txt
 
 COPY main.py .
