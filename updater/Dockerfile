@@ -25,6 +25,8 @@ RUN git config --system --add safe.directory "*"
 
 WORKDIR /app
 COPY updater/requirements.txt .
+# The base image ships older pip, setuptools and wheel with known vulnerabilities.
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 RUN pip install --no-cache-dir -r requirements.txt
 COPY updater/app.py .
 
