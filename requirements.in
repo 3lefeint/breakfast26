@@ -1,0 +1,13 @@
+paho-mqtt
+websocket-client
+requests
+fastapi
+uvicorn[standard]
+tomli_w
+tzdata
+tomlkit
+edge-tts
+cryptography
+segno
+numpy
+opencv-python-headless
