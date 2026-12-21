@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+- Python packages are pinned to exact versions: `requirements*.txt` and `updater/requirements.txt` are generated from
+  `.in` files and install the same versions on Linux and Windows. (#280)
+
 ## [1.21.0] - 2026-12-21
 
 ### Added

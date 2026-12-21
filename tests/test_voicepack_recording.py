@@ -52,7 +52,7 @@ def pack(tmp_path, monkeypatch):
     engine._broadcast = sent.append
     server.wire(None, None, config_path=str(config), audio_engine=engine)
     # the editor is tested with a stand-in for ffmpeg: it returns the start and end it got
-    monkeypatch.setattr(sound_edit, "render", lambda data, start, end, *a, **k: f"mp3:{start}-{end}".encode())
+    monkeypatch.setattr(sound_edit, "render", lambda data, start, end, *a, **k: f"mp3:{float(start)}-{float(end)}".encode())
     try:
         yield {"out": out, "plan": plan, "client": TestClient(server.app), "engine": engine, "tmp": tmp_path}
     finally:
