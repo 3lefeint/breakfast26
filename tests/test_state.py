@@ -229,3 +229,26 @@ class TestGameState:
         assert gs.current_leg == 2
         gs.update(ev_match_started(match_id="m2"))
         assert gs.current_leg == 1
+
+
+class TestLegStarter:
+    def test_the_player_up_at_match_and_leg_start_started_the_leg(self):
+        gs = GameState()
+        gs.update({"event": "match-started", "id": "m", "player": "ueli", "playerIndex": "1",
+                   "game": {"mode": "X01", "pointsStart": "501"}, "remainingScores": {"player1": "501", "player2": "501"}})
+        assert gs.snapshot()["leg_starter"] == "ueli"
+        gs.update({"event": "game-started", "player": "beat", "playerIndex": "0",
+                   "game": {"mode": "X01", "pointsStart": "501"}, "remainingScores": {"player1": "501", "player2": "501"}})
+        assert gs.snapshot()["leg_starter"] == "beat"
+
+    def test_a_turn_shown_again_and_a_resync_take_the_starter_from_the_event(self):
+        gs = GameState()
+        gs.update({"event": "match-started", "id": "m", "player": "ueli", "playerIndex": "1",
+                   "game": {"mode": "X01", "pointsStart": "501", "legStarter": "beat"}})
+        assert gs.snapshot()["leg_starter"] == "beat"
+        gs.update({"event": "game-started", "player": "ueli", "playerIndex": "1",
+                   "game": {"mode": "X01", "dartsThrown": "3"}})
+        assert gs.snapshot()["leg_starter"] == "beat"
+        gs.update({"event": "x01-resync", "player": "ueli", "playerIndex": "1",
+                   "game": {"players": ["beat", "ueli"], "leg": "1", "legStarter": "ueli"}})
+        assert gs.snapshot()["leg_starter"] == "ueli"

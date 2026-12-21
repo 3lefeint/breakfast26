@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- X01: the TV view marks the player who threw first in the leg with a bar in the player list, also for a match at the board.
+- X01: a match started in Breakfast shows its rules (base score, in and out mode, legs to win, max rounds) as chips above
+  the player list on the TV view, also in a tournament.
 - X01 tournament: a tournament can be paused between its matches and resumed later, also after a restart; while it is paused
   the board is free for other games and the bracket stays on the Home page and the TV view. Several tournaments can be
   paused at once. (#271)

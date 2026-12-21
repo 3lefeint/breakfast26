@@ -251,7 +251,8 @@ class X01Game(TurnGame):
     def _common_game(self, extra=None):
         """The darts of every player in this leg and the round, which the live view shows for a leg in progress.
         *extra*: the darts of the turn in progress, when they are not in `_current_darts` any more (the pull)."""
-        return {"legDarts": self._leg_count(extra), "legTurns": self.turns_in_leg, "round": str(self._round())}
+        return {"legDarts": self._leg_count(extra), "legTurns": self.turns_in_leg, "round": str(self._round()),
+                "legStarter": self.order[self.leg_start]}
 
     def _round(self, turns=None):
         """The round of the leg, as the ticket defines it: the turns completed in the leg divided by the number of

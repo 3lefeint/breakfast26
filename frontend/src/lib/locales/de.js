@@ -838,6 +838,7 @@ export default {
   'Groups': 'Gruppen',
   'Group stage': 'Gruppenphase',
   'Deciding leg': 'Entscheidungsleg',
+  'Threw first in this leg': 'Hat dieses Leg angeworfen',
   'Knockout round': 'K.-o.-Runde',
   'Format': 'Modus',
   'Knockout': 'K.-o.',
