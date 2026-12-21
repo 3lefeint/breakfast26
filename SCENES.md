@@ -202,6 +202,12 @@ No facts of its own besides `player` and `fun`.
 
 - `score`: Turn score
 
+### `tournament.advanced`: Player advances (Tournament)
+
+- `round`: Round (1 the first round, 0 the group stage)
+- `final`: Won the final
+- `group`: Sure to move on out of the group
+
 ### `achievement.earned`: Achievement earned (Achievements)
 
 - `id`: Achievement

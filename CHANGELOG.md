@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-21
+
 ### Added
 - X01: the TV view marks the player who threw first in the leg with a bar in the player list, also for a match at the board.
 - X01: a match started in Breakfast shows its rules (base score, in and out mode, legs to win, max rounds) as chips above
