@@ -1,0 +1,76 @@
+# Image findings without an available fix, checked by hand. Each entry expires,
+# so the daily Security run fails again and the finding gets looked at anew.
+
+vulnerabilities:
+  # pip 26.3.1 (the newest release) lists setuptools 70.3.0 in pip/_vendor/vendor.txt.
+  # pip only vendors pkg_resources from it; the affected parts of setuptools
+  # (package_index, sdist MANIFEST.in handling, namespace_packages.txt on Windows)
+  # are not shipped with pip.
+  - id: CVE-2025-47273
+    purls:
+      - pkg:pypi/setuptools@70.3.0
+    statement: Vendored by pip as pkg_resources only; package_index is not included.
+    expired_at: 2027-01-20
+  - id: CVE-2026-59890
+    purls:
+      - pkg:pypi/setuptools@70.3.0
+    statement: Vendored by pip as pkg_resources only; sdist building is not included.
+    expired_at: 2027-01-20
+  - id: GHSA-xmj3-9gf7-h52w
+    purls:
+      - pkg:pypi/setuptools@70.3.0
+    statement: Vendored by pip as pkg_resources only; namespace_packages.txt handling is not included.
+    expired_at: 2027-01-20
+
+  # docker-compose v5.8.1 (the newest release) in the updater image is built with Go
+  # modules that have fixes upstream; the next compose release picks them up.
+  - id: CVE-2026-128085
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module yet.
+    expired_at: 2027-01-20
+  - id: GO-2026-5932
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module yet.
+    expired_at: 2027-01-20
+  - id: CVE-2026-78661
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module yet.
+    expired_at: 2027-01-20
+  - id: CVE-2026-97044
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module or Go version yet.
+    expired_at: 2027-01-20
+  - id: CVE-2026-97045
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module yet.
+    expired_at: 2027-01-20
+  - id: CVE-2026-97047
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module or Go version yet.
+    expired_at: 2027-01-20
+  - id: CVE-2026-97048
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed Go version yet.
+    expired_at: 2027-01-20
+  - id: CVE-2026-97049
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed Go version yet.
+    expired_at: 2027-01-20
+  - id: CVE-2026-97050
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed Go version yet.
+    expired_at: 2027-01-20
+  - id: CVE-2026-97053
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed Go version yet.
+    expired_at: 2027-01-20
