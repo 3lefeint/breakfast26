@@ -1,0 +1,7 @@
+# Python findings without an available fix, checked by hand. Each entry expires,
+# so the daily Security run fails again and the finding gets looked at anew.
+# Format: <vulnerability id> <expires YYYY-MM-DD> <reason>
+
+# pillow 13.0.0: integer division and modulo in ImageMath can trigger a hardware exception.
+# Neither Breakfast nor the streamdeck library use ImageMath (only Image, ImageDraw, ImageFont).
+CVE-2026-137940 2027-01-21 pillow ImageMath is not used

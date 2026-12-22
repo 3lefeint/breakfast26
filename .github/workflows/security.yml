@@ -28,7 +28,18 @@ jobs:
 
       - name: Audit the Python locks
         run: |
-          pip-audit --no-deps --disable-pip --progress-spinner off \
+          # Findings in .pip-audit-ignore are skipped until their expiry date.
+          ignore=()
+          today=$(date -u +%F)
+          while read -r id expires _; do
+            case "$id" in ''|\#*) continue ;; esac
+            if [[ "$expires" < "$today" ]]; then
+              echo "::warning::$id: exception expired on $expires"
+              continue
+            fi
+            ignore+=(--ignore-vuln "$id")
+          done < .pip-audit-ignore
+          pip-audit --no-deps --disable-pip --progress-spinner off "${ignore[@]}" \
             -r requirements.txt -r requirements-streamdeck.txt -r requirements-dev.txt \
             -r updater/requirements.txt
 
