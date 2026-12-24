@@ -8,9 +8,13 @@
 - A paired installation loads the scenes of its account with their sounds as read-only copies, and can bring its own scenes into the account (Settings, Connections, Breakfast Cloud).
 
 ### Changed
+- A match record can hold every game mode; the circle of friends still exchanges X01 and Elimination only.
 - Python packages are pinned to exact versions: `requirements*.txt` and `updater/requirements.txt` are generated from
   `.in` files and install the same versions on Linux and Windows. (#280)
 - The Docker images upgrade pip, setuptools and wheel over the older versions of the base image. (#280)
+
+### Fixed
+- The bot of an X01 match from another site is no longer stored as a guest player.
 
 ## [1.21.0] - 2026-12-21
 

@@ -1,12 +1,12 @@
 """The record of a finished match: a self-contained document that can be stored again on another installation.
 
-`export_record()` turns a finished X01 or Elimination match into a JSON document (a dict), `import_record()` stores
+`export_record()` turns a finished match of any game mode into a JSON document (a dict), `import_record()` stores
 such a document as a match of this installation. The content has a format of its own per game mode, independent of
 the database tables, so a record stays readable when the tables change. Nothing here compresses, encrypts or sends:
 that is the job of whatever carries the record (see docu/SHARING-CONCEPT.md).
 
     {"record_version": 1, "game_mode": "X01", "match_id": "...", "origin": {"id": "...", "name": "..."},
-     "revision": 2, "deleted": false, "match": {...}, "x01": {...}}        (Elimination: "elimination")
+     "revision": 2, "deleted": false, "match": {...}, "x01": {...}}        (the last key is the game mode: "elimination", "killer", "target_battle", ...)
 
 * `origin` is the location the match was played at, `revision` rises with every close of the match: a record
   replaces an imported match of a lower revision and is skipped for the same or a higher one.
@@ -20,7 +20,41 @@ import json
 from datetime import datetime, timezone
 
 RECORD_VERSION = 1
-MODES = ("X01", "Elimination")
+CIRCLE_MODES = ("X01", "Elimination")       # the modes the circle of friends exchanges
+
+# The modes whose record lists the rows of their tables: which columns of the row of the game, of the turns, of the
+# events inside a turn and of the results are part of the record. Every row but that of Target Battle's and Killer's game
+# names its player.
+_LISTED = {
+    "Target Battle": {
+        "game": ("target_battle_games", ("scoring", "rounds", "tiebreak", "fixed_targets")),
+        "turns": ("target_battle_turns", ("player", "round_no", "target", "tiebreak", "darts_count", "score")),
+        "results": ("target_battle_results", ("player", "placement", "score"))},
+    "Killer": {
+        "game": ("killer_games", ("own_goal", "singles", "killer_by", "triple_swap", "triple_life")),
+        "turns": ("killer_turns", ("player", "darts_count")),
+        "events": ("killer_events", ("player", "kind", "victim", "dart_no", "number", "lives_after")),
+        "results": ("killer_results", ("player", "placement", "lives_left", "number"))},
+    "Field Training": {
+        "game": ("field_training_games", ("player", "field", "darts", "counts")),
+        "turns": ("field_training_turns", ("player", "darts_count", "score", "singles", "doubles", "triples"))},
+    "Checkout Training": {
+        "game": ("checkout_training_games", ("player", "low", "high", "attempts", "show_route", "completed")),
+        "turns": ("checkout_training_turns", ("player", "attempt_no", "score", "success", "darts_count", "finish_field"))},
+    "Black Belt": {
+        "game": ("black_belt_games", ("player", "backwards", "belt")),
+        "turns": ("black_belt_darts", ("player", "turn_no", "dart_no", "step", "field", "hit", "bonus", "restart"))},
+    "Warm-up": {
+        "game": ("warm_up_games", ("player", "kinds", "complete")),
+        "turns": ("warm_up_darts", ("player", "turn_no", "dart_no", "step", "hit"))},
+}
+_NAMES = ("player", "victim")
+MODES = CIRCLE_MODES + tuple(_LISTED)
+
+
+def content_key(mode: str) -> str:
+    """The key of a record that holds the content of the game mode."""
+    return mode.lower().replace(" ", "_").replace("-", "_")
 
 
 class RecordError(ValueError):
@@ -54,8 +88,10 @@ def export_record(db, match_id: str, origin: dict) -> dict:
         }
         if mode == "X01":
             record["x01"] = _export_x01(c, match)
-        else:
+        elif mode == "Elimination":
             record["elimination"] = _export_elimination(c, match)
+        else:
+            record[content_key(mode)] = _export_listed(c, match)
     return record
 
 
@@ -124,6 +160,31 @@ def _export_elimination(c, match):
     return {"lives": match["points_start"], "turns": turns, "results": results}
 
 
+def _export_listed(c, match):
+    layout, match_id = _LISTED[match["game_mode"]], match["match_id"]
+    table, columns = layout["game"]
+    game = c.execute(f"SELECT {', '.join(columns)} FROM {table} WHERE match_id = ?", (match_id,)).fetchone()
+    content = {"start": match["points_start"], "game": dict(game) if game else None, "turns": [], "positions": []}
+    events = {}
+    if "events" in layout:
+        table, columns = layout["events"]
+        for r in c.execute(f"SELECT turn_id, {', '.join(columns)} FROM {table} WHERE match_id = ? ORDER BY id", (match_id,)):
+            events.setdefault(r["turn_id"], []).append({k: r[k] for k in columns})
+    table, columns = layout["turns"]
+    for r in c.execute(f"SELECT id, created_at, {', '.join(columns)} FROM {table} WHERE match_id = ? ORDER BY id", (match_id,)):
+        turn = {**{k: r[k] for k in columns}, "at": r["created_at"]}
+        if "events" in layout:
+            turn["events"] = events.get(r["id"], [])
+        content["turns"].append(turn)
+    if "results" in layout:
+        table, columns = layout["results"]
+        content["results"] = [dict(r) for r in c.execute(
+            f"SELECT {', '.join(columns)} FROM {table} WHERE match_id = ? ORDER BY placement, id", (match_id,))]
+    for (player, _, turn), darts in _positions(c, match_id, match["game_mode"]).items():
+        content["positions"] += [{"player": player, "turn": turn, "dart": number, **spot} for number, spot in sorted(darts.items())]
+    return content
+
+
 # ── import ────────────────────────────────────────────────────────────────────
 
 def import_record(db, record: dict, mapping: dict | None = None) -> dict:
@@ -149,18 +210,21 @@ def import_record(db, record: dict, mapping: dict | None = None) -> dict:
         if existing is not None:
             db.delete_match_rows(match_id)
         label = origin.get("name") or origin["id"]
-        names = _Names(db, c, label, mapping or {})
+        bots = _bots(record)
+        names = _Names(db, c, label, mapping if mapping is not None else {}, bots)
         c.execute("INSERT INTO matches (match_id, started_at, ended_at, game_mode, points_start, players, winner, has_bot,"
                   " revision, origin_id, origin_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                   (match_id, record["match"]["started_at"], record["match"]["ended_at"], mode,
-                   record[mode.lower()].get("start", record[mode.lower()].get("lives")),
+                   record[content_key(mode)].get("start", record[content_key(mode)].get("lives")),
                    json.dumps(list(dict.fromkeys(names(p) for p in record["match"].get("players") or []))),
                    names(record["match"].get("winner")), int(bool(record["match"].get("has_bot"))),
                    revision, origin["id"], origin.get("name")))
         if mode == "X01":
             _import_x01(c, match_id, record["x01"], names)
-        else:
+        elif mode == "Elimination":
             _import_elimination(c, match_id, record["elimination"], names)
+        else:
+            _import_listed(c, match_id, mode, record[content_key(mode)], names)
         return {**result, "status": "replaced" if existing is not None else "imported"}
 
 
@@ -183,20 +247,34 @@ def _check(record):
     if not (isinstance(origin, dict) and isinstance(origin.get("id"), str) and origin["id"]):
         raise RecordError("a record needs an origin with an id")
     deleted = bool(record.get("deleted"))
-    if not deleted and not (isinstance(record.get("match"), dict) and isinstance(record.get(mode.lower()), dict)):
+    if not deleted and not (isinstance(record.get("match"), dict) and isinstance(record.get(content_key(mode)), dict)):
         raise RecordError("the record has no content")
     return mode, match_id, revision, deleted
 
 
-class _Names:
-    """The name a player of the record is stored under here: the mapped local player, else a guest of the origin."""
+def _bots(record):
+    """The bots of a match. X01: who has bot turns, and in a match with a bot who has no turn at all (the turns of a bot
+    were not stored in older matches). Killer: a victim who is none of the players."""
+    players, turns = set(record["match"].get("players") or []), record[content_key(record["game_mode"])].get("turns") or []
+    if record["game_mode"] == "Killer":
+        humans = players | {t["player"] for t in turns}
+        return {e["victim"] for t in turns for e in t.get("events") or [] if e.get("victim") and e["victim"] not in humans}
+    bots = {t["player"] for t in turns if t.get("bot")}
+    if record["game_mode"] == "X01" and record["match"].get("has_bot"):
+        bots |= players - {t["player"] for t in turns}
+    return bots
 
-    def __init__(self, db, conn, label, mapping):
-        self._db, self._conn, self._label, self._mapping = db, conn, label, mapping
+
+class _Names:
+    """The name a player of the record is stored under here: the mapped local player, else a guest of the origin. A bot
+    keeps its name and is no player."""
+
+    def __init__(self, db, conn, label, mapping, bots=()):
+        self._db, self._conn, self._label, self._mapping, self._bots = db, conn, label, mapping, bots
         self._cache = {}
 
-    def __call__(self, name, bot=False):
-        if name is None or bot:
+    def __call__(self, name):
+        if name is None or name in self._bots:
             return name
         if name not in self._cache:
             if name in self._mapping:
@@ -225,7 +303,7 @@ def _import_x01(c, match_id, content, names):
                   (match_id, leg["leg"], names(leg.get("winner")), leg.get("decided")))
     for t in content.get("turns") or []:
         bot = bool(t.get("bot"))
-        player = names(t["player"], bot=bot)
+        player = names(t["player"])
         darts = (t.get("darts") or [])[:3]
         cells = []
         for i in range(3):
@@ -259,3 +337,25 @@ def _import_elimination(c, match_id, content, names):
     for r in content.get("results") or []:
         c.execute("INSERT INTO elimination_results (match_id, player, placement, lives_left) VALUES (?,?,?,?)",
                   (match_id, names(r["player"]), r["placement"], r.get("lives_left")))
+
+
+def _import_listed(c, match_id, mode, content, names):
+    layout = _LISTED[mode]
+
+    def insert(part, row, **more):
+        table, columns = layout[part]
+        values = {k: names(row.get(k)) if k in _NAMES else row.get(k) for k in columns if row.get(k) is not None}
+        values.update(match_id=match_id, **more)
+        return c.execute(f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
+                         list(values.values())).lastrowid
+
+    if content.get("game"):
+        insert("game", content["game"])
+    for turn in content.get("turns") or []:
+        turn_id = insert("turns", turn, created_at=turn.get("at"))
+        for event in turn.get("events") or []:
+            insert("events", event, turn_id=turn_id)
+    for result in content.get("results") or []:
+        insert("results", result)
+    for spot in content.get("positions") or []:
+        _insert_positions(c, match_id, mode, names(spot["player"]), 1, spot["turn"], [(spot["dart"], spot)])
