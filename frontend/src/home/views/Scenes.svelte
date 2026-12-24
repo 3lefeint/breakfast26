@@ -1143,7 +1143,7 @@
           {#if draft.default}
             <InfoTip>{t('A standard scene makes the calls the game made on its own. What you change here replaces it, until you go back to the original.')}</InfoTip>
           {:else if isCopy}
-            <span class="from" title={t('Shared by {site}. The copy is read-only; Edit a copy makes a scene of your own.', { site: draft.source.name })}>{t('From {site}', { site: draft.source.name })}</span>
+            <span class="from" title={draft.source.id === 'account' ? t('From your account. It is edited in the portal.') : t('Shared by {site}. The copy is read-only; Edit a copy makes a scene of your own.', { site: draft.source.name })}>{t('From {site}', { site: draft.source.name })}</span>
           {:else}
             <span class="slot-info" class:warn={slotNotes.some((n) => n.level === 'warning')}>
               {#if slotNotes.length}

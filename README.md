@@ -373,6 +373,11 @@ and a QR code, which you confirm in the portal of the server after logging in; t
 enter the address of the server and *Move*; the location keeps its name, its links and its circle, and the relay address
 in the settings changes with it. Everything local works without an account.
 
+A paired installation loads the scenes made in the portal every few minutes, with their sounds. They are read-only in
+Breakfast, can be switched on and off and tested there, play without the internet and stay after *Unpair*. *Bring own
+scenes into the account* puts the scenes of the installation into the account, where they are edited from then on. Scenes
+shared with the circle and the standard scenes stay in the installation.
+
 ### Circle of friends
 
 A group of friends with several Breakfast installations (clubs, homes) can form a **circle**: a finished X01 or Elimination match
