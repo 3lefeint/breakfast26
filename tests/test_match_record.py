@@ -4,8 +4,8 @@ import pytest
 
 from breakfast import achievements as ach
 from breakfast.achievements import AchievementEngine
-from breakfast.match_record import RECORD_VERSION, RecordError, deletion_record, export_record, import_record
-from breakfast.stats import StatsDB
+from breakfast.match_record import MODES, RECORD_VERSION, RecordError, content_key, deletion_record, export_record, import_record
+from breakfast.stats import _OTHER_MODES_SQL, StatsDB
 
 HOME = {"id": "loc-home", "name": "Home"}
 POS = [{"x": 0.0, "y": 0.1, "entry": "board"}, {"x": 0.2, "y": 0.2, "entry": "board"}, None]
@@ -84,6 +84,17 @@ def test_an_x01_match_goes_through_a_record_unchanged(db, tmp_path):
     assert _rows(other, "SELECT player, positions FROM bot_turns")[0][0] == "bot 3"
 
 
+def test_a_bot_of_an_x01_match_is_no_player_after_the_import(db):
+    _x01(db)
+    db.record_leg_win("m1", 3, "bot 3")
+    other = StatsDB(":memory:")
+    import_record(other, {**export_record(db, "m1", HOME), "match": {"started_at": "2026-10-01T10:00:00+00:00", "ended_at": "2026-10-01T11:00:00+00:00",
+                                                                     "winner": "bot 3", "players": ["ana", "ben", "bot 3"], "has_bot": True}})
+    assert _rows(other, "SELECT name FROM players ORDER BY name") == [("ana@home",), ("ben@home",)]
+    assert _rows(other, "SELECT winner FROM matches") == [("bot 3",)]
+    assert _rows(other, "SELECT winner FROM legs WHERE leg = 3") == [("bot 3",)]
+
+
 def test_an_elimination_match_goes_through_a_record_unchanged(db):
     _elimination(db)
     record = export_record(db, "e1", HOME)
@@ -157,9 +168,9 @@ def test_a_deletion_record_deletes_an_imported_match(db):
 
 def test_an_unfinished_unknown_or_unsupported_match_cannot_be_exported(db):
     db.open_match("open", "X01", 501)
-    db.open_match("kill", "Killer", 3)
-    db.close_match("kill")
-    for match_id, text in (("open", "not finished"), ("nope", "unknown"), ("kill", "Killer")):
+    db.open_match("other", "Cricket", 3)
+    db.close_match("other")
+    for match_id, text in (("open", "not finished"), ("nope", "unknown"), ("other", "Cricket")):
         with pytest.raises(RecordError, match=text):
             export_record(db, match_id, HOME)
     with pytest.raises(RecordError, match="origin"):
@@ -205,3 +216,105 @@ def test_a_database_without_the_record_columns_gets_them(tmp_path):
     conn.close()
     db = StatsDB(str(path))
     assert _rows(db, "SELECT match_id, revision, origin_id FROM matches ORDER BY match_id") == [("a", 1, None), ("b", 0, None)]
+
+
+# ── the modes whose record lists their rows ───────────────────────────────────
+
+SPOTS = [{"field": "T20", "x": 0.0, "y": 0.6, "entry": "board"}, None, {"field": "S5", "x": 0.1, "y": 0.3}]
+
+
+def _listed(db, mode):
+    """A finished match of the mode with more than one turn, its positions and everything its tables hold."""
+    match_id = content_key(mode)
+    db.open_match(match_id, mode, 3)
+    if mode == "Target Battle":
+        db.record_target_battle_setup(match_id, "standard", 5, True, False)
+        db.insert_target_battle_turn(match_id, "ana", 1, 20, False, 5, 3, positions=SPOTS)
+        db.insert_target_battle_turn(match_id, "ben", 1, 20, False, 2, 3)
+        db.insert_target_battle_turn(match_id, "ana", 2, 7, True, 1, 2, positions=SPOTS)
+        db.record_target_battle_results(match_id, [("ana", 1, 6), ("ben", 2, 2)])
+    elif mode == "Killer":
+        db.record_killer_setup(match_id, True, False, "triple", True, True)
+        db.insert_killer_turn(match_id, "ana", 3, [{"player": "ana", "kind": "killer", "dart": 1, "number": 20}], positions=SPOTS)
+        db.insert_killer_turn(match_id, "ben", 3, [])
+        db.insert_killer_turn(match_id, "ana", 2, [{"player": "ana", "kind": "hit", "victim": "ben", "dart": 1, "number": 7, "lives": 1},
+                                                   {"player": "ana", "kind": "hit", "victim": "ben", "dart": 2, "number": 7, "lives": 0}])
+        db.record_killer_results(match_id, [("ana", 1, 3, 20), ("ben", 2, None, 7)])
+    elif mode == "Field Training":
+        db.record_field_training_setup(match_id, "ana", 20, 99)
+        db.insert_field_training_turn(match_id, "ana", 3, 4, {1: 1, 3: 1}, positions=SPOTS)
+        db.insert_field_training_turn(match_id, "ana", 3, 2, {2: 1})
+        db.set_field_training_completed(match_id, True)
+    elif mode == "Checkout Training":
+        db.record_checkout_training_setup(match_id, "ana", 40, 80, 2, True)
+        db.insert_checkout_training_turn(match_id, "ana", 1, 60, True, 2, "D20", positions=SPOTS)
+        db.insert_checkout_training_turn(match_id, "ana", 2, 77, False, 3, None, positions=SPOTS)
+        db.set_checkout_training_completed(match_id, True)
+    elif mode == "Black Belt":
+        db.record_black_belt_setup(match_id, "ana", True)
+        for step in (1, 2):
+            db.insert_black_belt_turn(match_id, "ana", [{"step": step, "field": 20, "hit": True, "bonus": False, "restart": False},
+                                                        {"step": step, "field": 20, "hit": False, "bonus": True, "restart": True}], positions=SPOTS)
+        db.set_black_belt_belt(match_id, True)
+    elif mode == "Warm-up":
+        db.record_warm_up_setup(match_id, "ana", ("double", "triple"))
+        for step in (1, 2):
+            db.insert_warm_up_turn(match_id, "ana", [{"step": step, "hit": True}, {"step": step, "hit": False}], positions=SPOTS)
+        db.set_warm_up_complete(match_id, True)
+    db.set_winner(match_id, "ana")
+    db.close_match(match_id)
+    return match_id
+
+
+LISTED = [m for m in MODES if m not in ("X01", "Elimination")]
+
+
+def _content(db, match_id):
+    """Every stored row of a match without the row ids; the events name their turn by its place in the match."""
+    turns = {r[0]: n for n, r in enumerate(db._conn.execute("SELECT id FROM killer_turns WHERE match_id = ? ORDER BY id", (match_id,)))}
+    found = {}
+    for table in db._DELETE_TABLES + ("matches",):
+        rows = [dict(r) for r in db._conn.execute(f"SELECT * FROM {table} WHERE match_id = ?", (match_id,))]
+        for row in rows:
+            for key in ("id", "origin_id", "origin_name", "players"):
+                row.pop(key, None)
+            if "turn_id" in row:
+                row["turn_id"] = turns[row["turn_id"]]
+        found[table] = sorted(rows, key=str)
+    return found
+
+
+def test_every_game_mode_of_the_statistics_has_a_record():
+    assert {m for m in MODES if f"'{m}'" in _OTHER_MODES_SQL} | {"X01"} == set(MODES)
+    assert _OTHER_MODES_SQL.count("'") // 2 == len(MODES) - 1
+
+
+@pytest.mark.parametrize("mode", LISTED)
+def test_a_match_of_the_other_modes_goes_through_a_record_unchanged(db, mode):
+    match_id = _listed(db, mode)
+    record = json.loads(json.dumps(export_record(db, match_id, HOME)))
+    other = StatsDB(":memory:")
+    assert import_record(other, record, mapping={"ana": "ana", "ben": "ben"})["status"] == "imported"
+    before, after = _content(db, match_id), _content(other, match_id)
+    assert before == after
+    assert len(before["dart_positions"]) >= 2
+    assert import_record(other, record)["status"] == "skipped"
+    assert import_record(other, deletion_record(match_id, mode, HOME, 2))["status"] == "deleted"
+    assert not any(_content(other, match_id).values())
+
+
+def test_a_bot_in_a_killer_match_is_no_player_after_the_import(db):
+    match_id = _listed(db, "Killer")
+    record = json.loads(json.dumps(export_record(db, match_id, HOME)).replace('"victim": "ben"', '"victim": "bot 30"'))
+    other = StatsDB(":memory:")
+    import_record(other, record)
+    assert ("ana@home", "bot 30") in _rows(other, "SELECT player, victim FROM killer_events")
+    assert "bot 30" not in [r[0] for r in _rows(other, "SELECT name FROM players")]
+
+
+def test_the_victim_of_a_killer_turn_is_renamed_like_the_players(db):
+    match_id = _listed(db, "Killer")
+    other = StatsDB(":memory:")
+    import_record(other, export_record(db, match_id, HOME), mapping={"ana": "anna"})
+    assert set(_rows(other, "SELECT player, victim FROM killer_events")) == {("anna", None), ("anna", "ben@home")}
+    assert _rows(other, "SELECT player, placement, number FROM killer_results ORDER BY placement") == [("anna", 1, 20), ("ben@home", 2, 7)]

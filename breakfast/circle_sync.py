@@ -138,7 +138,7 @@ class CircleSync:
         for the history, for matches whose players were mapped later and for a changed rule. Returns how many were queued."""
         with self._db.transaction() as c:
             rows = c.execute("SELECT match_id, revision FROM matches WHERE ended_at IS NOT NULL AND origin_id IS NULL"
-                             " AND game_mode IN (?, ?) ORDER BY ended_at", match_record.MODES).fetchall()
+                             " AND game_mode IN (?, ?) ORDER BY ended_at", match_record.CIRCLE_MODES).fetchall()
         with self._state_lock:
             state = self._load()
             if not state["enabled"] or not self._locations.status()["registered"]:
@@ -572,6 +572,8 @@ class CircleSync:
             record = match_record.deletion_record(match_id, sent["game_mode"], origin, sent["revision"] + 1)
             return {"game_mode": sent["game_mode"], "deleted": True, "record": record, "participants": sent.get("participants", [])}
         record = match_record.export_record(self._db, match_id, origin)
+        if record["game_mode"] not in match_record.CIRCLE_MODES:
+            return None
         participants = self._participants(record["match"].get("players") or [])
         if not self._in_circle(participants, origin["id"], config):
             return None
