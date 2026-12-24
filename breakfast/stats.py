@@ -494,10 +494,11 @@ class StatsDB:
         return scene_id
 
     def scene_becomes_copy(self, scene_id: int, source_id: str, share_id: str, source_name: str) -> bool:
-        """An own scene is the copy of one kept elsewhere from now on; its switch and its place in the order stay."""
+        """An own scene (or a standard scene changed here) is the copy of one kept elsewhere from now on; its switch and its place
+        in the order stay."""
         with self._lock:
             changed = self._conn.execute(
-                "UPDATE scenes SET shared = 0, source_id = ?, share_id = ?, source_name = ? WHERE id = ? AND source_id IS NULL AND slug IS NULL",
+                "UPDATE scenes SET shared = 0, source_id = ?, share_id = ?, source_name = ? WHERE id = ? AND source_id IS NULL",
                 (source_id, share_id, source_name, scene_id)).rowcount
             self._conn.commit()
         return bool(changed)
