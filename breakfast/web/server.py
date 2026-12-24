@@ -38,6 +38,7 @@ from breakfast import known_players as kp
 from breakfast import names as names_mod
 from breakfast import tournament as tournament_mod
 from breakfast import circle_sync as circle_sync_mod
+from breakfast import cloud_scenes as cloud_scenes_mod
 from breakfast import shared_sounds as shared_sounds_mod
 from breakfast import locations as locations_mod
 from breakfast import online as online_mod
@@ -81,6 +82,7 @@ _online = None
 _locations = None
 _circle = None
 _shared = None
+_cloud_scenes = None
 _cloud_client = None
 _stats_tracker = None
 _stats_db = None
@@ -128,7 +130,7 @@ def wire(game_state, elim_ctrl,
          wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None):
     global _detection_port, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _cloud_client, _stats_tracker, \
             _stats_db, _mqtt_pub, _config_path, _audio_engine, _board_manager_url, \
-            _dev_demo, _online, _locations, _circle, _shared, _elim_beat_hint, _streamdeck
+            _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _elim_beat_hint, _streamdeck
     _detection_port = detection_port
     _scene_engine = scene_engine
     _game_state = game_state
@@ -155,11 +157,14 @@ def wire(game_state, elim_ctrl,
         _scene_engine.fun = bool(cfg_mod.load(config_path).get("caller", {}).get("fun", False))
     _circle = None
     _shared = None
+    _cloud_scenes = None
     if _locations and _stats_db:
         _shared = shared_sounds_mod.SharedSounds(_stats_db, config_path, engine=lambda: _scene_engine, audio=lambda: _audio_engine)
+        _cloud_scenes = cloud_scenes_mod.CloudScenes(_stats_db, _locations, config_path, _shared, engine=lambda: _scene_engine,
+                                                     audio=lambda: _audio_engine)
         _circle = circle_sync_mod.CircleSync(_stats_db, _locations, config_path, __version__,
                                              voice_packs=lambda: list(_voicepack_plans()), on_voice=_voice_entry_changed,
-                                             busy=_a_game_is_running, shared=_shared)
+                                             busy=_a_game_is_running, shared=_shared, account_scenes=_cloud_scenes)
         _stats_db.on_match_closed = _circle.match_closed
         _stats_db.on_match_deleted = _circle.match_deleted
     _audio_engine = audio_engine
@@ -2589,6 +2594,32 @@ async def cloud_status():
         return await asyncio.to_thread(_locations.account)
     except locations_mod.LocationError as e:
         return {"available": False, "error": str(e)}
+
+
+@app.get("/api/cloud/scenes")
+async def cloud_scenes_status():
+    """The scenes loaded from the account (`loaded`), the own ones that can go there (`own`) and those that are shared with the
+    circle and stay (`own_shared`)."""
+    return {"available": _cloud_scenes is not None, **(await asyncio.to_thread(_cloud_scenes.status) if _cloud_scenes else {})}
+
+
+@app.post("/api/cloud/scenes/sync")
+async def cloud_scenes_sync():
+    """Load the scenes of the account now instead of at the next round (every few minutes)."""
+    if not _cloud_scenes:
+        return {"error": "scenes are not available"}
+    return {"ok": True, **await asyncio.to_thread(_cloud_scenes.sync)}
+
+
+@app.post("/api/cloud/scenes/import")
+async def cloud_scenes_import(body: LocationPinBody):
+    """Bring the own scenes of this installation with their sounds into the account; they are edited in the portal from then on."""
+    def bring_in():
+        _locations.verify_pin(body.pin)
+        return _cloud_scenes.bring_in()
+    if not _cloud_scenes:
+        return {"error": "scenes are not available"}
+    return await _location_call(bring_in)
 
 
 @app.post("/api/cloud/pair")

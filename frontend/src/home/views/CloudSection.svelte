@@ -6,12 +6,14 @@
   // Settings → Connections → Breakfast Cloud: the account this installation belongs to. A registered location asks
   // the server for a code and shows it as text and QR code; the user confirms it in the portal, and this section sees
   // it on its next question. A location that is still at a relay without accounts can move to a Breakfast Cloud
-  // server here: its identity stays, only the address changes.
+  // server here: its identity stays, only the address changes. With an account the scenes made in the portal are loaded, and
+  // the own scenes of this installation can be brought into the account.
 
   let { onmoved = null } = $props();
 
   let location = $state(null);
   let cloud = $state(null);
+  let scenes = $state(null);         // { loaded, own, own_shared, error } of a paired installation
   let pairing = $state(null);        // the open code: { code, url, qr, until }
   let address = $state('');
   let error = $state('');
@@ -23,9 +25,33 @@
     try {
       location = await apiJson('GET', '/api/locations');
       cloud = location.registered ? await apiJson('GET', '/api/cloud') : null;
+      await loadScenes();
     } catch (e) {
       console.error('load failed:', e);
     }
+  }
+
+  async function loadScenes() {
+    const res = cloud?.paired ? await apiJson('GET', '/api/cloud/scenes') : null;
+    scenes = res?.available ? res : null;
+  }
+
+  async function syncScenes() {
+    const res = await call('/api/cloud/scenes/sync');
+    if (!res) return;
+    scenes = res;
+    if (!res.error) message = t('Scenes loaded.');
+  }
+
+  async function bringScenes() {
+    if (!await confirmDialog(t('Bring {n} scenes of this installation with their sounds into the account {email}? They keep playing here and are edited in the portal from then on.', { n: scenes.own, email: cloud.email }))) return;
+    const pin = await pinDialog(t('Enter your PIN'));
+    if (!pin) return;
+    const res = await call('/api/cloud/scenes/import', { pin });
+    await loadScenes();
+    if (!res) return;
+    message = t('{n} scenes are in the account now.', { n: res.imported });
+    if (res.left_out.length) message += ' ' + t('Sounds that stay here only, because they are missing or larger than 2 MB: {files}.', { files: res.left_out.join(', ') });
   }
 
   async function call(url, body) {
@@ -63,6 +89,7 @@
         cloud = now;
         stopWaiting();
         message = t('Paired with {email}.', { email: now.email });
+        await loadScenes();
       }
     } catch (e) { /* asked again in a moment */ }
   }
@@ -112,7 +139,19 @@
     {#if cloud.available}
       {#if cloud.paired}
         <p class="name">{t('Account')}: <strong>{cloud.email}</strong></p>
-        <button type="button" class="btn" disabled={busy} onclick={unpair}>{t('Unpair')}</button>
+        {#if scenes}
+          <p class="note">{t('Scenes from the account: {n}. They are edited in the portal, loaded every few minutes and play without the internet.', { n: scenes.loaded })}</p>
+          {#if !scenes.sound_directory}<p class="note warn">{t('Scenes of the account are loaded once a sound directory is set.')}</p>{/if}
+          {#if scenes.error}<p class="note warn">{scenes.error}</p>{/if}
+          {#if scenes.own_shared}<p class="note">{t('{n} scenes are shared with the circle and stay here.', { n: scenes.own_shared })}</p>{/if}
+        {/if}
+        <div class="buttons">
+          {#if scenes}
+            <button type="button" class="btn" disabled={busy || !scenes.sound_directory} onclick={syncScenes}>{t('Load scenes now')}</button>
+            {#if scenes.own}<button type="button" class="btn" disabled={busy || !scenes.sound_directory} onclick={bringScenes}>{t('Bring own scenes into the account')}</button>{/if}
+          {/if}
+          <button type="button" class="btn" disabled={busy} onclick={unpair}>{t('Unpair')}</button>
+        </div>
       {:else}
         <p class="note">{t('Pair this installation with your account: create a code and confirm it in the portal.')}</p>
         <button type="button" class="btn" disabled={busy} onclick={pair}>{pairing ? t('New code') : t('Pair')}</button>
@@ -149,6 +188,7 @@
     margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem;
   }
   .name { margin: 0 0 1rem; font-size: 0.95rem; color: var(--text); }
+  .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
   .pairing { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; margin-top: 1rem; }
   .qr { width: 200px; max-width: 100%; background: #fff; border-radius: 4px; }
   .qr :global(svg) { display: block; width: 100%; height: auto; }

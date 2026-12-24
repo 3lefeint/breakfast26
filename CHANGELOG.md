@@ -5,6 +5,7 @@
 ### Added
 - Settings, Connections: a Breakfast Cloud section pairs the installation with an account (code and QR code, confirmed in the portal), shows the account and unpairs it; a location at a relay without accounts can move to a Breakfast Cloud server by its address, keeping its identity. (#179)
 - A relay address may carry a path (a server that serves its routes below `/api/v1`); requests are signed over the whole path. (#179)
+- A paired installation loads the scenes of its account with their sounds as read-only copies, and can bring its own scenes into the account (Settings, Connections, Breakfast Cloud).
 
 ### Changed
 - Python packages are pinned to exact versions: `requirements*.txt` and `updater/requirements.txt` are generated from

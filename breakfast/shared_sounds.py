@@ -183,14 +183,14 @@ class SharedSounds:
                 names[sound["file"]] = placed
             else:
                 log.warning("SharedSounds: the sound %s of the scene %s is missing here", sound["file"], entry.get("name"))
-        graph = scenes.clean_scene({"name": entry["name"], "graph": self._renamed(entry["graph"], names)})["graph"]
+        graph = scenes.clean_scene({"name": entry["name"], "graph": self.renamed(entry["graph"], names)})["graph"]
         self._db.upsert_scene_copy(origin["id"], entry["scene_id"], origin["name"], scenes.clean_scene({"name": entry["name"]})["name"], graph)
         if engine:
             engine.changed()
         return True
 
     @staticmethod
-    def _renamed(graph, names):
+    def renamed(graph, names):
         """The graph with the sound files under the names the library holds them by."""
         nodes = []
         for node in (graph or {}).get("nodes", []):
