@@ -37,19 +37,19 @@ PERMANENT = {400, 403, 404, 409, 413, 422}     # the relay will not take this re
 
 class CircleSync:
     def __init__(self, db, locations, config_path, version, now=time.time, on_change=None, voice_packs=None, on_voice=None,
-                 busy=None, shared=None, account_scenes=None):
+                 busy=None, shared=None, account_scenes=None, account_matches=None):
         """*voice_packs*: returns the names of the voice packs this installation has a plan for. *on_voice*: called with
         (pack, player) after the voice entry of a player was changed here, so that the voice files can follow. *busy*:
         tells whether a game is in play, the names stay as they are then. *shared*: the `SharedSounds` of the scenes and the
-        achievement sounds. *account_scenes*: the `CloudScenes`, which follow the rhythm of this sync whether the circle is
-        switched on or not."""
+        achievement sounds. *account_scenes*, *account_matches*: the `CloudScenes` and `CloudMatches`, which follow
+        the rhythm of this sync whether the circle is switched on or not."""
         self._db, self._locations, self._version, self._now = db, locations, version, now
         self._on_change = on_change
         self._voice_packs = voice_packs or (lambda: [])
         self._on_voice = on_voice
         self._busy = busy or (lambda: False)
         self._shared = shared
-        self._account_scenes = account_scenes
+        self._account_scenes, self._account_matches = account_scenes, account_matches
         self.path = Path(config_path).parent / "circle.json"
         self._state_lock = threading.RLock()
         self._run_lock = threading.Lock()
@@ -191,7 +191,10 @@ class CircleSync:
             self.run_once()
             if self._account_scenes:
                 self._account_scenes.sync()
-            self._wake.wait(FAST_S if self._more else INTERVAL_S)
+            if self._account_matches:
+                self._account_matches.sync()
+            more = self._more or (self._account_matches is not None and self._account_matches.more)
+            self._wake.wait(FAST_S if more else INTERVAL_S)
             self._wake.clear()
             self._stop.wait(2)                  # a match that just ended is stored before it is read
 

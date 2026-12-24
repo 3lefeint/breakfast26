@@ -378,6 +378,11 @@ Breakfast, can be switched on and off and tested there, play without the interne
 scenes into the account* puts the scenes of the installation into the account, where they are edited from then on. Scenes
 shared with the circle and the standard scenes stay in the installation.
 
+*Players with an account* in the same place links a player with the account of a person: choose the player (this asks for the
+PIN) or type a new name, and let the person scan the code and confirm it in the portal. All finished matches played here,
+the old ones too, then go to the server, which shows each person the statistics of the own matches at every location. The
+same happens for all players here once the installation itself is paired: its account sees every match played here.
+
 ### Circle of friends
 
 A group of friends with several Breakfast installations (clubs, homes) can form a **circle**: a finished X01 or Elimination match

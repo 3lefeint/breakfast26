@@ -413,7 +413,15 @@ class Locations:
             state = self._registered()
             self._check_pin(state, pin)
             self._save(state)
-        data = self.call("POST", "/pairings")
+        return self._code()
+
+    def player_code(self, player):
+        """A code that links the player *player* of this installation with the account of whoever confirms it."""
+        self._registered()
+        return self._code({"player": player})
+
+    def _code(self, body=None):
+        data = self.call("POST", "/pairings", body)
         log.info("Locations: pairing code created")
         return {"code": data["code"], "url": data["url"], "qr": qr_svg(data["url"]),
                 "expires_in_s": data.get("expires_in_s", 600), "interval_s": data.get("interval_s", 5)}
