@@ -112,6 +112,37 @@ def open_killer_turn(player, events) -> dict:
                               for e in events]}
 
 
+class ReadOnce:
+    """The database for one pass over many matches: every question is asked once and its answer kept. Only for reading, and
+    only as long as nothing is written."""
+
+    def __init__(self, db):
+        self._db = db
+        self._answers = {}
+        self.contexts = {}           # (match id, player) -> MatchContext
+
+    def __getattr__(self, name):
+        method = getattr(self._db, name)
+
+        def ask(*args):
+            key = (name, *args)
+            if key not in self._answers:
+                self._answers[key] = method(*args)
+            return self._answers[key]
+        self.__dict__[name] = ask
+        return ask
+
+
+def context_of(db, match: dict, player: str):
+    """The MatchContext of a finished match; the one made before when `db` is a ReadOnce."""
+    if not isinstance(db, ReadOnce):
+        return MatchContext(db, match, player)
+    key = (match["match_id"], player)
+    if key not in db.contexts:
+        db.contexts[key] = MatchContext(db, match, player)
+    return db.contexts[key]
+
+
 class MatchContext:
     """One player's view of one match, loaded lazily for the checks."""
 
@@ -420,7 +451,7 @@ def _checkout_collection(ctx):
     for m in _history_through(ctx):
         if game_kind(m["game_mode"]) != X01:
             continue
-        mine = ctx if m["match_id"] == ctx.match["match_id"] else MatchContext(ctx.db, m, ctx.player)
+        mine = ctx if m["match_id"] == ctx.match["match_id"] else context_of(ctx.db, m, ctx.player)
         for turn in _checkouts(mine):
             if turn.darts:
                 found.add("BULL" if turn.darts[-1] in INNER_BULL else turn.darts[-1])
@@ -1553,7 +1584,8 @@ class AchievementEngine:
         for r in self.db.earned_for_player(player):
             rows.setdefault(r["achievement_id"], {})[r["tier"]] = r
         start = self.db.achievements_start()
-        matches = self.db.player_final_matches(player, start)
+        db = ReadOnce(self.db)
+        matches = db.player_final_matches(player, start)
         players, counts = self.db.achievement_distribution(start)
         items = []
         for a in self.definitions:
@@ -1566,7 +1598,7 @@ class AchievementEngine:
                     "percent": None}
             if a.count:
                 item["tier"] = max(earned) if earned else 0
-                item["progress"] = _total(a, [a.count(self._context(m, player)) for m in matches
+                item["progress"] = _total(a, [a.count(context_of(db, m, player)) for m in matches
                                               if a.applies_to(m["game_mode"]) and a.counts_match(m)])
                 item["next"] = a.tiers[item["tier"]] if item["tier"] < len(a.tiers) else None
             else:
@@ -1617,6 +1649,29 @@ class AchievementEngine:
         if match and match["ended_at"] is not None:
             self._reconcile_match(match, start, result)
         return result
+
+    def evaluate_history(self, player: str):
+        """Everything a player earned in all finished matches, worked out anew in one pass: the result of evaluating
+        the matches one after the other in the order they were played, for a database that was filled at once. Nothing is
+        announced. An achievement carries the end of its match as its date."""
+        db, start = ReadOnce(self.db), self.db.achievements_start()
+        matches = db.player_final_matches(player, start)
+        earned = []                                        # (achievement, tier, match)
+        for a in self.definitions:
+            mine = [m for m in matches if a.applies_to(m["game_mode"]) and a.counts_match(m)]
+            if a.check:
+                first = next((m for m in mine if a.check(context_of(db, m, player))), None)
+                if first:
+                    earned.append((a, 0, first))
+                continue
+            total, tier = 0, 0
+            for m in mine:
+                value = a.count(context_of(db, m, player))
+                total = max(total, value) if a.peak else total + value
+                while tier < len(a.tiers) and total >= a.tiers[tier]:
+                    tier += 1
+                    earned.append((a, tier, m))
+        self.db.replace_earned(player, [(a.id, tier, m["match_id"], m["ended_at"]) for a, tier, m in earned])
 
     def backfill_imported(self) -> int:
         """Once: evaluate the matches that were imported before an imported match counted whatever its start (they were

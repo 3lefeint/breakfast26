@@ -14,6 +14,7 @@
 - The Docker images upgrade pip, setuptools and wheel over the older versions of the base image. (#280)
 
 ### Fixed
+- The achievements on a player's profile load faster with a long history.
 - The bot of an X01 match from another site is no longer stored as a guest player.
 
 ## [1.21.0] - 2026-12-21
