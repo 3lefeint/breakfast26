@@ -38,6 +38,7 @@ from breakfast import known_players as kp
 from breakfast import names as names_mod
 from breakfast import tournament as tournament_mod
 from breakfast import circle_sync as circle_sync_mod
+from breakfast import cloud_matches as cloud_matches_mod
 from breakfast import cloud_scenes as cloud_scenes_mod
 from breakfast import shared_sounds as shared_sounds_mod
 from breakfast import locations as locations_mod
@@ -83,6 +84,7 @@ _locations = None
 _circle = None
 _shared = None
 _cloud_scenes = None
+_cloud_matches = None
 _cloud_client = None
 _stats_tracker = None
 _stats_db = None
@@ -130,7 +132,7 @@ def wire(game_state, elim_ctrl,
          wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None):
     global _detection_port, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _cloud_client, _stats_tracker, \
             _stats_db, _mqtt_pub, _config_path, _audio_engine, _board_manager_url, \
-            _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _elim_beat_hint, _streamdeck
+            _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _cloud_matches, _elim_beat_hint, _streamdeck
     _detection_port = detection_port
     _scene_engine = scene_engine
     _game_state = game_state
@@ -158,14 +160,16 @@ def wire(game_state, elim_ctrl,
     _circle = None
     _shared = None
     _cloud_scenes = None
+    _cloud_matches = None
     if _locations and _stats_db:
         _shared = shared_sounds_mod.SharedSounds(_stats_db, config_path, engine=lambda: _scene_engine, audio=lambda: _audio_engine)
         _cloud_scenes = cloud_scenes_mod.CloudScenes(_stats_db, _locations, config_path, _shared, engine=lambda: _scene_engine,
                                                      audio=lambda: _audio_engine)
+        _cloud_matches = cloud_matches_mod.CloudMatches(_stats_db, _locations, config_path)
         _circle = circle_sync_mod.CircleSync(_stats_db, _locations, config_path, __version__,
                                              voice_packs=lambda: list(_voicepack_plans()), on_voice=_voice_entry_changed,
-                                             busy=_a_game_is_running, shared=_shared, account_scenes=_cloud_scenes)
-        _stats_db.on_match_closed = _circle.match_closed
+                                             busy=_a_game_is_running, shared=_shared, account_scenes=_cloud_scenes, account_matches=_cloud_matches)
+        _stats_db.on_match_closed = _match_closed
         _stats_db.on_match_deleted = _circle.match_deleted
     _audio_engine = audio_engine
     _board_manager_url = board_manager_url
@@ -2596,6 +2600,59 @@ async def cloud_status():
         return {"available": False, "error": str(e)}
 
 
+def _match_closed(match_id):
+    """A match was finished: the circle gets it, and the round that follows sends it to the account too."""
+    _circle.match_closed(match_id)
+    _circle.wake()
+
+
+def _players_changed():
+    """Players were merged or deleted: the matches at the account carry the old names."""
+    if _cloud_matches:
+        _cloud_matches.send_again()
+        _circle.wake()
+
+
+class CloudPlayerBody(BaseModel):
+    player: str
+    pin: str | None = None
+
+
+@app.get("/api/cloud/players")
+async def cloud_players():
+    """The players that are linked with an account (`linked`), those that are not (`players`), and how many matches were sent."""
+    if not _cloud_matches or not _locations.status()["registered"]:
+        return {"available": False}
+    try:
+        return {"available": True, **await asyncio.to_thread(_cloud_matches.players)}
+    except locations_mod.LocationError as e:
+        return {"available": False} if e.status in (404, 503) else {"available": False, "error": str(e)}
+
+
+@app.post("/api/cloud/players/link")
+async def cloud_player_link(body: CloudPlayerBody):
+    """A code with which somebody links the player with his account. A player who is here already needs the PIN, a new name does not."""
+    if not _cloud_matches:
+        return {"error": "locations are not available"}
+    return await _location_call(_cloud_matches.link, body.player, body.pin)
+
+
+@app.post("/api/cloud/players/unlink")
+async def cloud_player_unlink(body: CloudPlayerBody):
+    if not _cloud_matches:
+        return {"error": "locations are not available"}
+    return await _location_call(_cloud_matches.unlink, body.player, body.pin)
+
+
+@app.post("/api/cloud/matches/sync")
+async def cloud_matches_sync():
+    """Send the matches the account lacks now, instead of at the next round."""
+    if not _cloud_matches:
+        return {"error": "locations are not available"}
+    await asyncio.to_thread(_cloud_matches.sync)
+    return {"ok": True, **await asyncio.to_thread(_cloud_matches.status)}
+
+
 @app.get("/api/cloud/scenes")
 async def cloud_scenes_status():
     """The scenes loaded from the account (`loaded`), the own ones that can go there (`own`) and those that are shared with the
@@ -2855,6 +2912,7 @@ async def stats_delete_player(name: str, request: Request):
     if _a_game_is_running():
         return {"error": "finish the running game first"}
     result = _stats_db.delete_player(name)
+    _players_changed()
     push()
     return result
 
@@ -4663,6 +4721,7 @@ async def merge_players(body: MergeBody):
         return {"error": "finish the running game first"}
     result = _stats_db.merge_players(body.source, body.target)
     if "error" not in result:
+        _players_changed()
         push()
     return result
 

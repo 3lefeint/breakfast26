@@ -1896,4 +1896,11 @@ export default {
   'Load scenes now': 'Szenen jetzt laden',
   'Scenes loaded.': 'Szenen geladen.',
   'From your account. It is edited in the portal.': 'Aus deinem Konto. Sie wird im Portal bearbeitet.',
+  '{player} has an account now. The matches are sent in the background.': '{player} hat jetzt ein Konto. Die Spiele werden im Hintergrund gesendet.',
+  'Unlink {player} from the account? The matches stay here and leave the statistics there.': '{player} vom Konto trennen? Die Spiele bleiben hier und verschwinden dort aus der Statistik.',
+  'Players with an account': 'Spieler mit Konto',
+  'Whoever links a player here gets the matches played at this location in his statistics in the portal.': 'Wer hier einen Spieler mit seinem Konto verbindet, bekommt dessen Spiele an diesem Standort in seine Statistik im Portal.',
+  'Unlink': 'Trennen',
+  'Show code': 'Code anzeigen',
+  'Matches sent: {sent}, waiting: {pending}': 'Gesendete Spiele: {sent}, wartend: {pending}',
 };

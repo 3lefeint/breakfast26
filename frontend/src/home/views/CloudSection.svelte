@@ -3,6 +3,7 @@
   import { confirmDialog, pinDialog } from '../../lib/confirm.js';
   import { apiJson } from '../../lib/api.js';
   import { t } from '../../lib/i18n.js';
+  import CloudPlayers from './CloudPlayers.svelte';
   // Settings → Connections → Breakfast Cloud: the account this installation belongs to. A registered location asks
   // the server for a code and shows it as text and QR code; the user confirms it in the portal, and this section sees
   // it on its next question. A location that is still at a relay without accounts can move to a Breakfast Cloud
@@ -167,6 +168,7 @@
           </div>
         {/if}
       {/if}
+      <CloudPlayers />
     {:else if cloud.error}
       <p class="note warn">{cloud.error}</p>
     {:else}

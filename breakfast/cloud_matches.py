@@ -1,0 +1,167 @@
+"""The finished matches for the statistics at Breakfast Cloud.
+
+An installation that belongs to an account, or at which somebody linked a player with an account, sends the record of every
+match played here (match_record.py), the history too. The server sorts out who gets which match. What was sent is kept in
+`cloud_matches.json` next to `config.toml`, so only what is new, corrected or deleted goes out; nothing is queued, a match that
+could not be sent is found again in the next round.
+"""
+
+import json
+import logging
+import os
+import threading
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+from . import match_record
+from .locations import LocationError
+from .names import normalize
+
+log = logging.getLogger(__name__)
+
+STORE = "cloud_matches.json"
+ROUND = 500                 # matches sent in one round, a long history goes on in the next one
+PAUSE_S = 900               # the wait after the server said "too many"
+
+
+class CloudMatches:
+    def __init__(self, db, locations, config_path, now=time.time):
+        self._db, self._locations, self._now = db, locations, now
+        self.path = Path(config_path).parent / STORE
+        self._lock = threading.RLock()
+        self._players = None                 # what the server said last: [{name, linked_at, owner}], None while unknown
+        self._error = None
+        self._until = 0
+        self.more = False                    # the last round left matches that can go on at once
+
+    # ── the file ──────────────────────────────────────────────────────────────
+
+    def _load(self) -> dict:
+        """{match id: [revision, game mode]} of what this server has, the revision is negative for one that goes again. Another
+        server starts without any."""
+        try:
+            state = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return state.get("sent", {}) if state.get("server") == self._locations.status().get("relay") else {}
+
+    def _save(self, sent: dict):
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"server": self._locations.status().get("relay"), "sent": sent}))
+        os.replace(tmp, self.path)
+
+    def send_again(self):
+        """Players were merged or deleted: the names in the matches changed without a new revision, all are looked at again."""
+        with self._lock:
+            self._mark_all()
+
+    def _mark_all(self):
+        sent = self._load()
+        if any(revision > 0 for revision, _ in sent.values()):
+            self._save({k: [-abs(revision), mode] for k, (revision, mode) in sent.items()})
+
+    # ── the players ───────────────────────────────────────────────────────────
+
+    def players(self) -> dict:
+        """The players that are linked with an account and those that can be. A linked player this installation does not know
+        yet (somebody joined under a new name) is added."""
+        answer = self._locations.call("GET", "/account/players")
+        self._players = answer["players"]
+        known = {*self._db.list_players(), *self._db.hidden_players()}
+        for p in self._players:
+            if p["name"] not in known:
+                self._db.upsert_player(p["name"])
+        return self.status()
+
+    def status(self) -> dict:
+        linked = {p["name"] for p in self._players or []}
+        sent = self._load()
+        return {"linked": self._players or [], "players": [n for n in self._db.list_players() if n not in linked],
+                "sent": len(sent), "pending": len(self._changes(sent)[0]) if self._players is not None else 0,
+                "error": self._error}
+
+    def link(self, name: str, pin: str | None) -> dict:
+        """A code with which somebody becomes the player *name*. A player who is here already takes the PIN of this location: his
+        matches go to the account. A new name does not need it."""
+        name = normalize(str(name or ""))
+        if not name or "@" in name:
+            raise LocationError("enter a name")
+        if name in {*self._db.list_players(), *self._db.hidden_players()}:
+            self._locations.verify_pin(pin)
+        return self._locations.player_code(name)
+
+    def unlink(self, name: str, pin: str | None) -> dict:
+        self._locations.verify_pin(pin)
+        self._locations.call("DELETE", f"/account/players/{quote(name, safe='')}")
+        return self.players()
+
+    # ── the matches ───────────────────────────────────────────────────────────
+
+    def _changes(self, sent: dict) -> tuple:
+        """(the ids of the finished matches the server lacks, the ids it has of matches that are gone)."""
+        with self._db.transaction() as c:
+            rows = c.execute(f"SELECT match_id, revision, ended_at FROM matches WHERE origin_id IS NULL AND game_mode IN"
+                             f" ({', '.join('?' * len(match_record.MODES))}) ORDER BY started_at", match_record.MODES).fetchall()
+        here = {r["match_id"] for r in rows}
+        new = [r["match_id"] for r in rows if r["ended_at"] is not None and sent.get(r["match_id"], [0])[0] < max(1, r["revision"])]
+        return new, [m for m in sent if m not in here]
+
+    def sync(self):
+        """One round: ask who is linked, send what is missing. A failure is logged and tried again in the next round."""
+        self.more = False
+        if not self._locations.status()["registered"] or self._until > self._now():
+            return
+        with self._lock:
+            try:
+                answer = self._locations.call("GET", "/account/players")
+                self._players = answer["players"]
+                if answer["upload"]:
+                    self._send()
+                else:
+                    self._mark_all()                # nobody has an account here: the server may drop the matches
+                self._error = None
+            except LocationError as e:
+                if e.status == 429:
+                    self._until = self._now() + PAUSE_S
+                elif e.status not in (403, 404, 503):          # 404 and 503: a server without statistics
+                    log.warning("CloudMatches: the matches are not sent: %s", e)
+                    self._error = str(e)
+            except Exception as e:               # never reaches the games
+                log.exception("CloudMatches: the matches are not sent")
+                self._error = str(e)
+
+    def _send(self):
+        site = self._locations.status()
+        origin = {"id": site["id"], "name": site["name"]}
+        sent = self._load()
+        new, gone = self._changes(sent)
+        done = 0
+        try:
+            for match_id in new[:ROUND]:
+                try:
+                    record = match_record.export_record(self._db, match_id, origin)
+                except match_record.RecordError as e:              # deleted or reopened meanwhile
+                    log.debug("CloudMatches: the match %s is not sent: %s", match_id, e)
+                    continue
+                self._put(match_id, record)
+                sent[match_id] = [record["revision"], record["game_mode"]]
+                done += 1
+            for match_id in gone:
+                revision, mode = sent[match_id]
+                self._put(match_id, match_record.deletion_record(match_id, mode, origin, abs(revision) + 1))
+                del sent[match_id]
+                done += 1
+        finally:
+            if done:
+                self._save(sent)
+                log.info("CloudMatches: %d matches sent", done)
+        self.more = len(new) > ROUND
+
+    def _put(self, match_id, record):
+        try:
+            self._locations.call("PUT", f"/account/matches/{match_id}", record)
+        except LocationError as e:
+            if e.status not in (400, 409, 413):
+                raise
+            log.warning("CloudMatches: the match %s is not taken: %s", match_id, e)        # another try would not help
