@@ -400,7 +400,7 @@ class SceneEngine:
                     row = edited.get(d["slug"])
                     merged.append({"id": d["slug"], "name": d["name"], "enabled": row["enabled"] if row else True,
                                    "graph": upgrade_graph(row["graph"] if row else d["graph"]), "default": True,
-                                   "customized": bool(row), "game": d["game"]})
+                                   "customized": bool(row), "game": d["game"], "source": row.get("source") if row else None})
                 merged += [{**r, "graph": upgrade_graph(r["graph"]), "default": False, "customized": False}
                            for r in rows if not r.get("slug")]
                 self._cache = merged

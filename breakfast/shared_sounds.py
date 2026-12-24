@@ -165,13 +165,22 @@ class SharedSounds:
 
     def take_scene(self, entry, fetch):
         """Store (or update, or remove) the copy of a scene of another site. *fetch(hash)* returns the bytes of a sound."""
-        engine, audio = self._engine(), self._audio()
+        engine = self._engine()
         origin = entry["origin"]
         if entry.get("deleted"):
             removed = self._db.delete_scene_copy(origin["id"], entry["scene_id"])
             if removed and engine:
                 engine.changed()
             return removed
+        graph = scenes.clean_scene({"name": entry["name"], "graph": self.with_sounds(entry, fetch)})["graph"]
+        self._db.upsert_scene_copy(origin["id"], entry["scene_id"], origin["name"], scenes.clean_scene({"name": entry["name"]})["name"], graph)
+        if engine:
+            engine.changed()
+        return True
+
+    def with_sounds(self, entry, fetch) -> dict:
+        """Store the sounds of *entry* (`graph`, `sounds`) in the library. Returns the graph with the names they have there."""
+        audio = self._audio()
         folder = scene_sounds.folder(audio) if audio else None
         names = {}
         for sound in entry.get("sounds") or []:
@@ -182,12 +191,8 @@ class SharedSounds:
             if placed:
                 names[sound["file"]] = placed
             else:
-                log.warning("SharedSounds: the sound %s of the scene %s is missing here", sound["file"], entry.get("name"))
-        graph = scenes.clean_scene({"name": entry["name"], "graph": self.renamed(entry["graph"], names)})["graph"]
-        self._db.upsert_scene_copy(origin["id"], entry["scene_id"], origin["name"], scenes.clean_scene({"name": entry["name"]})["name"], graph)
-        if engine:
-            engine.changed()
-        return True
+                log.warning("SharedSounds: the sound %s of the scene %s is missing here", sound["file"], entry.get("name") or entry.get("slug"))
+        return self.renamed(entry["graph"], names)
 
     @staticmethod
     def renamed(graph, names):

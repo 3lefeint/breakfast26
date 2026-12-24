@@ -34,6 +34,7 @@ class Cloud:
 
     def __init__(self):
         self.sounds, self.scenes, self.keys = {}, [], {}       # name -> bytes, the scenes in order, import key -> scene id
+        self.standard = {}                                     # slug -> the standard scene the account has changed
         self.error = None
         self.calls = []
 
@@ -49,14 +50,20 @@ class Cloud:
         if self.error:
             raise self.error
         if (method, path) == ("GET", "/account/scenes"):
-            return {"scenes": [{**s, "sounds": [{"file": e["file"], "hash": sha(self.sounds[e["file"]])}
-                                                for e in s["graph"]["nodes"][1]["files"] if e["file"] in self.sounds]} for s in self.scenes]}
+            def listed(s):
+                return {**s, "sounds": [{"file": e["file"], "hash": sha(self.sounds[e["file"]])}
+                                        for e in s["graph"]["nodes"][1]["files"] if e["file"] in self.sounds]}
+            return {"scenes": [listed(s) for s in self.scenes], "standard": [listed(s) for s in self.standard.values()]}
         if (method, path) == ("POST", "/account/sounds"):
             data, name = base64.b64decode(body["data"]), body["file"]
             if self.sounds.get(name, data) != data:
                 name = f"{name[:-4]}-{sha(data)[:8]}.mp3"
             self.sounds[name] = data
             return {"file": name, "hash": sha(data)}
+        if (method, path) == ("POST", "/account/scenes") and "slug" in body:
+            taken = body["slug"] not in self.standard
+            self.standard.setdefault(body["slug"], dict(body))
+            return {"slug": body["slug"], "taken": taken}
         if (method, path) == ("POST", "/account/scenes"):
             if body["key"] not in self.keys:
                 self.keys[body["key"]] = f"cloud-{len(self.keys)}"
@@ -195,10 +202,8 @@ class TestBringingIn:
         assert cloud.sounds["a.mp3"] == mp3("other")
         assert (home.library / files_of(home.mine()[0])[0]).read_bytes() == mp3("mine")
 
-    def test_scenes_shared_with_the_circle_and_standard_scenes_stay(self, home, cloud):
+    def test_scenes_shared_with_the_circle_stay(self, home, cloud):
         home.engine.save(None, {"name": "Shared", "enabled": True, "graph": graph(), "shared": True})
-        default = next(s for s in home.engine.scenes() if s["default"])
-        home.engine.save(default["id"], {"name": default["name"], "enabled": False, "graph": default["graph"]})
         assert home.cloud.bring_in()["imported"] == 0
         assert home.mine()[0]["shared"] and home.cloud.status()["own_shared"] == 1
 
@@ -243,3 +248,61 @@ def test_the_routes_ask_for_the_pin(home, cloud, monkeypatch):
     assert client.post("/api/cloud/scenes/sync").json()["loaded"] == 1
     monkeypatch.setattr(server, "_cloud_scenes", None)
     assert client.get("/api/cloud/scenes").json() == {"available": False}
+
+
+class TestStandardScenes:
+    def change(self, cloud, *files, enabled=True, slug="x01-leg-won"):
+        cloud.standard[slug] = {"slug": slug, "enabled": enabled, "graph": graph(*files), "updated_at": 1}
+
+    def test_a_changed_one_replaces_the_original_until_the_account_goes_back(self, home, cloud):
+        cloud.sounds["win.mp3"] = mp3("win")
+        self.change(cloud, "win.mp3")
+        home.cloud.sync()
+        scene = home.engine.find("x01-leg-won")
+        assert files_of(scene) == ["win.mp3"] and scene["customized"] and scene["source"]["id"] == "account"
+        assert (home.library / "win.mp3").exists() and home.mine() == []
+        self.change(cloud, "win.mp3", "other.mp3")
+        home.cloud.sync()
+        assert len(files_of(home.engine.find("x01-leg-won"))) == 2
+        cloud.standard.clear()
+        home.cloud.sync()
+        assert not home.engine.find("x01-leg-won")["customized"] and home.engine.find("x01-leg-won")["source"] is None
+
+    def test_the_switch_of_the_installation_counts_until_the_portal_changes_it(self, home, cloud):
+        self.change(cloud)
+        home.cloud.sync()
+        home.engine.save("x01-leg-won", {**home.engine.find("x01-leg-won"), "enabled": False})
+        self.change(cloud, "new.mp3")
+        home.cloud.sync()
+        assert home.engine.find("x01-leg-won")["enabled"] is False
+        self.change(cloud, enabled=False)
+        home.cloud.sync()
+        self.change(cloud, enabled=True)
+        home.cloud.sync()
+        assert home.engine.find("x01-leg-won")["enabled"] is True
+
+    def test_a_change_made_here_stays_as_an_own_scene(self, home, cloud):
+        home.engine.save("x01-leg-won", {"name": "", "enabled": True, "graph": graph("mine.mp3")})
+        self.change(cloud, "theirs.mp3")
+        home.cloud.sync()
+        assert files_of(home.engine.find("x01-leg-won")) == ["theirs.mp3"]
+        [kept] = home.mine()
+        assert (kept["name"], kept["enabled"], files_of(kept)) == ("X01: Leg won (own)", False, ["mine.mp3"])
+        home.cloud.sync()
+        assert len(home.mine()) == 1
+
+    def test_own_changes_are_brought_into_the_account(self, home, cloud):
+        home.file("mine.mp3", mp3("mine"))
+        home.engine.save("x01-leg-won", {"name": "", "enabled": False, "graph": graph("mine.mp3")})
+        assert home.cloud.status()["own"] == 1
+        assert home.cloud.bring_in() == {"imported": 1, "left_out": []}
+        assert cloud.standard["x01-leg-won"]["enabled"] is False and "mine.mp3" in cloud.sounds
+        scene = home.engine.find("x01-leg-won")
+        assert files_of(scene) == ["mine.mp3"] and scene["enabled"] is False and scene["source"]["id"] == "account"
+        assert home.cloud.status()["own"] == 0 and home.mine() == []
+        assert home.cloud.bring_in()["imported"] == 0
+
+    def test_one_of_a_newer_version_is_left_alone(self, home, cloud):
+        self.change(cloud, slug="x01-something-new")
+        home.cloud.sync()
+        assert home.cloud.status()["error"] is None and home.mine() == []
