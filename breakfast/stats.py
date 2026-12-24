@@ -3073,6 +3073,13 @@ class StatsDB:
                 (player, achievement_id, tier, _now_iso(), match_id))
             self._conn.commit()
 
+    def replace_earned(self, player: str, rows: list):
+        """Everything a player earned, at once: (achievement id, tier, match id, time) each."""
+        with self.transaction() as c:
+            c.execute("DELETE FROM achievements_earned WHERE player = ?", (player,))
+            c.executemany("INSERT INTO achievements_earned (player, achievement_id, tier, match_id, earned_at)"
+                          " VALUES (?, ?, ?, ?, ?)", [(player, *row) for row in rows])
+
     def set_earned_match(self, row_id: int, match_id: str):
         with self._lock:
             self._conn.execute(

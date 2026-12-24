@@ -383,3 +383,26 @@ class TestAnnounce:
         assert engine.play("achievement_ton_up") and engine.play("achievement")
         assert [m["file"] for m in sent] == ["achievement_ton_up+1.mp3", "achievement.mp3"]
         assert engine.resolve("achievement.mp3") == str(tmp_path / "achievements" / "achievement.mp3")
+
+
+def test_the_history_at_once_earns_what_the_matches_earned_one_by_one(db):
+    engine = AchievementEngine(db)
+    db.set_achievements_start("2000-01-01T00:00:00+00:00")
+    for n in range(1, 13):
+        if n % 3 == 0:
+            _elimination_match(db, f"m{n:02}", ["anna", "ben"], "anna")
+        else:
+            _x01_match(db, f"m{n:02}", {"anna": [["T20", "T20", "S20"], ["BULL", "S1", "S1"]], "ben": [["S20", "S1", "S1"]]}, winner="anna")
+        db._conn.execute("UPDATE matches SET started_at = ?, ended_at = ? WHERE match_id = ?",
+                         (f"2026-03-{n:02}T19:00:00+00:00", f"2026-03-{n:02}T20:00:00+00:00", f"m{n:02}"))
+        engine.evaluate_match(f"m{n:02}")
+
+    def earned(player):
+        return {(r["achievement_id"], r["tier"], r["match_id"]) for r in db.earned_for_player(player)}
+    one_by_one = {p: earned(p) for p in ("anna", "ben")}
+    assert ("ton_up", 2, "m11") not in one_by_one["ben"] and len(one_by_one["anna"]) > 5
+    db.add_earned("ben", "ton_up", 1, "m01")               # something that is not earned goes
+    for player in one_by_one:
+        engine.evaluate_history(player)
+        assert earned(player) == one_by_one[player]
+    assert {r["earned_at"][:10] for r in db.earned_for_player("anna") if r["match_id"] == "m01"} == {"2026-03-01"}
