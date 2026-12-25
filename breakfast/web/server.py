@@ -3035,14 +3035,14 @@ async def choose_voice_pack(body: VoicePackChoice):
             return {"error": "another voice pack is loading"}
         return {"ok": True}
     audio_dir = cfg_mod.load(_config_path).get("audio", {}).get("dir", "sounds")
-    standard = body.pack in _voicepack_plans()
+    standard = next((name for name in _voicepack_plans() if name == body.pack), None)
     if body.pack and not standard and body.pack not in voicepack.list_profiles(audio_dir):
         return {"error": "unknown voice pack"}
     if standard:
-        _voicepack_out_dir(body.pack).mkdir(parents=True, exist_ok=True)
+        _voicepack_out_dir(standard).mkdir(parents=True, exist_ok=True)
     await asyncio.to_thread(_use_voice_pack, body.pack)
     if standard:
-        _voicepack_generate_start(body.pack, False, only_if_missing=True)
+        _voicepack_generate_start(standard, False, only_if_missing=True)
     return {"ok": True}
 
 
