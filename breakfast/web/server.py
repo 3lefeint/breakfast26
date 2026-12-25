@@ -168,7 +168,7 @@ def wire(game_state, elim_ctrl,
         _shared = shared_sounds_mod.SharedSounds(_stats_db, config_path, engine=lambda: _scene_engine, audio=lambda: _audio_engine)
         _cloud_scenes = cloud_scenes_mod.CloudScenes(_stats_db, _locations, config_path, _shared, engine=lambda: _scene_engine,
                                                      audio=lambda: _audio_engine)
-        _cloud_matches = cloud_matches_mod.CloudMatches(_stats_db, _locations, config_path)
+        _cloud_matches = cloud_matches_mod.CloudMatches(_stats_db, _locations, config_path, on_players=push)
         if audio_engine:
             audio_cfg = cfg_mod.load(config_path).get("audio", {})
             clips = Path(audio_cfg.get("dir", "sounds")) / cloud_names_mod.SUBDIR
@@ -2637,6 +2637,21 @@ async def cloud_players():
         return {"available": True, **await asyncio.to_thread(_cloud_matches.players), "names": _cloud_names.status() if _cloud_names else None}
     except locations_mod.LocationError as e:
         return {"available": False} if e.status in (404, 503) else {"available": False, "error": str(e)}
+
+
+@app.get("/api/cloud/join")
+async def cloud_join():
+    """The QR code beside the player selection: whoever opens it becomes a player here with the own account. `linked` tells who has one.
+    `available` is false for an installation without an account."""
+    if not _cloud_matches or not _locations.status()["registered"]:
+        return {"available": False}
+    try:
+        shown, new = await asyncio.to_thread(_cloud_matches.join)
+    except locations_mod.LocationError as e:               # 403: no account here; 404 and 503: a server without them
+        return {"available": False} if e.status in (403, 404, 503) else {"available": False, "error": str(e)}
+    if new:
+        push()
+    return {"available": True, **shown}
 
 
 @app.post("/api/cloud/players/link")

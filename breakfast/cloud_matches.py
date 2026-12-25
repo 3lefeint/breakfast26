@@ -23,16 +23,21 @@ log = logging.getLogger(__name__)
 STORE = "cloud_matches.json"
 ROUND = 500                 # matches sent in one round, a long history goes on in the next one
 PAUSE_S = 900               # the wait after the server said "too many"
+ASK_S = 4                   # the linked players are asked for at most this often while the code to join is shown
 
 
 class CloudMatches:
-    def __init__(self, db, locations, config_path, now=time.time):
+    def __init__(self, db, locations, config_path, now=time.time, on_players=None):
+        """*on_players*: called after a round added players who joined with their account."""
+        self._on_players = on_players
         self._db, self._locations, self._now = db, locations, now
         self.path = Path(config_path).parent / STORE
         self._lock = threading.RLock()
         self._players = None                 # what the server said last: [{name, linked_at, owner}], None while unknown
         self._error = None
         self._until = 0
+        self._join, self._join_until, self._asked = None, 0, 0       # the code to join on show, and when the players were asked for
+        self._join_lock = threading.Lock()
         self.more = False                    # the last round left matches that can go on at once
 
     # ── the file ──────────────────────────────────────────────────────────────
@@ -66,13 +71,32 @@ class CloudMatches:
     def players(self) -> dict:
         """The players that are linked with an account and those that can be. A linked player this installation does not know
         yet (somebody joined under a new name) is added."""
-        answer = self._locations.call("GET", "/account/players")
+        self._take(self._locations.call("GET", "/account/players"))
+        return self.status()
+
+    def _take(self, answer: dict) -> list:
+        """Note who is linked. The names that were new here and are players now."""
         self._players = answer["players"]
         known = {*self._db.list_players(), *self._db.hidden_players()}
-        for p in self._players:
-            if p["name"] not in known:
-                self._db.upsert_player(p["name"])
-        return self.status()
+        new = [p["name"] for p in self._players if p["name"] not in known]
+        for name in new:
+            self._db.upsert_player(name)
+        return new
+
+    def join(self) -> tuple:
+        """What the player selection shows: the code with which somebody joins with the own account (renewed when it gets old or when the
+        players here changed) and who is linked. Also the names that just joined."""
+        with self._join_lock:
+            new = []
+            if self._now() - self._asked >= ASK_S:
+                new = self._take(self._locations.call("GET", "/account/players"))
+                self._asked = self._now()
+            names = sorted({*self._db.list_players(), *self._db.hidden_players()})
+            server = self._locations.status().get("relay")
+            if not self._join or self._join["for"] != (server, names) or self._now() >= self._join_until:
+                code = self._locations.join_code(names)
+                self._join, self._join_until = {"for": (server, names), **code}, self._now() + code["renew_in_s"]
+            return {"url": self._join["url"], "qr": self._join["qr"], "linked": [p["name"] for p in self._players or []]}, new
 
     def status(self) -> dict:
         linked = {p["name"] for p in self._players or []}
@@ -115,7 +139,8 @@ class CloudMatches:
         with self._lock:
             try:
                 answer = self._locations.call("GET", "/account/players")
-                self._players = answer["players"]
+                if self._take(answer) and self._on_players:
+                    self._on_players()
                 if answer["upload"]:
                     self._send()
                 else:
