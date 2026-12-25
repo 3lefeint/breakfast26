@@ -8,14 +8,14 @@
   // the server for a code and shows it as text and QR code; the user confirms it in the portal, and this section sees
   // it on its next question. A location that is still at a relay without accounts can move to a Breakfast Cloud
   // server here: its identity stays, only the address changes. With an account the scenes made in the portal are loaded, and
-  // the own scenes of this installation can be brought into the account.
+  // the own scenes of this installation can be brought into the account; right after the pairing it asks whether to do so.
 
   let { onmoved = null } = $props();
 
   let location = $state(null);
   let cloud = $state(null);
   let scenes = $state(null);         // { loaded, own, own_shared, error } of a paired installation
-  let pairing = $state(null);        // the open code: { code, url, qr, until }
+  let pairing = $state(null);        // the open code: { code, url, qr, until, pin }
   let address = $state('');
   let error = $state('');
   let message = $state('');
@@ -44,9 +44,9 @@
     if (!res.error) message = t('Scenes loaded.');
   }
 
-  async function bringScenes() {
+  async function bringScenes(knownPin = '') {
     if (!await confirmDialog(t('Bring {n} scenes of this installation with their sounds into the account {email}? They keep playing here and are edited in the portal from then on.', { n: scenes.own, email: cloud.email }))) return;
-    const pin = await pinDialog(t('Enter your PIN'));
+    const pin = knownPin || await pinDialog(t('Enter your PIN'));
     if (!pin) return;
     const res = await call('/api/cloud/scenes/import', { pin });
     await loadScenes();
@@ -87,10 +87,12 @@
     try {
       const now = await apiJson('GET', '/api/cloud');
       if (now.paired) {
+        const { pin } = pairing;            // typed for the pairing a moment ago
         cloud = now;
         stopWaiting();
         message = t('Paired with {email}.', { email: now.email });
         await loadScenes();
+        if (scenes?.own && scenes.sound_directory) await bringScenes(pin);
       }
     } catch (e) { /* asked again in a moment */ }
   }
@@ -101,7 +103,7 @@
     const res = await call('/api/cloud/pair', { pin });
     if (!res) return;
     stopWaiting();
-    pairing = { code: res.code, url: res.url, qr: res.qr || '', until: Date.now() + res.expires_in_s * 1000 };
+    pairing = { code: res.code, url: res.url, qr: res.qr || '', until: Date.now() + res.expires_in_s * 1000, pin };
     timer = setInterval(check, Math.max(2, res.interval_s) * 1000);
   }
 
@@ -149,7 +151,7 @@
         <div class="buttons">
           {#if scenes}
             <button type="button" class="btn" disabled={busy || !scenes.sound_directory} onclick={syncScenes}>{t('Load scenes now')}</button>
-            {#if scenes.own}<button type="button" class="btn" disabled={busy || !scenes.sound_directory} onclick={bringScenes}>{t('Bring own scenes into the account')}</button>{/if}
+            {#if scenes.own}<button type="button" class="btn" disabled={busy || !scenes.sound_directory} onclick={() => bringScenes()}>{t('Bring own scenes into the account')}</button>{/if}
           {/if}
           <button type="button" class="btn" disabled={busy} onclick={unpair}>{t('Unpair')}</button>
         </div>
