@@ -15,6 +15,7 @@
 - Python packages are pinned to exact versions: `requirements*.txt` and `updater/requirements.txt` are generated from
   `.in` files and install the same versions on Linux and Windows. (#280)
 - The Docker images upgrade pip, setuptools and wheel over the older versions of the base image. (#280)
+- German texts say "Circle" instead of "Kreis".
 
 ### Fixed
 - The achievements on a player's profile load faster with a long history.
