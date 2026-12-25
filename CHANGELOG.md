@@ -20,6 +20,7 @@
 - The Docker images upgrade pip, setuptools and wheel over the older versions of the base image. (#280)
 - German texts say "Circle" instead of "Kreis".
 - The voice pack is chosen under Settings, Audio & Voice, Caller and counts at once, without a restart.
+- The folder of a chosen standard voice pack is named after the list of the standard packs, not after the request.
 - A voice pack has no names of players any more: a player is called with the spoken name of his account or a sound assigned to him, everybody else with `unknown_player`.
 
 ### Removed
