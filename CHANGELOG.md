@@ -11,6 +11,7 @@
 - A player whose account was deleted shows as "Deleted player" with a short id.
 - The standard scenes changed in the account are loaded too, and those changed at the installation can be brought in.
 - A player with an account is called with the spoken name of the account in the voice of the active voice pack (Settings, Connections, Breakfast Cloud); sounds assigned to the player still play.
+- A paired installation offers the voice packs of its account and those shared with it, loads the chosen one, keeps it up to date and plays it without the internet.
 
 ### Changed
 - A match record can hold every game mode; the circle of friends still exchanges X01 and Elimination only.
@@ -18,6 +19,12 @@
   `.in` files and install the same versions on Linux and Windows. (#280)
 - The Docker images upgrade pip, setuptools and wheel over the older versions of the base image. (#280)
 - German texts say "Circle" instead of "Kreis".
+- The voice pack is chosen under Settings, Audio & Voice, Caller and counts at once, without a restart.
+- A voice pack has no names of players any more: a player is called with the spoken name of his account or a sound assigned to him, everybody else with `unknown_player`.
+
+### Removed
+- The voice pack editor and the recording of voice packs in the settings; packs are made in the portal of Breakfast Cloud. Files that were recorded or generated stay and can still be chosen.
+- The private player names of the voice packs (`voicepack/<pack>.toml` next to `config.toml`) and their exchange in the circle of friends.
 
 ### Fixed
 - The achievements on a player's profile load faster with a long history.

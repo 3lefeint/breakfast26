@@ -22,7 +22,7 @@ def engine(tmp_path, db):
     library = pack / "scenes"
     library.mkdir(parents=True)
     (pack / "ana.mp3").write_bytes(b"")
-    for name in ("ana-1.mp3", "ana-2.mp3", "ben-1.mp3"):
+    for name in ("ana-1.mp3", "ana-2.mp3", "ben-1.mp3", "clip.mp3"):
         (library / name).write_bytes(MP3)
     sent = []
     eng = AudioEngine(str(pack), broadcast=sent.append, library_dirs=[str(library)])
@@ -73,27 +73,27 @@ class TestStored:
 
 
 class TestPlayName:
-    def test_assigned_sounds_and_the_voice_pack_file_share_one_pool(self, db, engine):
+    def test_assigned_sounds_and_the_clip_of_the_account_share_one_pool(self, db, engine):
         db.set_player_sounds("ana", ["ana-1.mp3", "ana-2.mp3"])
+        engine.name_clip = {"ana": "clip.mp3"}.get
         for _ in range(120):
             engine.play_name("ana")
         files = [m["file"] for m in engine.sent]
-        assert set(files) == {"ana.mp3", "ana-1.mp3", "ana-2.mp3"}
+        assert set(files) == {"clip.mp3", "ana-1.mp3", "ana-2.mp3"}
         assert all(20 <= files.count(f) for f in set(files))      # each about a third
 
-    def test_only_an_assigned_sound_plays_when_the_voice_pack_has_no_file(self, db, engine):
+    def test_only_an_assigned_sound_plays_without_a_clip(self, db, engine):
         db.set_player_sounds("ben", ["ben-1.mp3"])
         assert engine.play_name("ben") is True
         assert [m["file"] for m in engine.sent] == ["ben-1.mp3"]
 
-    def test_without_an_assignment_the_voice_pack_file_plays(self, engine):
-        assert engine.play_name("ana") is True
-        assert [m["file"] for m in engine.sent] == ["ana.mp3"]
+    def test_a_file_of_the_name_in_the_voice_pack_is_not_played(self, engine):
+        assert engine.play_name("ana") is False and engine.sent == []
 
     def test_a_missing_library_file_is_left_out(self, db, engine):
-        db.set_player_sounds("ana", ["gone.mp3"])
+        db.set_player_sounds("ana", ["gone.mp3", "ana-1.mp3"])
         assert engine.play_name("ana") is True
-        assert [m["file"] for m in engine.sent] == ["ana.mp3"]
+        assert [m["file"] for m in engine.sent] == ["ana-1.mp3"]
 
     def test_a_name_with_nothing_returns_false(self, engine):
         assert engine.play_name("carl") is False
@@ -108,7 +108,7 @@ class TestPlayName:
         assert engine.has_name_audio("ben") is False
         db.set_player_sounds("ben", ["ben-1.mp3"])
         assert engine.has_name_audio("ben") is True
-        assert engine.has_name_audio("ana") is True      # the voice-pack file
+        assert engine.has_name_audio("ana") is False     # a voice-pack file does not count
 
     def test_without_a_provider_nothing_is_assigned(self, tmp_path):
         eng = AudioEngine(str(tmp_path))
@@ -126,7 +126,7 @@ class TestEndpoints:
         db.set_player_sounds("ana", ["ana-1.mp3"])
         body = client.get("/api/players/sounds").json()
         assert body["sounds"] == {"ana": ["ana-1.mp3"]}
-        assert body["files"] == ["ana-1.mp3", "ana-2.mp3", "ben-1.mp3"]
+        assert body["files"] == ["ana-1.mp3", "ana-2.mp3", "ben-1.mp3", "clip.mp3"]
 
     def test_the_sounds_of_a_player_are_set(self, client, db):
         res = client.put("/api/players/ana/sounds", json={"files": ["ana-2.mp3", "ana-1.mp3", "ana-2.mp3"]}).json()
@@ -156,13 +156,14 @@ class TestEndpoints:
 
 
 class TestScenes:
-    def test_the_player_of_a_call_step_picks_from_the_voice_pack_and_the_assigned_sounds(self, db, engine):
+    def test_the_player_of_a_call_step_picks_from_the_clip_and_the_assigned_sounds(self, db, engine):
         from breakfast.scenes import SceneEngine
         db.set_player_sounds("ana", ["ana-2.mp3"])
+        engine.name_clip = {"ana": "clip.mp3"}.get
         scenes = SceneEngine(None, audio=engine)
         for _ in range(40):
             assert scenes._call("{player}", {"player": "ANA"}) is True
-        assert {m["file"] for m in engine.sent} == {"ana.mp3", "ana-2.mp3"}
+        assert {m["file"] for m in engine.sent} == {"clip.mp3", "ana-2.mp3"}
 
     def test_a_player_without_anything_plays_unknown_player(self, engine, tmp_path):
         from breakfast.scenes import SceneEngine

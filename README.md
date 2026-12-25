@@ -13,7 +13,7 @@ own account and needs no other add-on.
 
 - [Live scoreboard and TV view](#tv-view): full screen on a TV or tablet, with checkout suggestions and a live dartboard
 - [Games and drills](#games-and-drills): X01 with tournaments, Elimination, Target Battle, Killer, Field Training, a Warm-up, Black Belt and a Checkout Trainer
-- [Voice caller](#voice-caller-and-voice-packs): announces the game, with English and German voice packs and an editor for your own
+- [Voice caller](#voice-caller-and-voice-packs): announces the game, with English and German voice packs or your own from Breakfast Cloud
 - [Statistics](#statistics): averages, records, heatmaps and leaderboards
 - [Achievements](#achievements): badges for milestones such as a 180 or a nine-dart leg
 - [Scenes](#scenes): sounds and effects at special moments of a game, drawn as a flow
@@ -138,7 +138,7 @@ With Docker the port is the one the host publishes, `BREAKFAST_PORT` in an untra
 Open `http://<host>:8080` from any device on your network. **Play** sets up and starts the games and drills,
 **Players** lists the players with their profiles and achievements and merges a player that was created twice (for example after a name change) into another one or deletes a player, **Stats** shows the statistics, and
 **Settings** edits everything in `config.toml` without touching the file, in tabs: **Appearance** (language,
-palette with its accent color, animated background), **Audio & Voice** (caller, voice-pack editor, achievement
+palette with its accent color, animated background), **Audio & Voice** (caller, voice pack, achievement
 sounds), **Connections** (board data source, MQTT, online play), **Stream Deck** and **System** (updates, usage reports, statistics).
 It stays available while a game runs, with a link back to the game. A setting that needs a restart is listed in a
 notice with a Restart button. The TV view (`/#tv`) and the `/audio` page are described below.
@@ -273,20 +273,19 @@ python tools/generate_voicepack.py tools/voicepack_ryan.toml --out <audio dir>/p
 # then set [audio] profile = "ryan"; your own files stay as fallback
 ```
 
-To change a single entry, use **Settings → Audio & Voice → Voice Pack**: pick a group, enter a key and one or more variants,
-listen to a preview and save. [VOICE_PACKS.md](VOICE_PACKS.md) lists every call key, explains where the
-names of your players are kept, and shows how to record a pack of your own. Player names are stored in lower case and
-shown in upper case, so the voice file of a player is `<name>.mp3` whatever the spelling when the player was created.
-A player can also get one or more sounds of the sound library as their name call (**Players → Name sounds**, picked
-from the library or recorded in the browser); they join the voice file of the name, and one of all is played at random.
-**Voice Pack → Record** lists every key of a group with the text to read and records your own voice for it in the browser:
-the recording is cut and faded by itself, kept as the file of the key (another one becomes the next variant) and can be
-adjusted in the sound editor. Recorded files are never overwritten when the pack is generated. A copy of a plan makes a pack
-of your own for the recordings. It needs https or localhost for the microphone.
-Breakfast also fills in the voice files that are missing, for example for a new player, by itself every 10 minutes
-(`[audio] auto_generate_minutes`, `0` switches it off), and uses a new file without a restart.
+Choose the pack under **Settings → Audio & Voice → Caller**; a standard pack makes its files by itself and fills in missing ones
+every 10 minutes (`[audio] auto_generate_minutes`, `0` switches it off). The choice counts at once, without a restart.
 
-<img src="media/voice-pack-editor.webp" alt="The Voice Pack editor in Settings" width="560">
+**Voice packs of your own** are made in the portal of Breakfast Cloud (see *Breakfast Cloud* below): change the texts, record
+your voice, let a computer voice speak, import the files of an existing pack, and share a pack with a circle. An installation
+that is paired with your account offers these packs beside the standard ones, loads the one you choose, keeps it up to date and
+plays it without the internet.
+
+The **names of players** come from their accounts at Breakfast Cloud, spoken in the voice of the pack. A player can also get one
+or more sounds of the sound library as his name call (**Players → Name sounds**, picked from the library or recorded in the
+browser); one of all is played at random. For a player without either the pack says `unknown_player`.
+
+[VOICE_PACKS.md](VOICE_PACKS.md) lists every call key.
 
 ### Statistics
 
@@ -398,9 +397,8 @@ admin approves each installation once.
 - **For everyone:** Settings → Connections → *Circle of friends* has a switch for the sync, shows when matches were last sent and
   fetched and how many wait, and *Send all matches* hands over the matches played before (a large history takes some days, the relay
   limits the daily amount). Imported matches are stored like your own and earn achievements for the players the admin matched to
-  local players, without a banner or a sound; other players appear as guests (`name@site`). The color of a player and his
-  private voice entries (the pronunciation of his name, see *Voice caller and voice packs*) follow him to the installations
-  that know him, the latest change wins; the voice files are made again at each installation. *Voice chat* on the Play page
+  local players, without a banner or a sound; other players appear as guests (`name@site`). The color of a player follows
+  him to the installations that know him, the latest change wins. *Voice chat* on the Play page
   lists the voice chat channels the admin made for this installation; a click opens the channel in its own browser tab, without a match.
   A scene of your own can be shared with the circle (the switch in the scene editor): the others get a read-only copy with its sounds,
   and *Edit a copy* makes a scene of their own. The same switch on the Achievements sounds page shares the sounds you assigned to

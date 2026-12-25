@@ -1,8 +1,8 @@
 <script>
   import { onMount } from 'svelte';
   import { t } from '../../lib/i18n.js';
-  // The name call of a player: one or more sounds of the sound library that are played instead of the voice-pack file of the
-  // name. A sound is picked from the library or recorded here (recorder, then the sound editor, saved into the library).
+  // The name call of a player: one or more sounds of the sound library that are played beside the name from his account at
+  // Breakfast Cloud. A sound is picked from the library or recorded here (recorder, then the sound editor, saved into the library).
   // The assignment is stored with the player in the database.
   import { players } from '../../lib/stores/players.js';
   import { apiJson } from '../../lib/api.js';
@@ -69,7 +69,7 @@
 </script>
 
 <Panel title={t('Name sounds')}>
-  <div class="note">{t('A name sound is added to the name of the voice pack. One of them is played at random.')}</div>
+  <div class="note">{t('A name sound joins the name spoken in the account of the player. One of them is played at random.')}</div>
   {#if data}
     <div class="row">
       <select bind:value={player} aria-label={t('Player')}>

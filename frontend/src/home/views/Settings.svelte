@@ -2,8 +2,7 @@
   import CameraSettings from './CameraSettings.svelte';
   import { confirmDialog, alertDialog } from '../../lib/confirm.js';
   import { t } from '../../lib/i18n.js';
-  // The settings page: config form (logging/mqtt/stats/web/direct/audio/caller), the look, voice-pack
-  // regeneration and editing, updates and the Restart button. Grouped into tabs (Appearance, Audio & Voice with
+  // The settings page: config form (logging/mqtt/stats/web/direct/audio/caller), the look, the voice pack, updates and the Restart button. Grouped into tabs (Appearance, Audio & Voice with
   // its sub-tabs, Connections, System, Dev); the address is #settings/<tab>[/<sub-tab>]. Save stays below the
   // tab content and saves the whole config regardless of which tab is showing.
   import { onMount, tick } from 'svelte';
@@ -21,13 +20,12 @@
   import AchievementList from './AchievementList.svelte';
   import Scenes from './Scenes.svelte';
   import Sounds from './Sounds.svelte';
-  import VoicePackRecording from './VoicePackRecording.svelte';
+  import VoicePackChoice from './VoicePackChoice.svelte';
   import StreamDeckSection from './StreamDeckSection.svelte';
   import LocationsSection from './LocationsSection.svelte';
   import CloudSection from './CloudSection.svelte';
   import CircleSection from './CircleSection.svelte';
   import Toggle from '../../lib/components/Toggle.svelte';
-  import { createPlayer } from '../../lib/audioPlayer.js';
 
   const MASK = '●●●●●';
   const emptyCfg = () => ({
@@ -39,7 +37,7 @@
            aurora_palette: '', aurora_streaks: true, aurora_speed: 100, aurora_intensity: 100, aurora_blur: 100,
            aurora_pause_idle: 0, glass_strength: 100, bar_opacity: 92 },
     direct: { email: '', password: '', board_id: '', board_ws_url: '', board_manager_url: '' },
-    audio: { dir: '', profile: '' },
+    audio: { dir: '' },
     caller: {
       enabled: true, per_dart: true, turn_total: true, checkout_limit: 1,
       announce_change: true, call_player: true, ambient_volume: 0.6, call_misses: true, fun: false,
@@ -63,7 +61,6 @@
   ];
   const AUDIO_TABS = [
     { id: 'caller', label: t('Caller') },
-    { id: 'voicepack', label: t('Voice Pack') },
     { id: 'achievements', label: t('Achievements') },
     { id: 'sounds', label: t('Sounds') },
     { id: 'scenes', label: t('Scenes') },
@@ -76,7 +73,6 @@
   const openAudioTab = (id) => navigate('settings/audio/' + id);
 
   let cfg = $state(emptyCfg());
-  let voicePackProfiles = $state([]);
   // Snapshot of what was actually loaded from config.toml, so save() can
   // tell "field is empty because it was never set" apart from "field was
   // cleared just now" — only the latter should send an explicit null to
@@ -85,191 +81,13 @@
   let banner = $state(null); // { kind: 'ok'|'warn'|'error', text }
   // Set when the time zone field was filled from this browser because none is configured.
   let timezoneSuggested = $state(false);
-  let voicepackForce = $state(false);
-
-  // Voice Pack tab — add/edit/browse/delete individual voice-pack entries,
-  // separate from the whole-pack "Regenerate" flow above and from the
-  // shared config Save (this tab writes the plan of the selected pack in tools/ + sound
-  // files directly, not config.toml).
-  let vpPacks = $state([]);
-  let vpPack = $state('');
-  let vpGroups = $state([]);
-  let vpSelectedGroup = $state('');
-  let vpEntries = $state([]);
-  let vpEntriesLoading = $state(false);
-  let vpFormKey = $state('');
-  let vpFormVariants = $state(['']);
-  let vpSaving = $state(false);
-  let vpView = $state('entries');       // entries (write and generate) or record (your own voice)
-
   onMount(async () => {
     await loadConfig();
     await loadAppearance();
     lookTick += 1;
-    await loadVoicePackProfiles();
-    await loadVoicepackPacks();
-    await loadVoicepackGroups();
     await loadDbBackup();
     await loadPort();
   });
-
-  // The packs that have a plan file, and the one to start on (the active profile if it has a plan).
-  async function loadVoicepackPacks() {
-    try {
-      const res = await fetch('/api/voicepack/packs').then((r) => r.json());
-      vpPacks = res.packs || [];
-      vpPack = res.default || '';
-    } catch (e) {
-      console.error('loadVoicepackPacks failed:', e);
-    }
-  }
-
-  const packQuery = () => (vpPack ? '&pack=' + encodeURIComponent(vpPack) : '');
-  let vpPlan = $derived(vpPacks.find((p) => p.name === vpPack)?.plan || '');
-  let vpOwn = $derived(!!vpPacks.find((p) => p.name === vpPack)?.own);
-
-  // A pack was copied for recordings: list it and select it.
-  async function onVpPackCreated(name) {
-    await loadVoicepackPacks();
-    vpPack = name;
-    await onVpPackChange();
-  }
-
-  async function onVpPackChange() {
-    vpSelectedGroup = '';
-    vpEntries = [];
-    resetVpForm();
-    await loadVoicepackGroups();
-  }
-
-  async function loadVoicepackGroups() {
-    try {
-      const res = await fetch('/api/voicepack/groups?' + packQuery().slice(1)).then((r) => r.json());
-      vpGroups = res.groups || [];
-      if (!vpSelectedGroup && vpGroups.length) vpSelectedGroup = vpGroups[0].name;
-      if (vpSelectedGroup) await loadVoicepackEntries();
-    } catch (e) {
-      console.error('loadVoicepackGroups failed:', e);
-    }
-  }
-
-  async function loadVoicepackEntries() {
-    vpEntriesLoading = true;
-    try {
-      const res = await fetch('/api/voicepack/entries?group=' + encodeURIComponent(vpSelectedGroup) + packQuery())
-        .then((r) => r.json());
-      vpEntries = res.entries || [];
-    } catch (e) {
-      console.error('loadVoicepackEntries failed:', e);
-    } finally {
-      vpEntriesLoading = false;
-    }
-  }
-
-  function onVpGroupChange() {
-    resetVpForm();
-    loadVoicepackEntries();
-  }
-
-  function resetVpForm() {
-    vpFormKey = '';
-    vpFormVariants = [''];
-  }
-
-  function editVpEntry(entry) {
-    vpFormKey = entry.key;
-    vpFormVariants = entry.variants.map((v) => v.text);
-  }
-
-  function addVpVariantRow() {
-    vpFormVariants = [...vpFormVariants, ''];
-  }
-
-  function removeVpVariantRow(i) {
-    const next = vpFormVariants.filter((_, idx) => idx !== i);
-    vpFormVariants = next.length ? next : [''];
-  }
-
-  const previewPlayer = createPlayer();
-
-  async function playAudioBlobResponse(res) {
-    const ct = res.headers.get('content-type') || '';
-    if (!res.ok || !ct.includes('audio')) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || `HTTP ${res.status}`);
-    }
-    await previewPlayer.playData(await res.arrayBuffer());
-  }
-
-  async function previewVpVariant(text) {
-    if (!text.trim()) return;
-    try {
-      const res = await fetch('/api/voicepack/preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ group: vpSelectedGroup, text, pack: vpPack || null }),
-      });
-      await playAudioBlobResponse(res);
-    } catch (e) {
-      alertDialog(t('Preview failed: {error}', { error: e.message }));
-    }
-  }
-
-  async function playVpFile(filename) {
-    try {
-      await playAudioBlobResponse(await fetch('/api/voicepack/file/' + encodeURIComponent(filename) + '?' + packQuery().slice(1)));
-    } catch (e) {
-      alertDialog(t('Playback failed: {error}', { error: e.message }));
-    }
-  }
-
-  async function saveVpEntry() {
-    const key = vpFormKey.trim();
-    const variants = vpFormVariants.map((v) => v.trim()).filter(Boolean);
-    if (!key || !variants.length) {
-      alertDialog(t('Key and at least one variant are required.'));
-      return;
-    }
-    vpSaving = true;
-    try {
-      const res = await fetch('/api/voicepack/entries', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ group: vpSelectedGroup, key, variants, pack: vpPack || null }),
-      }).then((r) => r.json());
-      if (res.error) { alertDialog(t('Save failed: {error}', { error: t(res.error) })); return; }
-      resetVpForm();
-      await loadVoicepackEntries();
-    } catch (e) {
-      alertDialog(t('Save failed: {error}', { error: e }));
-    } finally {
-      vpSaving = false;
-    }
-  }
-
-  async function deleteVpVariant(key, index) {
-    if (!await confirmDialog(t('Delete this variant?'))) return;
-    try {
-      const res = await fetch('/api/voicepack/entries', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ group: vpSelectedGroup, key, variant_index: index, pack: vpPack || null }),
-      }).then((r) => r.json());
-      if (res.error) { alertDialog(t('Delete failed: {error}', { error: t(res.error) })); return; }
-      await loadVoicepackEntries();
-    } catch (e) {
-      alertDialog(t('Delete failed: {error}', { error: e }));
-    }
-  }
-
-  async function loadVoicePackProfiles() {
-    try {
-      const res = await fetch('/api/voice-packs').then((r) => r.json());
-      voicePackProfiles = res.profiles || [];
-    } catch (e) {
-      console.error('loadVoicePackProfiles failed:', e);
-    }
-  }
 
   // What usage reporting would send and what it sent lately, for the "Show what is sent" panel.
   let reportPreview = $state(null);
@@ -399,7 +217,6 @@
     addIfChanged('direct', 'board_ws_url', cfg.direct.board_ws_url);
     addIfChanged('direct', 'board_manager_url', cfg.direct.board_manager_url);
     addIfChanged('audio', 'dir', cfg.audio.dir);
-    addIfChanged('audio', 'profile', cfg.audio.profile);
     addIfChanged('web', 'accent_color', cfg.web.accent_color);
     for (const { key } of AURORA_COLORS) addIfChanged('web', key, cfg.web[key]);
     for (const key of ['aurora_palette', 'aurora_streaks', 'aurora_pause_idle', ...LOOK_SLIDERS.map((x) => x[0])]) {
@@ -468,7 +285,7 @@
     'stats.db': t('Database file'), 'stats.timezone': t('Time zone'),
     'direct.email': t('Email'), 'direct.password': t('Board data source password'), 'direct.board_id': t('Board ID'),
     'direct.board_ws_url': t('Board WebSocket URL'), 'direct.board_manager_url': t('Board manager URL'),
-    'audio.dir': t('Sounds directory'), 'audio.profile': t('Voice Profile'),
+    'audio.dir': t('Sounds directory'),
     'caller.enabled': t('Caller enabled'), 'caller.per_dart': t('Call every dart'),
     'caller.turn_total': t('Call turn total'), 'caller.checkout_limit': t('Repeat same Checkout limit'),
     'caller.announce_change': t('Call player change'), 'caller.call_player': t('Call player names'),
@@ -487,14 +304,6 @@
       banner = { kind: 'ok', text: $pendingRestart.length ? t('Saved.') : t('Saved. Changes applied immediately.') };
     }
     setTimeout(() => { banner = null; }, 8000);
-  }
-
-  async function regenerateVoicepack() {
-    if (voicepackForce && !await confirmDialog(t('Regenerate the ENTIRE voice pack? This can take several minutes.'))) return;
-    const res = await api('POST', '/api/voicepack/generate', { force: voicepackForce, pack: vpPack || null })
-      .then(() => ({}))
-      .catch((err) => ({ error: String(err) }));
-    if (res && res.error) alertDialog(t('Could not start: {error}', { error: t(res.error) }));
   }
 
   async function startDemo(mode) {
@@ -684,15 +493,6 @@
   }
 
   let devDemo = $derived($gameState.dev_demo);
-  let vp = $derived($gameState.voicepack_generation);
-  let vpText = $derived.by(() => {
-    const s = vp;
-    if (!s) return '';
-    if (s.running) return t('Generating… {done} / {total} ({skipped} skipped)', { done: s.done + s.skipped, total: s.total, skipped: s.skipped });
-    if (s.error) return t('Failed: {error}', { error: s.error });
-    if (s.total) return t('Done — {done} generated, {skipped} skipped.', { done: s.done, skipped: s.skipped });
-    return '';
-  });
 </script>
 <PageHeader title={t('Settings')} />
 
@@ -837,34 +637,12 @@
     {#if audioTab === 'caller'}
       <div class="settings-section">
         <div class="settings-section-title">{t('Voice pack')}</div>
-        {#if vpPacks.length}
-          <div class="settings-row">
-            <label for="sVpPackGen">{t('Pack')}</label>
-            <select id="sVpPackGen" bind:value={vpPack} onchange={onVpPackChange}>
-              {#each vpPacks as pk (pk.name)}
-                <option value={pk.name}>{pk.name} ({pk.voice})</option>
-              {/each}
-            </select>
-          </div>
-        {/if}
-        <div class="settings-row"><label for="sVoicepackForce">{t('Force full regeneration')}</label><input type="checkbox" id="sVoicepackForce" bind:checked={voicepackForce}></div>
-        <button type="button" class="btn btn-add" style="width:100%" onclick={regenerateVoicepack} disabled={vp?.running || !vpPack}>{t('Regenerate voice pack')}</button>
-        <p class="note">{t('Generates any missing sound files for the voice-pack')}</p>
-        <div class="voicepack-progress">{vpText}</div>
+        <VoicePackChoice />
       </div>
 
       <div class="settings-section">
         <div class="settings-section-title">{t('Voice caller')} <span class="badge restart">{t('needs a restart')}</span></div>
         <div class="settings-row"><label for="sAudioDir">{t('Sounds directory')}</label><input type="text" id="sAudioDir" placeholder={t('/path/to/sounds')} bind:value={cfg.audio.dir}></div>
-        <div class="settings-row">
-          <label for="sAudioProfile">{t('Voice Profile')}</label>
-          <select id="sAudioProfile" bind:value={cfg.audio.profile}>
-            <option value="">{t('(own sounds only)')}</option>
-            {#each voicePackProfiles as p}
-              <option value={p}>{p}</option>
-            {/each}
-          </select>
-        </div>
         <div class="settings-row"><label for="sCallerEnabled">{t('Caller enabled')}</label><input type="checkbox" id="sCallerEnabled" bind:checked={cfg.caller.enabled}></div>
         <div class="settings-row"><label for="sCallerPerDart">{t('Call every dart')}</label><input type="checkbox" id="sCallerPerDart" bind:checked={cfg.caller.per_dart}></div>
         <div class="settings-row"><label for="sCallerMisses">{t('Call a Miss')}</label><input type="checkbox" id="sCallerMisses" bind:checked={cfg.caller.call_misses}></div>
@@ -875,90 +653,6 @@
         <div class="settings-row"><label for="sCallerAmbient">{t('Ambient volume (0 = off)')}</label><input type="number" id="sCallerAmbient" min="0" max="1" step="0.1" bind:value={cfg.caller.ambient_volume}></div>
         <div class="settings-row"><label for="sCallerFun">{t('Fun mode')}</label><input type="checkbox" id="sCallerFun" bind:checked={cfg.caller.fun}></div>
       </div>
-    {:else if audioTab === 'voicepack'}
-      <div class="settings-section">
-        <div class="settings-section-title">{t('Pack')}</div>
-        {#if vpPacks.length}
-          <div class="settings-row">
-            <label for="sVpPack">{t('Pack')}</label>
-            <select id="sVpPack" bind:value={vpPack} onchange={onVpPackChange}>
-              {#each vpPacks as pk (pk.name)}
-                <option value={pk.name}>{pk.name} ({pk.voice})</option>
-              {/each}
-            </select>
-          </div>
-          <p class="note">{vpOwn ? t('Edits your copy {plan}.', { plan: vpPlan }) : t('Edits the plan {plan}. A downloaded pack without a plan file is not listed.', { plan: 'tools/' + vpPlan })}</p>
-        {:else}
-          <p class="note">{t('No voice-pack plan found.')}</p>
-        {/if}
-      </div>
-
-      <div class="settings-section">
-        <div class="settings-section-title">{t('Group')}</div>
-        <div class="settings-row">
-          <label for="sVpGroup">{t('Group')}</label>
-          <select id="sVpGroup" bind:value={vpSelectedGroup} onchange={onVpGroupChange}>
-            {#each vpGroups as g (g.name)}
-              <option value={g.name}>{g.name}{g.is_range ? ' ' + t('(numbers)') : ''}</option>
-            {/each}
-          </select>
-        </div>
-      </div>
-
-      <div class="settings-section">
-        <div class="vp-views">
-          <button type="button" class="tab-chip" class:active={vpView === 'entries'} onclick={() => (vpView = 'entries')}>{t('Entries')}</button>
-          <button type="button" class="tab-chip" class:active={vpView === 'record'} onclick={() => (vpView = 'record')}>{t('Record')}</button>
-        </div>
-      </div>
-
-      {#if vpView === 'record'}
-        <VoicePackRecording pack={vpPack} group={vpSelectedGroup} onpackcreated={onVpPackCreated} />
-      {:else}
-      <div class="settings-section">
-        <div class="settings-section-title">{t('Add / edit entry')}</div>
-        <p class="note">{t('Key: a player-roster name, a phrase key, or a number (for a numbers group). Add one or more variant texts — spelled however makes the voice say it right — preview each, then save. Saving (re)writes the .mp3 file(s) for this key and updates the plan; an existing key with the same name is replaced entirely.')}</p>
-        <div class="settings-row">
-          <label for="sVpKey">{t('Key')}</label>
-          <input type="text" id="sVpKey" bind:value={vpFormKey} placeholder={t('e.g. peter, close, 21')}>
-        </div>
-        {#each vpFormVariants as _, i}
-          <div class="vp-variant-row">
-            <input type="text" bind:value={vpFormVariants[i]} placeholder={t('variant text')}>
-            <button type="button" class="btn-icon" onclick={() => previewVpVariant(vpFormVariants[i])}>▶</button>
-            <button type="button" class="btn-icon remove" onclick={() => removeVpVariantRow(i)}>×</button>
-          </div>
-        {/each}
-        <button type="button" class="btn btn-add" onclick={addVpVariantRow}>{t('+ Add variant')}</button>
-        <button type="button" class="btn btn-add" style="width:100%; margin-top:0.5rem"
-                onclick={saveVpEntry} disabled={vpSaving}>{vpSaving ? t('Saving…') : t('💾 Save entry')}</button>
-      </div>
-
-      <div class="settings-section">
-        <div class="settings-section-title">{t('Existing entries')}{vpEntriesLoading ? ' — ' + t('Loading…') : ''}</div>
-        {#if !vpEntries.length && !vpEntriesLoading}
-          <p class="note">{t('No entries generated yet in this group.')}</p>
-        {/if}
-        {#each vpEntries as entry (entry.key)}
-          <div class="vp-entry">
-            <div class="vp-entry-header">
-              <span class="vp-entry-key">{entry.key}</span>
-              <button type="button" class="btn-icon" onclick={() => editVpEntry(entry)}>{t('Edit')}</button>
-            </div>
-            {#each entry.variants as v (v.index)}
-              <div class="vp-variant-row">
-                <span class="vp-variant-text">{v.text}</span>
-                <button type="button" class="btn-icon" disabled={!v.has_file}
-                        title={v.has_file ? t('Play variant') : t('Not generated yet')}
-                        onclick={() => playVpFile(v.filename)}>▶</button>
-                <button type="button" class="btn-icon remove" title={t('Delete this variant')}
-                        onclick={() => deleteVpVariant(entry.key, v.index)}>×</button>
-              </div>
-            {/each}
-          </div>
-        {/each}
-      </div>
-      {/if}
     {/if}
   {:else if activeTab === 'connections'}
     <div class="settings-section">
@@ -1230,18 +924,6 @@
   .aurora-colors .settings-row { align-items: start; }
   .aurora-colors .settings-row label { padding-top: 0.5rem; }
   .voicepack-progress { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
-  .vp-views { display: flex; gap: 0.5rem; }
-  .vp-entry { border-bottom: 1px solid var(--glass-border); padding: 0.6rem 0; }
-  .vp-entry:last-child { border-bottom: none; }
-  .vp-entry-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.3rem; }
-  .vp-entry-key { font-weight: 600; font-size: 0.9rem; }
-  .vp-variant-row { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; }
-  .vp-variant-row input[type="text"] {
-    flex: 1; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--glass-border); color: var(--text);
-    border-radius: 10px; padding: 0.45rem 0.75rem; font-size: 0.9rem; font-family: inherit;
-  }
-  .vp-variant-row input:focus { outline: none; border-color: var(--accent); }
-  .vp-variant-text { flex: 1; font-size: 0.85rem; }
   .btn-icon {
     background: var(--glass); border: 1px solid var(--glass-border); color: var(--text);
     border-radius: 10px; padding: 0.3rem 0.7rem; font-size: 0.8rem; cursor: pointer; font-family: inherit;
@@ -1249,5 +931,4 @@
   }
   .btn-icon:hover { border-color: var(--accent); color: var(--accent); }
   .btn-icon:disabled { opacity: 0.35; cursor: not-allowed; }
-  .btn-icon.remove:hover { border-color: var(--red); color: var(--red); }
 </style>

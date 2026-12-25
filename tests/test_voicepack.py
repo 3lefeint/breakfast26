@@ -1,4 +1,4 @@
-from breakfast.voicepack import list_profiles, search_dirs
+from breakfast.voicepack import list_profiles, profile_name, search_dirs
 
 
 class TestSearchDirs:
@@ -25,3 +25,13 @@ class TestListProfiles:
         (base / "a-voice").mkdir()
         (base / "stray.mp3").write_bytes(b"")
         assert list_profiles(str(tmp_path)) == ["a-voice", "b-voice"]
+
+    def test_the_packs_of_breakfast_cloud_are_not_listed(self, tmp_path):
+        for name in ("cloud-" + "a" * 32, ".cloud-" + "b" * 32, "ryan"):
+            (tmp_path / "profiles" / name).mkdir(parents=True)
+        assert list_profiles(str(tmp_path)) == ["ryan"]
+
+
+def test_the_profile_name_of_a_plan():
+    assert profile_name({"voice": "de-CH-LeniNeural"}) == "leni"
+    assert profile_name({"voice": "de-CH-LeniNeural", "profile": "own"}) == "own"

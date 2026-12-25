@@ -78,7 +78,7 @@ A handful of keys are tried in order, first match wins:
 | Leg won | `gameshot_l{n}_n` (e.g. `gameshot_l3_n`, a real-life "game shot, leg 3" style recording) → `gameshot` + `leg_{n}` played back to back |
 | Bogey-number ambient | `ambient_bogey_number_{n}` → `ambient_bogey_number` |
 | Ambient lifecycle calls | `ambient_{event}_{player}` → `ambient_{event}` (e.g. `ambient_matchon_dave` → `ambient_matchon`) |
-| Player name | lowercased player name (e.g. `dave.mp3`) → `player{N}.mp3` (generic seat-number fallback) |
+| Player name | the name spoken in the account of the player or a sound assigned to him → `unknown_player`, see [Names of players](#names-of-players) |
 
 ## Call-key reference
 
@@ -92,7 +92,7 @@ missing, that specific call is skipped — everything else keeps working.
 |---|---|---|
 | `matchon` (→ `gameon`) | A new match starts | Recommended |
 | `gameon` | A new leg starts (not the first one) | Optional |
-| `<player name>` (lowercase) / `player{N}` | Whenever a player is announced (match start, leg won, checkout call, player change) | Optional |
+| `<player name>` ([no file of the pack](#names-of-players)) | Whenever a player is announced (match start, leg won, checkout call, player change) | Optional |
 | `matchshot` (→ `gameshot`) | The match is won | Recommended |
 | `gameshot_l{n}_n` / `gameshot` + `leg_{n}` | A leg is won (not the match) | Recommended |
 | `matchcancel` | The match ends without a winner (aborted) | Optional |
@@ -211,7 +211,7 @@ There is no call per dart. Undo and a corrected total make no calls.
 The calls follow the darts as they land, there is one group of calls per dart that did something and
 none for a dart that did not. Before the game only the first dart of a visit counts and is called at once. Undo and a corrected last turn make no calls.
 
-## Recording your own pack
+## Making a pack by hand
 
 You don't need full coverage to get started — missing keys are just
 skipped, so build up gradually:
@@ -219,11 +219,10 @@ skipped, so build up gradually:
 1. **Pick where it goes.** Your own recordings can live directly in
    `<audio dir>` (always active, no config needed), or under
    `<audio dir>/profiles/<some-name>/` if you want to keep them as a
-   selectable pack alongside the generated ones (`[audio] profile =
-   "<some-name>"` in `config.toml`, or the Voice-pack field in the
-   Settings tab).
+   selectable pack alongside the generated ones (Settings → Audio & Voice →
+   Caller, or `[audio] profile = "<some-name>"` in `config.toml`).
 2. **Start with the lifecycle set** (`matchon`, `gameshot`, `busted`,
-   your own name(s) or `player1`/`player2`/...) — this alone makes every
+   `unknown_player`) — this alone makes every
    game recognizably "called."
 3. **Add score files `0.mp3`..`180.mp3`** for per-dart/turn-total calls —
    the biggest chunk of files, but they're just spoken numbers and are
@@ -254,25 +253,21 @@ pip install edge-tts        # plus ffmpeg on the PATH
 python tools/generate_voicepack.py tools/voicepack_ryan.toml --out <audio dir>/profiles/ryan
 ```
 
-The names of your players do not go into the plan, which git tracks. Keep them in
-`data/voicepack/<pack>.toml` (next to `config.toml`, for example `data/voicepack/ryan.toml`), with one
-block per person in the format of the plan's "Player names" group:
+Settings → Audio & Voice → Caller does the same with a click: choose the pack and Breakfast makes its files, and fills in missing ones
+by itself every 10 minutes (`[audio] auto_generate_minutes`, `0` switches it off).
 
-```toml
-[group.keys.anna]
-variants = ["Anna", "Annie"]
-```
+A pack from another source (for example one of the darts-caller project) works too, if you put its files under
+`<audio dir>/profiles/<name>/` named as the call keys, or import them into a pack in the portal of Breakfast Cloud.
 
-The generator reads that file on its own (or the one given with `--overlay`), and the Voice Pack tab saves
-a name there when you add one in the "Player names" group. A name without a file plays `unknown_player`
-instead.
+## Packs from Breakfast Cloud
 
-In a circle of friends the entries of a player follow him to the installations that know him, the latest change
-wins; only the text travels, each installation makes the voice files itself. Breakfast also generates the missing
-voice files by itself every 10 minutes (`[audio] auto_generate_minutes`, `0` switches it off), so a new entry gets
-its files without a click, and it plays them without a restart.
+Packs with your own texts and recordings are made in the portal of Breakfast Cloud, under Scenes, Voice packs: record the calls in
+the browser one after the other, change a text and have it spoken by a computer voice, or import the files of an existing pack. A
+paired installation offers the packs of its account and those shared with it. The chosen one is stored in
+`<audio dir>/profiles/cloud-<id>/`, follows the changes in the portal and plays without the internet.
 
-Then set `[audio] profile = "ryan"`. The Settings → Audio & Voice → Voice Pack tab edits,
-listens to and regenerates single entries of either plan. A pack from another
-source (for example one of the darts-caller project) works too, if you put its
-files under `<audio dir>/profiles/<name>/` named as the call keys.
+## Names of players
+
+A voice pack has no names. A player who has an account at Breakfast Cloud and is linked with it here is called with the name spoken
+there, in the voice of the chosen pack. Sounds of the library can be assigned to any player as well (Players → Name sounds). For
+everybody else `unknown_player` plays.

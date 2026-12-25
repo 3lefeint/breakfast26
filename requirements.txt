@@ -88,8 +88,6 @@ tabulate==0.10.0
     # via edge-tts
 tomli-w==1.2.0
     # via -r requirements.in
-tomlkit==0.15.3
-    # via -r requirements.in
 typing-extensions==4.16.0
     # via
     #   aiohttp
