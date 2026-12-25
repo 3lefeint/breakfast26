@@ -1902,5 +1902,7 @@ export default {
   'Whoever links a player here gets the matches played at this location in his statistics in the portal.': 'Wer hier einen Spieler mit seinem Konto verbindet, bekommt dessen Spiele an diesem Standort in seine Statistik im Portal.',
   'Unlink': 'Trennen',
   'Show code': 'Code anzeigen',
+  'Say the names spoken in the accounts': 'Namen aus den Konten ansagen',
+  'Spoken names loaded: {names}': 'Geladene Namensansagen: {names}',
   'Matches sent: {sent}, waiting: {pending}': 'Gesendete Spiele: {sent}, wartend: {pending}',
 };

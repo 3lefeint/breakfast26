@@ -1,0 +1,113 @@
+"""The spoken names of the players with an account at Breakfast Cloud.
+
+Whoever has an account can have his own name spoken there and picks one of several takes. This installation loads the clips of
+the players that are linked here, in the voice of its voice pack, and says them instead of the name of the pack. Sounds that
+were assigned to a player here still play. The clips stay here, so they play without the internet; `cloud_names.json` next to
+`config.toml` holds which one belongs to whom.
+"""
+
+import base64
+import json
+import logging
+import os
+import re
+import threading
+from pathlib import Path
+from urllib.parse import quote
+
+from .locations import LocationError
+
+log = logging.getLogger(__name__)
+
+STORE = "cloud_names.json"
+SUBDIR = "cloud_names"               # below the sound folder
+CLIP = re.compile(r"[0-9a-f]{32}")
+REFUSED = {400, 404}                 # the clip is gone, a retry does not help
+
+
+class CloudNames:
+    def __init__(self, locations, config_path, folder, pack):
+        """*folder*: where the clips are stored. *pack*: the active voice pack, None without one."""
+        self._locations, self._folder, self._pack = locations, Path(folder), pack
+        self.path = Path(config_path).parent / STORE
+        self._lock = threading.RLock()
+        self._state = self._load()
+
+    def _load(self) -> dict:
+        """{"enabled", "pack", "names": {player: clip id}}"""
+        try:
+            state = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            state = {}
+        return {"enabled": state.get("enabled", True), "pack": state.get("pack"), "names": state.get("names", {})}
+
+    def _save(self, **changes):
+        state = {**self._state, **changes}
+        if state == self._state:
+            return
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state))
+        os.replace(tmp, self.path)
+        self._state = state
+
+    def file_of(self, name: str) -> str | None:
+        """The file that says the player *name* (stored form), None when there is none for the active voice pack."""
+        state = self._state
+        clip = state["names"].get(name) if state["enabled"] and state["pack"] == self._pack else None
+        return f"{clip}.mp3" if clip else None
+
+    def status(self) -> dict:
+        names = self._state["names"] if self._state["pack"] == self._pack else {}
+        return {"enabled": self._state["enabled"], "players": sorted(names)}
+
+    def set_enabled(self, enabled: bool) -> dict:
+        with self._lock:
+            self._save(enabled=bool(enabled))
+        return self.status()
+
+    def sync(self):
+        """One round: ask for the clips of the linked players, load what is missing, drop what is not used any more. A failure is
+        logged and tried again in the next round."""
+        if not self._pack or not self._locations.status()["registered"]:
+            return
+        with self._lock:
+            try:
+                answer = self._locations.call("GET", f"/account/names/{quote(self._pack, safe='')}")
+                names = {}
+                for entry in answer["names"]:
+                    clip = entry["clip"]
+                    if CLIP.fullmatch(clip) and self._fetch(clip):
+                        names[entry["player"]] = clip
+                self._save(pack=self._pack, names=names)
+                self._tidy(names)
+            except LocationError as e:
+                if e.status not in (400, 403, 404, 429, 503):       # 404 and 503: a server without spoken names
+                    log.warning("CloudNames: the spoken names are not loaded: %s", e)
+            except Exception:                # never reaches the games
+                log.exception("CloudNames: the spoken names are not loaded")
+
+    def _fetch(self, clip: str) -> bool:
+        path = self._folder / f"{clip}.mp3"
+        if path.is_file():
+            return True
+        try:
+            data = base64.b64decode(self._locations.call("GET", f"/account/names/clips/{clip}")["data"])
+        except LocationError as e:
+            if e.status not in REFUSED:
+                raise
+            log.warning("CloudNames: the clip %s is not there: %s", clip, e)
+            return False
+        self._folder.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+        log.info("CloudNames: a spoken name was loaded (%d bytes)", len(data))
+        return True
+
+    def _tidy(self, names: dict):
+        if not self._folder.is_dir():
+            return
+        used = {f"{clip}.mp3" for clip in names.values()}
+        for path in self._folder.glob("*.mp3"):
+            if path.name not in used and CLIP.fullmatch(path.stem):
+                path.unlink(missing_ok=True)
