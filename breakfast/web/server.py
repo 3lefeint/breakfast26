@@ -178,7 +178,7 @@ def wire(game_state, elim_ctrl,
             _cloud_packs = cloud_packs_mod.CloudPacks(_locations, config_path, audio_dir, active=_active_profile,
                                                       on_loaded=_use_voice_pack, on_change=push)
             audio_engine.library_dirs.append(str(clips))
-            audio_engine.name_clip = _cloud_names.file_of
+            audio_engine.name_clips = _cloud_names.files_of
         _circle = circle_sync_mod.CircleSync(_stats_db, _locations, config_path, __version__,
                                              busy=_a_game_is_running, shared=_shared, account_scenes=_cloud_scenes, account_matches=_cloud_matches,
                                              account_names=_cloud_names, account_packs=_cloud_packs)

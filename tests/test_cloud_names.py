@@ -28,7 +28,7 @@ class Cloud:
             if clip not in self.clips:
                 raise LocationError("unknown clip", 404)
             return {"data": base64.b64encode(self.clips[clip]).decode()}
-        return {"names": [{"player": p, "clip": c} for p, c in self.names.items()], "waiting": self.waiting} if path == "/account/names/ryan" else {"names": []}
+        return {"names": [{"player": p, "clip": c} for p, clips in self.names.items() for c in ([clips] if isinstance(clips, str) else clips)], "waiting": self.waiting} if path == "/account/names/ryan" else {"names": []}
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def played(engine, name, times=40):
 
 def test_only_the_clip_says_the_name(make, engine):
     names = make()
-    engine.name_clip = names.file_of
+    engine.name_clips = names.files_of
     assert played(engine, "beat") == set()               # beat.mp3 of the voice pack is no name call
     names.sync()
     assert played(engine, "beat") == {f"{A}.mp3"}
@@ -70,9 +70,26 @@ def test_only_the_clip_says_the_name(make, engine):
     assert played(engine, "beat") == {f"{A}.mp3", "own.mp3"}
 
 
+def test_every_file_of_a_player_plays(make, engine, cloud, tmp_path):
+    cloud.names = {"beat": [A, B], "urs": B}
+    names = make()
+    engine.name_clips = names.files_of
+    names.sync()
+    assert played(engine, "beat") == {f"{A}.mp3", f"{B}.mp3"}
+    assert make().files_of("beat") == [f"{A}.mp3", f"{B}.mp3"]                      # over a restart
+    cloud.names = {"urs": B}
+    names.sync()
+    assert played(engine, "beat") == set() and [p.name for p in (tmp_path / "clips").iterdir()] == [f"{B}.mp3"]
+
+
+def test_the_file_of_an_older_version_is_read(make, tmp_path):
+    (tmp_path / "cloud_names.json").write_text('{"enabled": true, "pack": "ryan", "names": {"beat": "%s"}}' % A)
+    assert make().files_of("beat") == [f"{A}.mp3"]
+
+
 def test_a_player_without_a_name_in_the_voice_pack_has_audio_with_a_clip(make, engine, cloud):
     names = make()
-    engine.name_clip = names.file_of
+    engine.name_clips = names.files_of
     cloud.names = {"vreni": B}
     assert not engine.has_name_audio("vreni") and engine.play_name("vreni") is False
     names.sync()
@@ -89,7 +106,7 @@ def test_the_clips_are_loaded_once_and_dropped_when_nobody_uses_them(make, cloud
     assert [p.name for p in (tmp_path / "clips").iterdir()] == [f"{B}.mp3"]
     cloud.names = {}
     names.sync()
-    assert names.file_of("beat") is None and not list((tmp_path / "clips").iterdir())
+    assert names.files_of("beat") == [] and not list((tmp_path / "clips").iterdir())
 
 
 def test_the_names_stay_without_the_server_and_over_a_restart(make, cloud):
@@ -97,15 +114,15 @@ def test_the_names_stay_without_the_server_and_over_a_restart(make, cloud):
     cloud.error = LocationError("not reachable")
     names = make()
     names.sync()
-    assert names.file_of("beat") == f"{A}.mp3"
+    assert names.files_of("beat") == [f"{A}.mp3"]
 
 
 def test_another_voice_pack_does_not_take_the_clips(make):
     make().sync()
     leni = make("leni")
-    assert leni.file_of("beat") is None and leni.status()["players"] == []
+    assert leni.files_of("beat") == [] and leni.status()["players"] == []
     leni.sync()
-    assert leni.file_of("beat") is None
+    assert leni.files_of("beat") == []
 
 
 def test_without_a_voice_pack_nothing_is_asked(make, cloud):
@@ -122,7 +139,7 @@ def test_a_clip_the_server_does_not_have_is_left_out(make, cloud):
 
 def test_switched_off_no_clip_plays(make, engine):
     names = make()
-    engine.name_clip = names.file_of
+    engine.name_clips = names.files_of
     names.sync()
     assert names.set_enabled(False) == {"enabled": False, "players": ["beat"]}
     assert played(engine, "beat") == set()
@@ -132,13 +149,13 @@ def test_switched_off_no_clip_plays(make, engine):
 def test_the_names_follow_the_voice_pack_that_is_chosen(make, cloud):
     names = make("leni")
     names.sync()
-    assert names.file_of("beat") is None
+    assert names.files_of("beat") == []
     names.use("ryan")
-    assert names.file_of("beat") is None
+    assert names.files_of("beat") == []
     names.sync()
-    assert names.file_of("beat") == f"{A}.mp3"
+    assert names.files_of("beat") == [f"{A}.mp3"]
     names.use(None)
-    assert names.file_of("beat") is None
+    assert names.files_of("beat") == []
 
 
 def test_names_the_server_still_speaks_are_asked_for_again_soon(make, cloud):

@@ -39,8 +39,8 @@ class AudioEngine:
         self.library_dirs = list(library_dirs)
         # Name -> the library files assigned to that player, wired by the stats database; None without one.
         self.player_sounds = None
-        # Name -> the file that says it, from the account of the player at Breakfast Cloud; None without one.
-        self.name_clip = None
+        # Name -> the files that say it, from the account of the player at Breakfast Cloud; None without one.
+        self.name_clips = None
         self._broadcast = broadcast
         self._cache = {}
         self._batch_local = threading.local()
@@ -100,22 +100,20 @@ class AudioEngine:
         return [f for f in assigned if self.resolve(f)]
 
     def play_name(self, name, **kwargs):
-        """Say a player: one file at random out of the clip of the name from his account and the sounds assigned to him, all
+        """Say a player: one file at random out of the clips of the name from his account and the sounds assigned to him, all
         equally likely. Returns False when there is none, the caller then plays `unknown_player`. A voice pack has no names of
         players. *name* is the stored (lower case) name."""
-        clip = self._clip_of(name)
-        pool = self.name_files(name) + ([clip] if clip else [])
+        pool = self.name_files(name) + self._clips_of(name)
         if not pool:
             return False
         return self.play_file(random.choice(pool), **{k: v for k, v in kwargs.items() if k in ("volume", "channel")})
 
-    def _clip_of(self, name):
-        file = self.name_clip(name) if self.name_clip else None
-        return file if file and self.resolve(file) else None
+    def _clips_of(self, name):
+        return [f for f in self.name_clips(name) if self.resolve(f)] if self.name_clips else []
 
     def has_name_audio(self, name):
         """True if a player has a name call: an assigned sound or a clip of his account."""
-        return bool(self.name_files(name) or self._clip_of(name))
+        return bool(self.name_files(name) or self._clips_of(name))
 
     def variants(self, name):
         """The file names of every variant of a key, empty when there is none."""
