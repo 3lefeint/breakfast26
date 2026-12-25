@@ -420,6 +420,12 @@ class Locations:
         self._registered()
         return self._code({"player": player})
 
+    def join_code(self, players):
+        """The page on which somebody becomes a player here with the own account, as an address and a QR code, and for how long it is
+        shown. *players*: the names that exist here, nobody gets one of them."""
+        data = self.call("POST", "/account/join", {"players": players})
+        return {"url": data["url"], "qr": qr_svg(data["url"]), "renew_in_s": data.get("renew_in_s", 600)}
+
     def _code(self, body=None):
         data = self.call("POST", "/pairings", body)
         log.info("Locations: pairing code created")

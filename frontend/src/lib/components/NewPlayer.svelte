@@ -1,9 +1,11 @@
 <script>
   import { alertDialog } from '../confirm.js';
   import { t } from '../i18n.js';
-  // Creates a new player and hands the name to the setup page, which puts it into its game.
+  // Creates a new player and hands the name to the setup page, which puts it into its game. Beside it the QR code with which a person joins
+  // with the own account.
   import { apiJson } from '../api.js';
   import { storedName } from '../util.js';
+  import JoinByPhone from './JoinByPhone.svelte';
 
   let { onadded } = $props();
   let name = $state('');
@@ -22,6 +24,7 @@
   <input class="text-input" placeholder={t('New player')} bind:value={name} onkeydown={(e) => e.key === 'Enter' && add()}>
   <button type="button" class="btn-small" onclick={add}>{t('Add player')}</button>
 </div>
+<JoinByPhone {onadded} />
 
 <style>
   .add-row { display: flex; gap: 0.5rem; max-width: 34rem; margin-top: 0.7rem; }

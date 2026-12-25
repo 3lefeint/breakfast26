@@ -13,6 +13,7 @@ from breakfast.web import server
 
 class Cloud:
     def __init__(self):
+        self.joins, self.names = 0, None
         self.relay, self.links, self.matches, self.puts, self.codes, self.error = "https://one", ["beat"], {}, 0, [], None
 
     def status(self):
@@ -25,6 +26,12 @@ class Cloud:
     def player_code(self, player):
         self.codes.append(player)
         return {"code": "ABCD-EFGH"}
+
+    def join_code(self, players):
+        if self.error:
+            raise self.error
+        self.joins, self.names = self.joins + 1, players
+        return {"url": f"https://one/#/play/{self.joins}", "qr": "<svg/>", "renew_in_s": 600}
 
     def call(self, method, path, body=None):
         if self.error:
@@ -207,6 +214,45 @@ def test_the_routes_link_a_known_player_with_the_pin_and_a_new_one_without(db, c
     assert client.post("/api/cloud/players/unlink", json={"player": "ueli", "pin": "0"}).json() == {"error": "wrong PIN"}
     assert [p["name"] for p in client.post("/api/cloud/players/unlink", json={"player": "ueli", "pin": "1234"}).json()["linked"]] == ["beat"]
     assert client.post("/api/cloud/matches/sync").json()["ok"]
+
+
+def test_who_joins_with_the_code_of_the_player_selection_is_a_player_here(db, cloud, sync, monkeypatch):
+    pushed = []
+    monkeypatch.setattr(server, "_locations", cloud)
+    monkeypatch.setattr(server, "_cloud_matches", sync)
+    monkeypatch.setattr(server, "push", lambda: pushed.append(True))
+    db.upsert_player("beat")
+    db.upsert_player("sepp", hidden=True)
+    client = TestClient(server.app)
+    look = lambda: client.get("/api/cloud/join").json()
+    assert look() == {"available": True, "url": "https://one/#/play/1", "qr": "<svg/>", "linked": ["beat"]}
+    assert cloud.names == ["beat", "sepp"] and not pushed
+    cloud.links.append("vreni")
+    assert look()["linked"] == ["beat"]                          # asked a moment ago
+    cloud.now += 5
+    answer = look()
+    assert answer["linked"] == ["beat", "vreni"] and pushed == [True] and "vreni" in db.list_players()
+    assert answer["url"].endswith("/2") and "vreni" in cloud.names       # the next one cannot take the name
+    cloud.now += 5
+    assert look()["url"].endswith("/2")
+    cloud.now += 600
+    assert look()["url"].endswith("/3")
+
+
+@pytest.mark.parametrize("status,answer", [(403, {"available": False}), (404, {"available": False}), (0, {"available": False, "error": "no"})])
+def test_without_an_account_there_is_no_code(db, cloud, sync, monkeypatch, status, answer):
+    monkeypatch.setattr(server, "_locations", cloud)
+    monkeypatch.setattr(server, "_cloud_matches", sync)
+    cloud.error = LocationError("no", status)
+    assert TestClient(server.app).get("/api/cloud/join").json() == answer
+
+
+def test_a_round_tells_about_who_joined(db, cloud, tmp_path):
+    told = []
+    sync = CloudMatches(db, cloud, tmp_path / "config.toml", now=lambda: cloud.now, on_players=lambda: told.append(True))
+    sync.sync()
+    sync.sync()
+    assert told == [True] and db.list_players() == ["beat"]
 
 
 def test_the_matches_go_again_after_nobody_had_an_account_here(db, cloud, sync):

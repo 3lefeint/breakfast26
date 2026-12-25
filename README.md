@@ -378,6 +378,10 @@ Breakfast, can be switched on and off and tested there, play without the interne
 scenes into the account* puts the scenes of the installation into the account, where they are edited from then on. Scenes
 shared with the circle and the standard scenes stay in the installation.
 
+A paired installation shows a QR code beside every player selection. A person who scans it with the phone picks a name in the
+own account, or makes the account there, and is a player here and in the game that is being set up. No PIN is needed, a name
+that exists here already is not given away.
+
 *Players with an account* in the same place links a player with the account of a person: choose the player (this asks for the
 PIN) or type a new name, and let the person scan the code and confirm it in the portal. All finished matches played here,
 the old ones too, then go to the server, which shows each person the statistics of the own matches at every location. The
