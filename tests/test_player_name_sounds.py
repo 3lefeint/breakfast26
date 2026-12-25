@@ -75,7 +75,7 @@ class TestStored:
 class TestPlayName:
     def test_assigned_sounds_and_the_clip_of_the_account_share_one_pool(self, db, engine):
         db.set_player_sounds("ana", ["ana-1.mp3", "ana-2.mp3"])
-        engine.name_clip = {"ana": "clip.mp3"}.get
+        engine.name_clips = lambda name: {"ana": ["clip.mp3"]}.get(name, [])
         for _ in range(120):
             engine.play_name("ana")
         files = [m["file"] for m in engine.sent]
@@ -159,7 +159,7 @@ class TestScenes:
     def test_the_player_of_a_call_step_picks_from_the_clip_and_the_assigned_sounds(self, db, engine):
         from breakfast.scenes import SceneEngine
         db.set_player_sounds("ana", ["ana-2.mp3"])
-        engine.name_clip = {"ana": "clip.mp3"}.get
+        engine.name_clips = lambda name: {"ana": ["clip.mp3"]}.get(name, [])
         scenes = SceneEngine(None, audio=engine)
         for _ in range(40):
             assert scenes._call("{player}", {"player": "ANA"}) is True

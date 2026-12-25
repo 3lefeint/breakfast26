@@ -10,7 +10,7 @@
 - A paired installation loads the scenes of its account with their sounds as read-only copies, and can bring its own scenes into the account (Settings, Connections, Breakfast Cloud); it asks for that right after the pairing.
 - A player whose account was deleted shows as "Deleted player" with a short id.
 - The standard scenes changed in the account are loaded too, and those changed at the installation can be brought in.
-- A player with an account is called with the spoken name of the account in the voice of the active voice pack (Settings, Connections, Breakfast Cloud); sounds assigned to the player still play.
+- A player with an account is called with the spoken name of the account in the voice of the active voice pack (Settings, Connections, Breakfast Cloud); sounds assigned to the player still play. A voice pack of the portal can have files of its own for the name, any one of them plays.
 - A paired installation offers the voice packs of its account and those shared with it, loads the chosen one, keeps it up to date and plays it without the internet.
 
 ### Changed

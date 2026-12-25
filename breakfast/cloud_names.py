@@ -1,8 +1,8 @@
 """The spoken names of the players with an account at Breakfast Cloud.
 
 Whoever has an account can have his own name spoken there and picks one of several takes. This installation loads the clips of
-the players that are linked here, in the voice of its voice pack. Sounds that were assigned to a player here play as well. The clips stay here, so they play without the internet; `cloud_names.json` next to
-`config.toml` holds which one belongs to whom.
+the players that are linked here, in the voice of its voice pack; a voice pack can have several files for a player, any one of them plays. Sounds that were assigned to a player here play as well. The clips stay here, so they play without the internet; `cloud_names.json` next to
+`config.toml` holds which ones belong to whom.
 """
 
 import base64
@@ -39,12 +39,13 @@ class CloudNames:
         self._pack = pack
 
     def _load(self) -> dict:
-        """{"enabled", "pack", "names": {player: clip id}}"""
+        """{"enabled", "pack", "names": {player: [clip id, ...]}}; an older file has one id per player."""
         try:
             state = json.loads(self.path.read_text())
         except (OSError, ValueError):
             state = {}
-        return {"enabled": state.get("enabled", True), "pack": state.get("pack"), "names": state.get("names", {})}
+        names = {player: [clips] if isinstance(clips, str) else clips for player, clips in state.get("names", {}).items()}
+        return {"enabled": state.get("enabled", True), "pack": state.get("pack"), "names": names}
 
     def _save(self, **changes):
         state = {**self._state, **changes}
@@ -55,11 +56,11 @@ class CloudNames:
         os.replace(tmp, self.path)
         self._state = state
 
-    def file_of(self, name: str) -> str | None:
-        """The file that says the player *name* (stored form), None when there is none for the active voice pack."""
+    def files_of(self, name: str) -> list[str]:
+        """The files that say the player *name* (stored form), empty when there are none for the active voice pack."""
         state = self._state
-        clip = state["names"].get(name) if state["enabled"] and state["pack"] == self._pack else None
-        return f"{clip}.mp3" if clip else None
+        clips = state["names"].get(name, []) if state["enabled"] and state["pack"] == self._pack else []
+        return [f"{clip}.mp3" for clip in clips]
 
     def status(self) -> dict:
         names = self._state["names"] if self._state["pack"] == self._pack else {}
@@ -84,7 +85,7 @@ class CloudNames:
                 for entry in answer["names"]:
                     clip = entry["clip"]
                     if CLIP.fullmatch(clip) and self._fetch(clip):
-                        names[entry["player"]] = clip
+                        names.setdefault(entry["player"], []).append(clip)
                 self._save(pack=pack, names=names)
                 self._tidy(names)
                 self.more = bool(answer.get("waiting"))
@@ -115,7 +116,7 @@ class CloudNames:
     def _tidy(self, names: dict):
         if not self._folder.is_dir():
             return
-        used = {f"{clip}.mp3" for clip in names.values()}
+        used = {f"{clip}.mp3" for clips in names.values() for clip in clips}
         for path in self._folder.glob("*.mp3"):
             if path.name not in used and CLIP.fullmatch(path.stem):
                 path.unlink(missing_ok=True)
