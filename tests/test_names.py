@@ -6,7 +6,6 @@ import pytest
 from starlette.testclient import TestClient
 
 from breakfast import names
-from breakfast import voicepack_overlay as vo
 from breakfast.field_training import FieldTrainingController
 from breakfast.stats import StatsDB, StatsTracker
 from breakfast.web import server
@@ -160,60 +159,3 @@ def test_a_database_in_lower_case_is_not_touched_again(tmp_path):
     first = sorted(os.listdir(tmp_path))
     StatsDB(str(path))
     assert sorted(os.listdir(tmp_path)) == first
-
-
-# ── the private voice-pack files ──────────────────────────────────────────────
-
-OVERLAY = """# Private player names
-[group.keys]
-[group.keys.Anna]
-variants = ["Anna", "Annie"]
-
-[group.keys."Bär"]
-variants = ["Bär"]
-
-[group.keys.ben]
-variants = ["Ben"]
-"""
-
-
-def test_the_keys_of_a_private_file_become_lower_case(tmp_path):
-    file = tmp_path / "leni.toml"
-    file.write_text(OVERLAY, encoding="utf-8")
-    assert vo.lowercase_keys(file) == {"Anna": "anna", "Bär": "bär"}
-    entries = vo.read_entries(file)
-    assert set(entries) == {"anna", "bär", "ben"} and entries["anna"]["variants"] == ["Anna", "Annie"]
-    assert file.read_text(encoding="utf-8").startswith("# Private player names")
-    assert vo.lowercase_keys(file) == {}
-    assert vo.lowercase_keys(tmp_path / "none.toml") == {}
-
-
-def test_a_key_with_a_lower_case_twin_is_dropped(tmp_path):
-    file = tmp_path / "leni.toml"
-    file.write_text('[group.keys]\n[group.keys.Ben]\nvariants = ["Upper"]\n[group.keys.ben]\nvariants = ["Lower"]\n')
-    assert vo.lowercase_keys(file) == {"Ben": "ben"}
-    assert vo.read_entries(file) == {"ben": {"variants": ["Lower"]}}
-
-
-def test_the_voice_files_of_renamed_keys_are_renamed(tmp_path):
-    for name in ("Anna.mp3", "Anna+1.mp3", "Annabelle.mp3", "Ben.mp3", "ben.mp3"):
-        (tmp_path / name).write_bytes(b"x")
-    done = vo.rename_sound_files(tmp_path, {"Anna": "anna", "Ben": "ben"})
-    assert sorted(done) == ["anna+1.mp3", "anna.mp3"]
-    assert sorted(os.listdir(tmp_path)) == ["Annabelle.mp3", "Ben.mp3", "anna+1.mp3", "anna.mp3", "ben.mp3"]
-
-
-def test_starting_the_server_changes_the_private_files_and_voice_files(tmp_path):
-    (tmp_path / "voicepack").mkdir()
-    (tmp_path / "voicepack" / "leni.toml").write_text(OVERLAY, encoding="utf-8")
-    profile = tmp_path / "sounds" / "profiles" / "leni"
-    profile.mkdir(parents=True)
-    (profile / "Anna.mp3").write_bytes(b"x")
-    config = tmp_path / "config.toml"
-    config.write_text(f'[audio]\ndir = "{tmp_path / "sounds"}"\n')
-    server.wire(None, None, config_path=str(config))
-    try:
-        assert set(vo.read_entries(tmp_path / "voicepack" / "leni.toml")) == {"anna", "bär", "ben"}
-        assert os.listdir(profile) == ["anna.mp3"]
-    finally:
-        server.wire(None, None)

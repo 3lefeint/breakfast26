@@ -32,13 +32,15 @@ PROFILES_SUBDIR = "profiles"
 ACHIEVEMENTS_SUBDIR = "achievements"
 # The sound library of the scenes: files that are played by name from a scene, not the sound of a key.
 SCENES_SUBDIR = "scenes"
-# The files of a profile folder that were recorded by a person: a list of file names. Generating a pack never overwrites them.
+# The profile folders of the packs that were loaded from Breakfast Cloud (cloud_packs.py): this and the id of the pack.
+CLOUD_PREFIX = "cloud-"
+# A list of the files of a profile folder that were recorded by a person. Generating a pack never overwrites them.
 RECORDED_FILE = "recorded.json"
 
 
 def profile_name(plan) -> str:
-    """The folder name of the profile a plan generates: its own `profile` entry (a plan copied for recordings), else the short
-    name of its voice ("de-CH-LeniNeural" -> "leni")."""
+    """The folder name of the profile a plan generates: its own `profile` entry, else the short name of its voice
+    ("de-CH-LeniNeural" -> "leni")."""
     own = plan.get("profile")
     if isinstance(own, str) and own.strip():
         return own.strip()
@@ -53,14 +55,6 @@ def read_recorded(out_dir) -> set:
     except (OSError, ValueError):
         return set()
     return {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
-
-
-def write_recorded(out_dir, names) -> None:
-    if not names and not os.path.exists(os.path.join(out_dir, RECORDED_FILE)):
-        return
-    os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, RECORDED_FILE), "w", encoding="utf-8") as f:
-        json.dump(sorted(names), f)
 
 
 def search_dirs(audio_dir, profile=None):
@@ -79,9 +73,9 @@ def search_dirs(audio_dir, profile=None):
 
 
 def list_profiles(audio_dir):
-    """Names of installed voice-pack profiles (sorted)."""
+    """Names of the installed voice-pack profiles (sorted), without those loaded from Breakfast Cloud."""
     base = os.path.join(audio_dir, PROFILES_SUBDIR)
     if not os.path.isdir(base):
         return []
     return sorted(d for d in os.listdir(base)
-                  if os.path.isdir(os.path.join(base, d)))
+                  if os.path.isdir(os.path.join(base, d)) and not d.startswith((".", CLOUD_PREFIX)))

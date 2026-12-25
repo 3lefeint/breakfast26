@@ -1,8 +1,7 @@
 """The spoken names of the players with an account at Breakfast Cloud.
 
 Whoever has an account can have his own name spoken there and picks one of several takes. This installation loads the clips of
-the players that are linked here, in the voice of its voice pack, and says them instead of the name of the pack. Sounds that
-were assigned to a player here still play. The clips stay here, so they play without the internet; `cloud_names.json` next to
+the players that are linked here, in the voice of its voice pack. Sounds that were assigned to a player here play as well. The clips stay here, so they play without the internet; `cloud_names.json` next to
 `config.toml` holds which one belongs to whom.
 """
 
@@ -27,11 +26,17 @@ REFUSED = {400, 404}                 # the clip is gone, a retry does not help
 
 class CloudNames:
     def __init__(self, locations, config_path, folder, pack):
-        """*folder*: where the clips are stored. *pack*: the active voice pack, None without one."""
+        """*folder*: where the clips are stored. *pack*: what tells the server the voice: the id of a voice pack made in the
+        portal, or the computer voice of a standard one; None when neither is in use."""
         self._locations, self._folder, self._pack = locations, Path(folder), pack
         self.path = Path(config_path).parent / STORE
         self._lock = threading.RLock()
         self._state = self._load()
+        self.more = False                    # the server is still speaking some of the names
+
+    def use(self, pack):
+        """Another voice pack is in use; the next round loads its names."""
+        self._pack = pack
 
     def _load(self) -> dict:
         """{"enabled", "pack", "names": {player: clip id}}"""
@@ -69,17 +74,20 @@ class CloudNames:
         """One round: ask for the clips of the linked players, load what is missing, drop what is not used any more. A failure is
         logged and tried again in the next round."""
         if not self._pack or not self._locations.status()["registered"]:
+            self.more = False
             return
         with self._lock:
+            pack, self.more = self._pack, False
             try:
-                answer = self._locations.call("GET", f"/account/names/{quote(self._pack, safe='')}")
+                answer = self._locations.call("GET", f"/account/names/{quote(pack, safe='')}")
                 names = {}
                 for entry in answer["names"]:
                     clip = entry["clip"]
                     if CLIP.fullmatch(clip) and self._fetch(clip):
                         names[entry["player"]] = clip
-                self._save(pack=self._pack, names=names)
+                self._save(pack=pack, names=names)
                 self._tidy(names)
+                self.more = bool(answer.get("waiting"))
             except LocationError as e:
                 if e.status not in (400, 403, 404, 429, 503):       # 404 and 503: a server without spoken names
                     log.warning("CloudNames: the spoken names are not loaded: %s", e)

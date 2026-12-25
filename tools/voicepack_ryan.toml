@@ -320,12 +320,7 @@ variants = ["own goal", "that's an own goal"]
 pitch = "-3Hz"
 
 # ─────────────────────────────────────────────────────────────────────────
-# Player names — one entry per PERSON, key = the exact lowercase name they are
-# registered under in the app's player list. `variants` are different
-# spellings/pronunciations of that same person. An English voice reads some
-# of the names oddly: respell a name phonetically here if it does.
-# Real names do not belong into this tracked file: the Voice Pack tab saves them into
-# data/voicepack/ryan.toml, which the generator merges into this group.
+# Players — the names come from the accounts of the players in Breakfast Cloud, a pack has none.
 # ─────────────────────────────────────────────────────────────────────────
 
 [[group]]
@@ -337,8 +332,5 @@ volume = "+0%"
 [group.keys]
 
 [group.keys.unknown_player]
-# Fallback when a registered player's name has no recording.
+# Said for a player whose name nobody can say.
 variants = ["mister x", "dude", "mr white"]
-
-[group.keys.peter]
-variants = ["Peter", "Pete"]

@@ -11,9 +11,7 @@ profile directory (matching the layout `voicepack.py` already expects:
 A `keys.<key>` entry with a `variants` list (instead of `text`) generates
 multiple *variants of the same key* — `<key>.mp3`, `<key>+1.mp3`,
 `<key>+2.mp3`, ... — matching AudioEngine's existing random-pick-a-variant
-convention. Use this for one person called by different nicknames (the
-registered player name / lookup key stays the same; only which recording
-gets played is randomized), not for different people.
+convention.
 
 Requires the `edge-tts` package (not a runtime dependency of Breakfast
 itself — only needed to run this generator) and the `ffmpeg` binary (used
@@ -30,10 +28,8 @@ Usage:
     python tools/generate_voicepack.py tools/voicepack_leni.toml --dry-run
     python tools/generate_voicepack.py tools/voicepack_leni.toml --force
     python tools/generate_voicepack.py tools/voicepack_leni.toml --no-trim
-    python tools/generate_voicepack.py tools/voicepack_leni.toml --overlay data/voicepack/leni.toml
 
-The names of the players are private: the plan's "Player names" group is extended by the entries of
-`data/voicepack/<pack>.toml` (or the file given with --overlay), which git does not track.
+A pack has no names of players, only `unknown_player`.
 """
 
 import argparse
@@ -44,7 +40,7 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # `breakfast` when run as a script
-from breakfast import voicepack, voicepack_overlay  # noqa: E402
+from breakfast import voicepack  # noqa: E402
 
 try:
     import aiohttp
@@ -199,8 +195,6 @@ def main():
     ap.add_argument("--only", help="Only process groups whose name contains this substring")
     ap.add_argument("--force", action="store_true", help="Regenerate files that already exist")
     ap.add_argument("--dry-run", action="store_true", help="Print the resolved plan, generate nothing")
-    ap.add_argument("--overlay", help="Private player-name file to merge into the plan "
-                     "(default: data/voicepack/<voice-name>.toml if it exists)")
     ap.add_argument("--no-trim", action="store_true",
                      help="Skip the ffmpeg silence-trim pass (requires ffmpeg on PATH otherwise)")
     args = ap.parse_args()
@@ -216,14 +210,6 @@ def main():
     # "de-CH-LeniNeural" -> "leni"
     short_name = voicepack.profile_name(plan)
     out_dir = Path(args.out) if args.out else Path("sounds/profiles") / short_name
-
-    overlay = Path(args.overlay) if args.overlay else voicepack_overlay.overlay_path("data", short_name)
-    if args.overlay or overlay.is_file():
-        try:
-            voicepack_overlay.merge_into_plan(plan, voicepack_overlay.read_entries(overlay))
-        except ValueError as e:
-            print(f"Cannot read the player-name file: {e}", file=sys.stderr)
-            sys.exit(1)
 
     asyncio.run(run(plan, out_dir, args.only, args.force, args.dry_run, not args.no_trim,
                     keep=voicepack.read_recorded(out_dir)))

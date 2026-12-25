@@ -40,6 +40,7 @@ from breakfast import tournament as tournament_mod
 from breakfast import circle_sync as circle_sync_mod
 from breakfast import cloud_matches as cloud_matches_mod
 from breakfast import cloud_names as cloud_names_mod
+from breakfast import cloud_packs as cloud_packs_mod
 from breakfast import cloud_scenes as cloud_scenes_mod
 from breakfast import shared_sounds as shared_sounds_mod
 from breakfast import locations as locations_mod
@@ -50,8 +51,6 @@ from breakfast.update_check import UpdateChecker
 from breakfast import frozen, self_update
 from breakfast import voicepack
 from breakfast import streamdeck as streamdeck_mod
-from breakfast import voicepack_editor as ve
-from breakfast import voicepack_overlay as vo
 from breakfast import checkout_routes as co_routes
 from breakfast.checkout_training import RANGES as CHECKOUT_RANGES
 
@@ -87,6 +86,7 @@ _shared = None
 _cloud_scenes = None
 _cloud_matches = None
 _cloud_names = None
+_cloud_packs = None
 _cloud_client = None
 _stats_tracker = None
 _stats_db = None
@@ -134,7 +134,7 @@ def wire(game_state, elim_ctrl,
          wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None):
     global _detection_port, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _cloud_client, _stats_tracker, \
             _stats_db, _mqtt_pub, _config_path, _audio_engine, _board_manager_url, \
-            _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _cloud_matches, _cloud_names, _elim_beat_hint, _streamdeck
+            _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _cloud_matches, _cloud_names, _cloud_packs, _elim_beat_hint, _streamdeck
     _detection_port = detection_port
     _scene_engine = scene_engine
     _game_state = game_state
@@ -164,6 +164,7 @@ def wire(game_state, elim_ctrl,
     _cloud_scenes = None
     _cloud_matches = None
     _cloud_names = None
+    _cloud_packs = None
     if _locations and _stats_db:
         _shared = shared_sounds_mod.SharedSounds(_stats_db, config_path, engine=lambda: _scene_engine, audio=lambda: _audio_engine)
         _cloud_scenes = cloud_scenes_mod.CloudScenes(_stats_db, _locations, config_path, _shared, engine=lambda: _scene_engine,
@@ -171,14 +172,16 @@ def wire(game_state, elim_ctrl,
         _cloud_matches = cloud_matches_mod.CloudMatches(_stats_db, _locations, config_path, on_players=push)
         if audio_engine:
             audio_cfg = cfg_mod.load(config_path).get("audio", {})
-            clips = Path(audio_cfg.get("dir", "sounds")) / cloud_names_mod.SUBDIR
-            _cloud_names = cloud_names_mod.CloudNames(_locations, config_path, clips, audio_cfg.get("profile"))
+            audio_dir = audio_cfg.get("dir", "sounds")
+            clips = Path(audio_dir) / cloud_names_mod.SUBDIR
+            _cloud_names = cloud_names_mod.CloudNames(_locations, config_path, clips, _name_voice(audio_cfg.get("profile")))
+            _cloud_packs = cloud_packs_mod.CloudPacks(_locations, config_path, audio_dir, active=_active_profile,
+                                                      on_loaded=_use_voice_pack, on_change=push)
             audio_engine.library_dirs.append(str(clips))
             audio_engine.name_clip = _cloud_names.file_of
         _circle = circle_sync_mod.CircleSync(_stats_db, _locations, config_path, __version__,
-                                             voice_packs=lambda: list(_voicepack_plans()), on_voice=_voice_entry_changed,
                                              busy=_a_game_is_running, shared=_shared, account_scenes=_cloud_scenes, account_matches=_cloud_matches,
-                                             account_names=_cloud_names)
+                                             account_names=_cloud_names, account_packs=_cloud_packs)
         _stats_db.on_match_closed = _match_closed
         _stats_db.on_match_deleted = _circle.match_deleted
     _audio_engine = audio_engine
@@ -196,23 +199,6 @@ def wire(game_state, elim_ctrl,
     _dev_demo = dev_demo
     web_cfg = (cfg_mod.load(config_path) if config_path else {}).get("web", {})
     _elim_beat_hint = web_cfg.get("elimination_beat_hint") is True
-    if config_path:
-        _lowercase_voicepack_names()
-
-
-def _lowercase_voicepack_names():
-    """Player names are stored in lower case (names.py): the keys of the private voice-pack files and the voice
-    files of those keys get the lower-case form too, once."""
-    directory = Path(_config_path).parent / "voicepack"
-    for file in sorted(directory.glob("*.toml")) if directory.is_dir() else []:
-        try:
-            renames = vo.lowercase_keys(file)
-            if renames:
-                moved = vo.rename_sound_files(_voicepack_out_dir(file.stem), renames)
-                log.info("Voice pack %s: %d player keys and %d voice files changed to lower case",
-                         file.stem, len(renames), len(moved))
-        except (OSError, ValueError):
-            log.exception("Player keys of %s could not be changed to lower case", file.name)
 
 
 def _build_payload() -> dict:
@@ -294,6 +280,7 @@ def _build_payload() -> dict:
         "has_cloud_control": _cloud_client is not None,
         "session_stats": session_stats,
         "voicepack_generation": _voicepack_status,
+        "cloud_pack": _cloud_packs.progress() if _cloud_packs else None,
         "dev_demo": _dev_demo.status() if _dev_demo else None,
         "online": _online.status() if _online and _online.active else None,
         "update": _update_checker.status() if _update_checker else None,
@@ -2993,18 +2980,70 @@ def _mask(d: dict, keys: set) -> dict:
     return {k: (_MASK if k in keys and v else v) for k, v in d.items()}
 
 
+def _active_profile() -> str:
+    """The `[audio] profile` in use, "" without one (own sounds only)."""
+    return cfg_mod.load(_config_path).get("audio", {}).get("profile") or "" if _config_path else ""
+
+
+def _name_voice(profile) -> str | None:
+    """What tells Breakfast Cloud the voice for the names of the players: the id of a pack made there, the voice of a standard
+    pack, None for a folder of own files."""
+    return cloud_packs_mod.pack_of(profile) or _speech_voice(profile)
+
+
+def _use_voice_pack(profile: str):
+    """Play *profile* from now on (or its new files), without a restart."""
+    audio_dir = cfg_mod.load(_config_path).get("audio", {}).get("dir", "sounds")
+    if profile != _active_profile():
+        cfg_mod.write(_config_path, {"audio": {"profile": profile or None}})
+        log.info("Voice pack chosen: %s", profile or "own sounds only")
+    if _audio_engine:
+        _audio_engine.use_dirs(voicepack.search_dirs(audio_dir, profile))
+    if _cloud_names:
+        _cloud_names.use(_name_voice(profile))
+        _circle.wake()                       # the round loads the names in the voice of the pack
+    push()
+
+
 @app.get("/api/voice-packs")
 async def get_voice_packs():
-    """Installed voice-pack profile names under the configured `[audio] dir`
-    — lets the Settings form offer a dropdown instead of a free-text field
-    the user has to already know the exact folder name for."""
-    if not _config_path:
-        return {"profiles": []}
-    raw = cfg_mod.load(_config_path)
-    audio_dir = raw.get("audio", {}).get("dir")
-    if not audio_dir:
-        return {"profiles": []}
-    return {"profiles": voicepack.list_profiles(audio_dir)}
+    """The voice packs to choose from: `standard` (generated here from a plan), `profiles` (other folders under `profiles/` of the
+    sound folder), `account` (made in Breakfast Cloud) and `chosen`, the `[audio] profile` in use. `available` is false without
+    a sound folder."""
+    if not _config_path or not cfg_mod.load(_config_path).get("audio", {}).get("dir"):
+        return {"available": False, "chosen": "", "standard": [], "profiles": [], "account": None}
+    standard = [{"name": name, "voice": _speech_voice(name)} for name in _voicepack_plans()]
+    folders = voicepack.list_profiles(cfg_mod.load(_config_path)["audio"]["dir"])
+    return {"available": _audio_engine is not None, "chosen": _active_profile(), "standard": standard,
+            "profiles": [f for f in folders if f not in {p["name"] for p in standard}],
+            "account": await asyncio.to_thread(_cloud_packs.offered) if _cloud_packs else None}
+
+
+class VoicePackChoice(BaseModel):
+    pack: str = ""           # a standard pack, a folder, `cloud-<id>` for a pack of the account, "" for the own sounds only
+
+
+@app.post("/api/voice-packs/choose")
+async def choose_voice_pack(body: VoicePackChoice):
+    """Change the voice pack without a restart. A pack of the account is loaded first (`cloud_pack` of the state shows how far it is),
+    the files a standard pack lacks are generated."""
+    if not _config_path or not _audio_engine:
+        return {"error": "audio not configured"}
+    cloud = cloud_packs_mod.pack_of(body.pack)
+    if cloud:
+        if not _cloud_packs or not _cloud_packs.choose(cloud):
+            return {"error": "another voice pack is loading"}
+        return {"ok": True}
+    audio_dir = cfg_mod.load(_config_path).get("audio", {}).get("dir", "sounds")
+    standard = body.pack in _voicepack_plans()
+    if body.pack and not standard and body.pack not in voicepack.list_profiles(audio_dir):
+        return {"error": "unknown voice pack"}
+    if standard:
+        _voicepack_out_dir(body.pack).mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(_use_voice_pack, body.pack)
+    if standard:
+        _voicepack_generate_start(body.pack, False, only_if_missing=True)
+    return {"ok": True}
 
 
 @app.get("/api/config")
@@ -3188,17 +3227,10 @@ def _run_async_in_thread(coro_fn):
 _TOOLS_DIR = Path(__file__).resolve().parents[2] / "tools"
 
 
-def _own_plans_dir() -> Path | None:
-    """The folder of the plans that were copied for recording, next to `config.toml`; None without a config file."""
-    return Path(_config_path).parent / "voicepack" / "plans" if _config_path else None
-
-
 def _voicepack_plans() -> dict[str, Path]:
-    """Every plan file `tools/voicepack_*.toml` and every plan copied for recording, by the name of the profile folder it
-    generates."""
+    """Every plan file `tools/voicepack_*.toml`, by the name of the profile folder it generates."""
     plans = {}
-    own = _own_plans_dir()
-    for path in [*sorted(_TOOLS_DIR.glob("voicepack_*.toml")), *(sorted(own.glob("*.toml")) if own and own.is_dir() else [])]:
+    for path in sorted(_TOOLS_DIR.glob("voicepack_*.toml")):
         try:
             with open(path, "rb") as f:
                 name = voicepack.profile_name(tomllib.load(f))
@@ -3213,47 +3245,9 @@ def _voicepack_plan_path(pack: str | None = None) -> Path | None:
     plan found. None if there is no such plan."""
     plans = _voicepack_plans()
     if pack is None:
-        cfg = cfg_mod.load(_config_path) if _config_path else {}
-        active = cfg.get("audio", {}).get("profile")
+        active = _active_profile()
         pack = active if active in plans else next(iter(plans), None)
     return plans.get(pack)
-
-
-def _voicepack_overlay_file(pack_name: str) -> Path | None:
-    """The private player-name file of a pack, next to `config.toml`; None without a config file."""
-    return vo.overlay_path(Path(_config_path).parent, pack_name) if _config_path else None
-
-
-def _voicepack_doc(pack: str | None, overlay: bool = True):
-    """(plan path, parsed plan) for *pack*, or (None, error answer). With *overlay* the private
-    player names are merged in, for everything but writing a plan: never save that copy."""
-    path = _voicepack_plan_path(pack)
-    if path is None:
-        return None, {"error": "unknown voice pack" if pack else "no voice-pack plan"}
-    doc = ve.load_plan(path)
-    file = _voicepack_overlay_file(ve.profile_dir_name(doc)) if overlay else None
-    if file is not None:
-        try:
-            doc = ve.merge_overlay(doc, vo.read_entries(file))
-        except ValueError as e:
-            return None, {"error": f"private player file: {e}"}
-    return path, doc
-
-
-def _voicepack_save(plan_path: Path, doc, group_name: str):
-    """Write the edited *doc*: the private file for the player names, else the plan. Returns an
-    error answer or None."""
-    if group_name != vo.PLAYER_GROUP:
-        ve.save_plan(plan_path, doc)
-        return None
-    file = _voicepack_overlay_file(ve.profile_dir_name(doc))
-    if file is None:
-        return {"error": "no config file, so no place for the private player names"}
-    try:
-        ve.write_overlay(file, ve.overlay_changes(ve.load_plan(plan_path), doc))
-    except ValueError as e:
-        return {"error": str(e)}
-    return None
 
 
 def _voicepack_out_dir(profile_name: str) -> Path:
@@ -3269,7 +3263,7 @@ class VoicepackGenerateBody(BaseModel):
 
 @app.get("/api/voicepack/packs")
 async def voicepack_packs():
-    """The packs the Voice Pack tab can edit: one per plan file, with the one to start on."""
+    """The standard packs, one per plan file, with their voices, and the one to start on."""
     plans = _voicepack_plans()
     default = _voicepack_plan_path(None)
     default_name = next((n for n, p in plans.items() if p == default), None)
@@ -3277,7 +3271,7 @@ async def voicepack_packs():
     for name, path in plans.items():
         with open(path, "rb") as f:
             voice = tomllib.load(f)["voice"]
-        packs.append({"name": name, "voice": voice, "plan": path.name, "own": path.parent != _TOOLS_DIR})
+        packs.append({"name": name, "voice": voice, "plan": path.name})
     return {"packs": packs, "default": default_name}
 
 
@@ -3296,14 +3290,7 @@ def _voicepack_generate_start(pack: str | None, force: bool, only_if_missing: bo
         return {"error": "unknown voice pack" if pack else "no voice-pack plan"}
     with open(plan_path, "rb") as f:
         plan = tomllib.load(f)
-    name = voicepack.profile_name(plan)
-    file = _voicepack_overlay_file(name)
-    if file is not None:
-        try:
-            vo.merge_into_plan(plan, vo.read_entries(file))
-        except ValueError as e:
-            return {"error": f"private player file: {e}"}
-    out_dir = _voicepack_out_dir(name)
+    out_dir = _voicepack_out_dir(voicepack.profile_name(plan))
     if only_if_missing and all((out_dir / f"{entry[1]}.mp3").exists() for entry in resolve_entries(plan)):
         return {"ok": False}
 
@@ -3343,20 +3330,6 @@ async def voicepack_generate(body: VoicepackGenerateBody):
     return _voicepack_generate_start(body.pack, body.force)
 
 
-def _voice_entry_changed(pack: str, key: str):
-    """The voice entry of a player was changed from outside (the circle): drop his old files so that they are made again."""
-    out_dir = _voicepack_out_dir(pack)
-    if out_dir.is_dir():
-        stale = re.compile(rf"{re.escape(key)}(\+\d+)?\.mp3")
-        recorded = voicepack.read_recorded(out_dir)
-        for file in out_dir.iterdir():
-            if stale.fullmatch(file.name) and file.name not in recorded:
-                file.unlink()
-    if _audio_engine:
-        _audio_engine.invalidate(key)
-    _voicepack_generate_start(pack, False)
-
-
 AUTO_GENERATE_MINUTES = 10      # `[audio] auto_generate_minutes`, 0 switches it off
 
 
@@ -3370,321 +3343,17 @@ def _auto_generate_minutes() -> int:
 
 def start_voicepack_auto_generate():
     """Fill in the missing voice files by itself every `[audio] auto_generate_minutes` minutes (the config is re-read
-    each round), the same as generating without force from the Voice Pack tab."""
+    each round), the same as generating without force from the settings. Another pack than a standard one has no plan to fill in from."""
     def loop():
         time.sleep(60)
         while True:
             minutes = _auto_generate_minutes()
-            if minutes:
+            if minutes and _active_profile() in ("", *_voicepack_plans()):
                 result = _voicepack_generate_start(None, False, only_if_missing=True)
                 if result.get("error") and result["error"] not in ("generation already running", "audio not configured"):
                     log.warning("Automatic voice-pack generation: %s", result["error"])
             time.sleep(minutes * 60 if minutes else 60)
     threading.Thread(target=loop, name="voicepack-auto", daemon=True).start()
-
-
-@app.get("/api/voicepack/groups")
-async def voicepack_groups(pack: str | None = None):
-    plan_path, doc = _voicepack_doc(pack)
-    if plan_path is None:
-        return doc
-    return {"groups": ve.list_groups(doc)}
-
-
-@app.get("/api/voicepack/entries")
-async def voicepack_entries(group: str, pack: str | None = None):
-    plan_path, doc = _voicepack_doc(pack)
-    if plan_path is None:
-        return doc
-    entries = ve.list_entries(doc, group, _voicepack_out_dir(ve.profile_dir_name(doc)))
-    if entries is None:
-        return {"error": "unknown group"}
-    return {"entries": entries}
-
-
-@app.get("/api/voicepack/file/{filename}")
-async def voicepack_file(filename: str, pack: str | None = None):
-    """Serves an already-generated variant file straight from the plan's
-    own output directory — independent of AudioEngine/the currently active
-    `[audio] profile`, so browsing/listening in the editor works the same
-    whether or not this pack happens to be the one currently in use."""
-    if "/" in filename or "\\" in filename or ".." in filename:
-        raise HTTPException(status_code=404, detail="unknown sound file")
-    plan_path, doc = _voicepack_doc(pack)
-    if plan_path is None:
-        raise HTTPException(status_code=404, detail="unknown voice pack")
-    path = _voicepack_out_dir(ve.profile_dir_name(doc)) / filename
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="unknown sound file")
-    return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
-
-
-class VoicepackPreviewBody(BaseModel):
-    group: str
-    text: str
-    pack: str | None = None
-
-
-@app.post("/api/voicepack/preview")
-async def voicepack_preview(body: VoicepackPreviewBody):
-    """Synthesize *text* on the fly with *group*'s voice/rate/pitch/volume,
-    for a "how would this sound" check before saving — writes to a scratch
-    file that's deleted right after the response is sent, never touches the
-    plan or the profile directory."""
-    if not body.text.strip():
-        return {"error": "text is required"}
-    plan_path, doc = _voicepack_doc(body.pack)
-    if plan_path is None:
-        return doc
-    groups = {g["name"]: g for g in doc["group"]}
-    if body.group not in groups:
-        return {"error": "unknown group"}
-    group = next(g for g in doc["group"] if g["name"] == body.group)
-    rate = group.get("rate", "+0%")
-    pitch = group.get("pitch", "+0Hz")
-    volume = group.get("volume", "+0%")
-
-    from tools.generate_voicepack import synthesize
-
-    fd, tmp_path = tempfile.mkstemp(suffix=".mp3", prefix="voicepack-preview-")
-    os.close(fd)
-    dest = Path(tmp_path)
-    try:
-        await synthesize(doc["voice"], body.text, rate, pitch, volume, dest, trim=True)
-    except Exception as e:
-        dest.unlink(missing_ok=True)
-        log.warning("Voice-pack preview synth failed: %s", e)
-        return {"error": f"synthesis failed: {e}"}
-    return FileResponse(
-        dest, media_type="audio/mpeg", headers={"Cache-Control": "no-store"},
-        background=BackgroundTask(dest.unlink, missing_ok=True),
-    )
-
-
-class VoicepackEntryBody(BaseModel):
-    group: str
-    key: str
-    variants: list[str]
-    pack: str | None = None
-
-
-@app.post("/api/voicepack/entries")
-async def voicepack_save_entry(body: VoicepackEntryBody):
-    """Add or replace a key's variants: synthesizes every variant file,
-    updates the plan (comment-preserving), and prunes any now-stale
-    trailing file from a previously longer variant list."""
-    key = body.key.strip()
-    if body.group == vo.PLAYER_GROUP:
-        key = names_mod.normalize(key)
-    variants = [v.strip() for v in body.variants if v.strip()]
-    if not key:
-        return {"error": "key is required"}
-    if not variants:
-        return {"error": "at least one variant is required"}
-
-    plan_path, doc = _voicepack_doc(body.pack, overlay=body.group == vo.PLAYER_GROUP)
-    if plan_path is None:
-        return doc
-    groups = {g["name"]: g for g in doc["group"]}
-    group = groups.get(body.group)
-    if group is None:
-        return {"error": "unknown group"}
-    if "range" in group:
-        try:
-            key = str(int(key))
-        except ValueError:
-            return {"error": "key must be a whole number for this group"}
-
-    prosody = ve.entry_prosody(doc, body.group, key)
-    out_dir = _voicepack_out_dir(ve.profile_dir_name(doc))
-    recorded = voicepack.read_recorded(out_dir)
-    result = ve.upsert_entry(doc, body.group, key, variants)
-
-    try:
-        await ve.synthesize_entry(doc["voice"], prosody["rate"], prosody["pitch"],
-                                   prosody["volume"], out_dir, result["stem"], variants, keep=recorded)
-    except Exception as e:
-        log.warning("Voice-pack entry synth failed for key=%s: %s", key, e)
-        return {"error": f"synthesis failed: {e}"}
-
-    ve.prune_extra_variant_files(out_dir, result["stem"], keep_count=len(variants), recorded=recorded)
-    error = _voicepack_save(plan_path, doc, body.group)
-    if error:
-        return error
-    if _audio_engine:
-        _audio_engine.invalidate(result["stem"])
-    log.info("Voice-pack entry saved: group=%s key=%s variants=%d", body.group, key, len(variants))
-    return {"ok": True}
-
-
-class VoicepackDeleteVariantBody(BaseModel):
-    group: str
-    key: str
-    variant_index: int
-    pack: str | None = None
-
-
-@app.delete("/api/voicepack/entries")
-async def voicepack_delete_variant(body: VoicepackDeleteVariantBody):
-    """Remove one variant, renumbering the remaining higher-indexed files
-    down so none of them silently fall past AudioEngine's gap-stops-the-
-    scan cutoff — and keeps the plan's variants list in sync."""
-    plan_path, doc = _voicepack_doc(body.pack, overlay=body.group == vo.PLAYER_GROUP)
-    if plan_path is None:
-        return doc
-    out_dir = _voicepack_out_dir(ve.profile_dir_name(doc))
-    key = names_mod.normalize(body.key) if body.group == vo.PLAYER_GROUP else body.key
-    result = ve.remove_variant(doc, body.group, key, body.variant_index)
-    if result is None:
-        return {"error": "entry not found"}
-
-    error = _voicepack_save(plan_path, doc, body.group)
-    if error:
-        return error
-    recorded = voicepack.read_recorded(out_dir)
-    ve.renumber_after_delete(out_dir, result["stem"], body.variant_index, result["new_count"], recorded)
-    voicepack.write_recorded(out_dir, recorded)
-    if _audio_engine:
-        _audio_engine.invalidate(result["stem"])
-    log.info("Voice-pack variant deleted: group=%s key=%s index=%d",
-              body.group, body.key, body.variant_index)
-    return {"ok": True}
-
-
-# ── REST: recording a voice pack ──────────────────────────────────────────────
-
-def _recording_ctx(pack: str | None):
-    """(doc, out_dir, None) for the pack to record, or (None, None, error answer)."""
-    plan_path, doc = _voicepack_doc(pack)
-    if plan_path is None:
-        return None, None, doc
-    return doc, _voicepack_out_dir(ve.profile_dir_name(doc)), None
-
-
-@app.get("/api/voicepack/recording")
-async def voicepack_recording(group: str, pack: str | None = None):
-    """The keys of a group for the recording view with their status (recorded, generated, missing), and the counts of
-    the whole pack."""
-    doc, out_dir, error = _recording_ctx(pack)
-    if error:
-        return error
-    recorded = voicepack.read_recorded(out_dir)
-    rows = ve.recording_rows(doc, group, out_dir, recorded)
-    if rows is None:
-        return {"error": "unknown group"}
-    return {"rows": rows, "counts": ve.recording_counts(doc, out_dir, recorded)}
-
-
-async def _recording_source(request: Request, out_dir: Path, source: str):
-    """The sound to edit: the request body, or *source*, a file of the profile folder. (bytes, None) or (None, error)."""
-    if source:
-        if "/" in source or "\\" in source or ".." in source or not (out_dir / source).is_file():
-            return None, {"error": "not a file of this pack"}
-        return (out_dir / source).read_bytes(), None
-    return await request.body(), None
-
-
-@app.post("/api/voicepack/recording/edit")
-async def voicepack_store_recording(request: Request, name: str = Query(...), pack: str | None = Query(None),
-                                    start: float = Query(0), end: float = Query(...), fade_in: float = Query(0),
-                                    fade_out: float = Query(0), source: str = Query(""), trim: float = Query(0),
-                                    curve_in: float = Query(1), curve_out: float = Query(1), low_cut: bool = Query(False),
-                                    noise: str = Query(""), compress: str = Query(""), overwrite: bool = Query(True)):
-    """Cut, fade and level a sound and store it as the file *name* of the pack, marked as recorded: an existing variant is
-    replaced, the next free index adds one. The sound is the request body (a recording) or *source*, a file of the pack."""
-    doc, out_dir, error = _recording_ctx(pack)
-    if error:
-        return error
-    target = ve.recording_target(doc, name, out_dir)
-    if isinstance(target, str):
-        return {"error": target}
-    data, error = await _recording_source(request, out_dir, source)
-    if error:
-        return error
-    result = await asyncio.to_thread(sound_edit_mod.render, data, start, end, fade_in, fade_out, trim, curve_in, curve_out,
-                                     low_cut, noise, compress)
-    if isinstance(result, str):
-        return {"error": result}
-    out_dir.mkdir(parents=True, exist_ok=True)
-    tmp = out_dir / f"{name}.part"
-    tmp.write_bytes(result)
-    tmp.replace(out_dir / name)
-    recorded = voicepack.read_recorded(out_dir)
-    recorded.add(name)
-    voicepack.write_recorded(out_dir, recorded)
-    if _audio_engine:
-        _audio_engine.invalidate(target[0])
-        _audio_engine.files_changed()
-    log.info("Voice-pack recording stored: pack=%s file=%s (%.2f to %.2f s)", pack, name, start, end)
-    return {"ok": True, "file": name}
-
-
-@app.post("/api/voicepack/recording/preview")
-async def voicepack_preview_recording(request: Request, pack: str | None = Query(None), start: float = Query(0),
-                                      end: float = Query(...), fade_in: float = Query(0), fade_out: float = Query(0),
-                                      source: str = Query(""), trim: float = Query(0), curve_in: float = Query(1),
-                                      curve_out: float = Query(1), low_cut: bool = Query(False), noise: str = Query(""),
-                                      compress: str = Query("")):
-    """As the edit route, to listen to: the first seconds of the selection as mp3, nothing is stored."""
-    doc, out_dir, error = _recording_ctx(pack)
-    if error:
-        return error
-    data, error = await _recording_source(request, out_dir, source)
-    if error:
-        return error
-    return await _sound_preview(data, start, end, fade_in, fade_out, trim, curve_in, curve_out, low_cut, noise, compress)
-
-
-@app.delete("/api/voicepack/recording")
-async def voicepack_delete_recording(filename: str, pack: str | None = None):
-    """Delete one variant file of a key (recorded or generated); the higher variants move down so that none is left behind
-    a gap. The plan is not changed."""
-    doc, out_dir, error = _recording_ctx(pack)
-    if error:
-        return error
-    target = ve.recording_target(doc, filename, out_dir)
-    if isinstance(target, str):
-        return {"error": target}
-    if not (out_dir / filename).is_file():
-        return {"error": "not a file of this pack"}
-    recorded = voicepack.read_recorded(out_dir)
-    ve.renumber_after_delete(out_dir, target[0], target[1], 0, recorded)
-    voicepack.write_recorded(out_dir, recorded)
-    if _audio_engine:
-        _audio_engine.invalidate(target[0])
-        _audio_engine.files_changed()
-    log.info("Voice-pack file deleted: pack=%s file=%s", pack, filename)
-    return {"ok": True}
-
-
-class VoicepackCopyBody(BaseModel):
-    source: str
-    name: str
-
-
-@app.post("/api/voicepack/packs/copy")
-async def voicepack_copy_pack(body: VoicepackCopyBody):
-    """Copy a plan as a new pack for recordings: the keys and the texts to read, a folder of its own for the files. The copy
-    lives next to config.toml, never in the tracked plans."""
-    name = body.name.strip().lower()
-    if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", name):
-        return {"error": "the name must be 2 to 32 letters, digits and _ and start with a letter"}
-    own = _own_plans_dir()
-    if own is None:
-        return {"error": "no config file, so no place for the copy"}
-    if name in _voicepack_plans():
-        return {"error": "a pack with this name exists already"}
-    source = _voicepack_plan_path(body.source)
-    if source is None:
-        return {"error": "unknown voice pack"}
-    text = re.sub(r"^profile\s*=.*\n", "", source.read_text(encoding="utf-8"), flags=re.M)
-    text, n = re.subn(r"^(voice\s*=.*)$", lambda m: f'{m.group(1)}\nprofile = "{name}"', text, count=1, flags=re.M)
-    if not n:
-        return {"error": "the plan has no voice"}
-    own.mkdir(parents=True, exist_ok=True)
-    (own / f"{name}.toml").write_text(text, encoding="utf-8")
-    log.info("Voice-pack plan copied: %s to %s", body.source, name)
-    return {"ok": True, "name": name}
 
 
 # ── REST: checkout training ───────────────────────────────────────────────────

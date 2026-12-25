@@ -14,6 +14,7 @@ A, B = "a" * 32, "b" * 32
 class Cloud:
     def __init__(self):
         self.registered, self.names, self.clips, self.asked, self.error = True, {"beat": A}, {A: b"one", B: b"two"}, [], None
+        self.waiting = False
 
     def status(self):
         return {"registered": self.registered}
@@ -27,7 +28,7 @@ class Cloud:
             if clip not in self.clips:
                 raise LocationError("unknown clip", 404)
             return {"data": base64.b64encode(self.clips[clip]).decode()}
-        return {"names": [{"player": p, "clip": c} for p, c in self.names.items()]} if path == "/account/names/ryan" else {"names": []}
+        return {"names": [{"player": p, "clip": c} for p, c in self.names.items()], "waiting": self.waiting} if path == "/account/names/ryan" else {"names": []}
 
 
 @pytest.fixture
@@ -58,13 +59,13 @@ def played(engine, name, times=40):
     return {m["file"] for m in engine.sent}
 
 
-def test_the_clip_takes_the_place_of_the_voice_pack(make, engine):
+def test_only_the_clip_says_the_name(make, engine):
     names = make()
     engine.name_clip = names.file_of
-    assert played(engine, "beat") == {"beat.mp3"}
+    assert played(engine, "beat") == set()               # beat.mp3 of the voice pack is no name call
     names.sync()
     assert played(engine, "beat") == {f"{A}.mp3"}
-    assert played(engine, "urs") == {"urs.mp3"}
+    assert played(engine, "urs") == set()
     engine.player_sounds = lambda name: ["own.mp3"]
     assert played(engine, "beat") == {f"{A}.mp3", "own.mp3"}
 
@@ -119,10 +120,32 @@ def test_a_clip_the_server_does_not_have_is_left_out(make, cloud):
     assert names.status()["players"] == ["urs"]
 
 
-def test_switched_off_the_voice_pack_speaks(make, engine):
+def test_switched_off_no_clip_plays(make, engine):
     names = make()
     engine.name_clip = names.file_of
     names.sync()
     assert names.set_enabled(False) == {"enabled": False, "players": ["beat"]}
-    assert played(engine, "beat") == {"beat.mp3"}
+    assert played(engine, "beat") == set()
     assert make().status()["enabled"] is False
+
+
+def test_the_names_follow_the_voice_pack_that_is_chosen(make, cloud):
+    names = make("leni")
+    names.sync()
+    assert names.file_of("beat") is None
+    names.use("ryan")
+    assert names.file_of("beat") is None
+    names.sync()
+    assert names.file_of("beat") == f"{A}.mp3"
+    names.use(None)
+    assert names.file_of("beat") is None
+
+
+def test_names_the_server_still_speaks_are_asked_for_again_soon(make, cloud):
+    names = make()
+    cloud.waiting = True
+    names.sync()
+    assert names.more is True
+    cloud.waiting = False
+    names.sync()
+    assert names.more is False

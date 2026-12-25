@@ -17,8 +17,6 @@ from pathlib import Path
 
 from breakfast import match_record
 from breakfast import shared_sounds as shared_mod
-from breakfast import voicepack_editor as ve
-from breakfast import voicepack_overlay as vo
 from breakfast.locations import LocationError
 
 log = logging.getLogger(__name__)
@@ -36,20 +34,17 @@ PERMANENT = {400, 403, 404, 409, 413, 422}     # the relay will not take this re
 
 
 class CircleSync:
-    def __init__(self, db, locations, config_path, version, now=time.time, on_change=None, voice_packs=None, on_voice=None,
-                 busy=None, shared=None, account_scenes=None, account_matches=None, account_names=None):
-        """*voice_packs*: returns the names of the voice packs this installation has a plan for. *on_voice*: called with
-        (pack, player) after the voice entry of a player was changed here, so that the voice files can follow. *busy*:
-        tells whether a game is in play, the names stay as they are then. *shared*: the `SharedSounds` of the scenes and the
-        achievement sounds. *account_scenes*, *account_matches*: the `CloudScenes` and `CloudMatches`, which follow
-        the rhythm of this sync whether the circle is switched on or not."""
+    def __init__(self, db, locations, config_path, version, now=time.time, on_change=None,
+                 busy=None, shared=None, account_scenes=None, account_matches=None, account_names=None, account_packs=None):
+        """*busy*: tells whether a game is in play, the names stay as they are then. *shared*: the `SharedSounds` of the scenes and the
+        achievement sounds. *account_scenes*, *account_matches*, *account_names*, *account_packs*: the
+        `CloudScenes`, `CloudMatches`, `CloudNames` and `CloudPacks`, which follow the rhythm of this sync whether the circle is switched on or not."""
         self._db, self._locations, self._version, self._now = db, locations, version, now
         self._on_change = on_change
-        self._voice_packs = voice_packs or (lambda: [])
-        self._on_voice = on_voice
         self._busy = busy or (lambda: False)
         self._shared = shared
         self._account_scenes, self._account_matches, self._account_names = account_scenes, account_matches, account_names
+        self._account_packs = account_packs
         self.path = Path(config_path).parent / "circle.json"
         self._state_lock = threading.RLock()
         self._run_lock = threading.Lock()
@@ -193,9 +188,11 @@ class CircleSync:
                 self._account_scenes.sync()
             if self._account_matches:
                 self._account_matches.sync()
+            if self._account_packs:
+                self._account_packs.sync()
             if self._account_names:
                 self._account_names.sync()
-            more = self._more or (self._account_matches is not None and self._account_matches.more)
+            more = self._more or any(a is not None and a.more for a in (self._account_matches, self._account_names))
             self._wake.wait(FAST_S if more else INTERVAL_S)
             self._wake.clear()
             self._stop.wait(2)                  # a match that just ended is stored before it is read
@@ -440,47 +437,27 @@ class CircleSync:
         except Exception:
             log.exception("CircleSync: the achievements of the imported matches could not be evaluated")
 
-    # ── the profiles of the circle players (color, voice entries) ─────────────
-
-    def _local_profiles(self, mappings, packs):
-        """{(circle player, field): (local name, value)} for the players of this site the admin mapped: `color` is #rrggbb or
-        None, `voice:<pack>` the private entry of the player in that pack ({"variants": [...]}) or None."""
-        colors = self._db.player_colors()
-        entries = {}
-        for pack in packs:
-            try:
-                entries[pack] = vo.read_entries(vo.overlay_path(self.path.parent, pack))
-            except ValueError as e:
-                log.warning("CircleSync: the private voice file of %s is not read: %s", pack, e)
-        local = {}
-        for m in mappings:
-            name, player = m["local_name"], m["player_id"]
-            local[(player, "color")] = (name, colors.get(name))
-            for pack, found in entries.items():
-                entry = found.get(name)
-                variants = entry.get("variants") if entry else None
-                local[(player, f"voice:{pack}")] = (name, {"variants": list(variants)} if variants else None)
-        return local
+    # ── the profiles of the circle players (color) ────────────────────────────
 
     def _sync_profiles(self, config):
-        """Make the color and the voice entries of the mapped players the same on every site; the latest change wins. What
-        changed here since the last round (against `profile_base`, what both sides had then) is sent, what changed at the
-        relay and not here is taken over. A failure here never stops the sync of the matches."""
+        """Make the color of the mapped players the same on every site; the latest change wins. What changed here since the
+        last round (against `profile_base`, what both sides had then) is sent, what changed at the relay and not here is taken
+        over. A failure here never stops the sync of the matches."""
         try:
-            packs = list(self._voice_packs())
-            local = self._local_profiles(config.get("mappings", []), packs)
-            remote = {(f["player_id"], f["field"]): f.get("value") for f in config.get("profiles", [])}
+            colors = self._db.player_colors()
+            remote = {f["player_id"]: f.get("value") for f in config.get("profiles", []) if f["field"] == "color"}
             base = dict(self._load().get("profile_base", {}))
-            outgoing, sent = {}, {}
-            for (player, field), (name, value) in local.items():
-                key = f"{player}|{field}"
+            outgoing, sent = [], {}
+            for m in config.get("mappings", []):
+                name, player = m["local_name"], m["player_id"]
+                key, value = f"{player}|color", colors.get(name)
                 if value != base.get(key):                      # changed here: send it
-                    outgoing.setdefault(name, {})[field] = value
+                    outgoing.append({"name": name, "color": value})
                     sent[key] = value
-                elif remote.get((player, field)) != base.get(key) and self._take(name, field, remote.get((player, field)), packs):
-                    base[key] = remote.get((player, field))     # changed at the relay: take it over
+                elif remote.get(player) != base.get(key) and self._take_color(name, remote.get(player)):
+                    base[key] = remote.get(player)              # changed at the relay: take it over
             if outgoing:
-                self._locations.call("PUT", "/circle/profile", {"players": self._profile_body(outgoing)})
+                self._locations.call("PUT", "/circle/profile", {"players": outgoing})
                 base.update(sent)
             self._update(profile_base=base)
         except LocationError as e:
@@ -491,47 +468,12 @@ class CircleSync:
         except Exception:
             log.exception("CircleSync: the profiles are not synced")
 
-    @staticmethod
-    def _profile_body(outgoing):
-        players = []
-        for name, fields in outgoing.items():
-            entry = {"name": name}
-            for field, value in fields.items():
-                if field == "color":
-                    entry["color"] = value
-                else:
-                    entry.setdefault("voice", {})[field.split(":", 1)[1]] = value
-            players.append(entry)
-        return players
-
-    def _take(self, name, field, value, packs):
-        """Apply a value from the relay to the local player. Returns False when it could not be applied here (a pack this
-        installation has no plan for, a value that is not valid), so that the round does not count it as taken."""
-        if field == "color":
-            try:
-                self._db.set_player_color(name, value)
-            except ValueError:
-                return False
-            return True
-        pack = field.split(":", 1)[1]
-        if pack not in packs:
-            return False
-        path = vo.overlay_path(self.path.parent, pack)
+    def _take_color(self, name, value):
+        """Apply a color from the relay to the local player. False when it is not valid, the round does not count it as taken then."""
         try:
-            entries = vo.read_entries(path)
-            if value is None:
-                entries.pop(name, None)
-            else:
-                entries[name] = {"variants": list(value["variants"])}
-            ve.write_overlay(path, entries)
-        except (ValueError, KeyError, TypeError, OSError) as e:
-            log.warning("CircleSync: the voice entry of %s in %s is not stored: %s", name, pack, e)
+            self._db.set_player_color(name, value)
+        except ValueError:
             return False
-        if self._on_voice:
-            try:
-                self._on_voice(pack, name)
-            except Exception:
-                log.exception("CircleSync: the voice files of %s could not follow", name)
         return True
 
     def _push(self, origin, config):

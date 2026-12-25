@@ -406,28 +406,12 @@ def test_a_color_changed_on_both_sides_keeps_the_local_one_and_sends_it(setup):
     assert _profile_puts(relay)[-1] == [{"name": "anna", "color": "#222222"}]
 
 
-def test_a_voice_entry_travels_both_ways_and_the_files_follow(tmp_path):
-    from breakfast import voicepack_overlay as vo
-    db = StatsDB(str(tmp_path / "stats.db"))
-    relay = Relay()
-    changed = []
-    sync = CircleSync(db, relay, tmp_path / "config.toml", "1.9.0", voice_packs=lambda: ["ryan"],
-                      on_voice=lambda pack, name: changed.append((pack, name)))
+def test_the_voice_entries_of_an_older_site_are_left_alone(setup):
+    db, relay, sync = setup
     db.upsert_player("anna")
-    relay.profiles = [{"player_id": "p-1", "field": "voice:ryan", "value": {"variants": ["Anna", "Annie"]}, "at": 1},
-                      {"player_id": "p-1", "field": "voice:leni", "value": {"variants": ["Ana"]}, "at": 1}]
-    sync.run_once()
-    path = vo.overlay_path(tmp_path, "ryan")
-    assert vo.read_entries(path) == {"anna": {"variants": ["Anna", "Annie"]}}
-    assert changed == [("ryan", "anna")]                    # leni: no plan here, so nothing is stored for it
-    assert not vo.overlay_path(tmp_path, "leni").exists() and _profile_puts(relay) == []
-
-    from breakfast import voicepack_editor as ve
-    ve.write_overlay(path, {"anna": {"variants": ["Anna", "Ana"]}})
-    relay.profiles = relay.profiles[:1]
-    sync.run_once()
-    assert _profile_puts(relay) == [[{"name": "anna", "voice": {"ryan": {"variants": ["Anna", "Ana"]}}}]]
-    assert changed == [("ryan", "anna")]                    # sending an own change touches no file
+    relay.profiles = [{"player_id": "p-1", "field": "voice:ryan", "value": {"variants": ["Anna", "Annie"]}, "at": 1}]
+    assert sync.run_once()["error"] is None
+    assert _profile_puts(relay) == []
 
 
 def test_a_relay_without_profiles_does_not_stop_the_matches(setup):

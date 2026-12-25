@@ -39,7 +39,7 @@ class AudioEngine:
         self.library_dirs = list(library_dirs)
         # Name -> the library files assigned to that player, wired by the stats database; None without one.
         self.player_sounds = None
-        # Name -> the file that says it in place of the voice pack (Breakfast Cloud), None without one.
+        # Name -> the file that says it, from the account of the player at Breakfast Cloud; None without one.
         self.name_clip = None
         self._broadcast = broadcast
         self._cache = {}
@@ -48,9 +48,7 @@ class AudioEngine:
         # encodes the active audio profile (voicepack.search_dirs() puts the
         # profile dir first) — used as a browser cache-busting key for
         # GET /api/sound/{filename}. Not a random per-process token: a plain
-        # restart with no profile/config change should not bust the cache,
-        # and the profile can't change without a restart anyway (it's not in
-        # config.py's RUNTIME_FIELDS).
+        # restart with no profile/config change should not bust the cache.
         self._revision = 0
         self.version = self._hash()
         log.info("Audio engine started (browser playback), dirs=%s", self.dirs)
@@ -102,14 +100,13 @@ class AudioEngine:
         return [f for f in assigned if self.resolve(f)]
 
     def play_name(self, name, **kwargs):
-        """Say a player: one file at random out of the voice-pack variants of the name and the sounds assigned to it, all
-        equally likely. A clip of the name from the account of the player takes the place of the voice-pack variants. Returns
-        False when there is none, the caller then plays `unknown_player`. *name* is the stored (lower case) name."""
-        assigned = self.name_files(name)
+        """Say a player: one file at random out of the clip of the name from his account and the sounds assigned to him, all
+        equally likely. Returns False when there is none, the caller then plays `unknown_player`. A voice pack has no names of
+        players. *name* is the stored (lower case) name."""
         clip = self._clip_of(name)
-        if not assigned and not clip:
-            return self.play(name, **kwargs)
-        pool = assigned + ([clip] if clip else [f for f in self._variants(name) if f not in assigned])
+        pool = self.name_files(name) + ([clip] if clip else [])
+        if not pool:
+            return False
         return self.play_file(random.choice(pool), **{k: v for k, v in kwargs.items() if k in ("volume", "channel")})
 
     def _clip_of(self, name):
@@ -117,8 +114,8 @@ class AudioEngine:
         return file if file and self.resolve(file) else None
 
     def has_name_audio(self, name):
-        """True if a player has a name call: an assigned sound, a clip of his account or a voice-pack file."""
-        return bool(self.name_files(name) or self._clip_of(name)) or self.has_audio(name)
+        """True if a player has a name call: an assigned sound or a clip of his account."""
+        return bool(self.name_files(name) or self._clip_of(name))
 
     def variants(self, name):
         """The file names of every variant of a key, empty when there is none."""
@@ -184,11 +181,15 @@ class AudioEngine:
         self._revision += 1
         self.version = self._hash()
 
+    def use_dirs(self, dirs):
+        """Look the keys up in these directories from now on: another voice pack was chosen or its files changed."""
+        self.dirs = list(dirs)
+        self._cache = {}
+        self.files_changed()
+
     def invalidate(self, name: str):
-        """Drop *name* from the variant-file cache so the next play()/
-        has_audio() re-scans disk — needed after the Voice Pack editor
-        adds/removes a variant file for a key that this process already
-        looked up once (`_variants()` never expires an entry on its own)."""
+        """Drop *name* from the variant-file cache so the next play()/has_audio() looks at the disk again, after a file of a
+        key was added or removed (`_variants()` never expires an entry on its own)."""
         self._cache.pop(name, None)
 
     def invalidate_all(self):

@@ -67,3 +67,17 @@ class TestOnProgress:
         asyncio.run(gv.run(_plan(2), tmp_path, only=None, force=False, dry_run=False, trim=True))
         assert (tmp_path / "key0.mp3").exists()
         assert (tmp_path / "key1.mp3").exists()
+
+
+def test_a_forced_run_skips_the_recorded_files(tmp_path, monkeypatch):
+    written = []
+
+    async def fake(voice, text, rate, pitch, volume, dest, trim):
+        written.append(dest.name)
+        dest.write_bytes(b"generated")
+
+    monkeypatch.setattr("tools.generate_voicepack.synthesize", fake)
+    (tmp_path / "a.mp3").write_bytes(b"mine")
+    plan = {"voice": "x-Y-ZNeural", "group": [{"name": "g", "keys": {"a": "A", "b": "B"}}]}
+    asyncio.run(gv.run(plan, tmp_path, None, True, False, False, keep={"a.mp3"}))
+    assert written == ["b.mp3"] and (tmp_path / "a.mp3").read_bytes() == b"mine"

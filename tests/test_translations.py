@@ -37,7 +37,8 @@ def test_every_used_text_is_translated():
 def _backend_texts():
     """Texts in the backend; the ones it sends as an error the frontend translates with t(res.error)."""
     texts = set()
-    for path in ((SRC.parents[1] / "breakfast" / "web" / "server.py"), (SRC.parents[1] / "breakfast" / "resume.py")):
+    for path in ((SRC.parents[1] / "breakfast" / "web" / "server.py"), (SRC.parents[1] / "breakfast" / "resume.py"),
+                 (SRC.parents[1] / "breakfast" / "cloud_packs.py")):
         texts |= set(re.findall(r'"([^"\n]+)"', path.read_text(encoding="utf-8")))
     return texts
 
