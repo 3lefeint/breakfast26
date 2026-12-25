@@ -39,6 +39,7 @@ from breakfast import names as names_mod
 from breakfast import tournament as tournament_mod
 from breakfast import circle_sync as circle_sync_mod
 from breakfast import cloud_matches as cloud_matches_mod
+from breakfast import cloud_names as cloud_names_mod
 from breakfast import cloud_scenes as cloud_scenes_mod
 from breakfast import shared_sounds as shared_sounds_mod
 from breakfast import locations as locations_mod
@@ -85,6 +86,7 @@ _circle = None
 _shared = None
 _cloud_scenes = None
 _cloud_matches = None
+_cloud_names = None
 _cloud_client = None
 _stats_tracker = None
 _stats_db = None
@@ -132,7 +134,7 @@ def wire(game_state, elim_ctrl,
          wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None):
     global _detection_port, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _cloud_client, _stats_tracker, \
             _stats_db, _mqtt_pub, _config_path, _audio_engine, _board_manager_url, \
-            _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _cloud_matches, _elim_beat_hint, _streamdeck
+            _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _cloud_matches, _cloud_names, _elim_beat_hint, _streamdeck
     _detection_port = detection_port
     _scene_engine = scene_engine
     _game_state = game_state
@@ -161,14 +163,22 @@ def wire(game_state, elim_ctrl,
     _shared = None
     _cloud_scenes = None
     _cloud_matches = None
+    _cloud_names = None
     if _locations and _stats_db:
         _shared = shared_sounds_mod.SharedSounds(_stats_db, config_path, engine=lambda: _scene_engine, audio=lambda: _audio_engine)
         _cloud_scenes = cloud_scenes_mod.CloudScenes(_stats_db, _locations, config_path, _shared, engine=lambda: _scene_engine,
                                                      audio=lambda: _audio_engine)
         _cloud_matches = cloud_matches_mod.CloudMatches(_stats_db, _locations, config_path)
+        if audio_engine:
+            audio_cfg = cfg_mod.load(config_path).get("audio", {})
+            clips = Path(audio_cfg.get("dir", "sounds")) / cloud_names_mod.SUBDIR
+            _cloud_names = cloud_names_mod.CloudNames(_locations, config_path, clips, audio_cfg.get("profile"))
+            audio_engine.library_dirs.append(str(clips))
+            audio_engine.name_clip = _cloud_names.file_of
         _circle = circle_sync_mod.CircleSync(_stats_db, _locations, config_path, __version__,
                                              voice_packs=lambda: list(_voicepack_plans()), on_voice=_voice_entry_changed,
-                                             busy=_a_game_is_running, shared=_shared, account_scenes=_cloud_scenes, account_matches=_cloud_matches)
+                                             busy=_a_game_is_running, shared=_shared, account_scenes=_cloud_scenes, account_matches=_cloud_matches,
+                                             account_names=_cloud_names)
         _stats_db.on_match_closed = _match_closed
         _stats_db.on_match_deleted = _circle.match_deleted
     _audio_engine = audio_engine
@@ -2624,7 +2634,7 @@ async def cloud_players():
     if not _cloud_matches or not _locations.status()["registered"]:
         return {"available": False}
     try:
-        return {"available": True, **await asyncio.to_thread(_cloud_matches.players)}
+        return {"available": True, **await asyncio.to_thread(_cloud_matches.players), "names": _cloud_names.status() if _cloud_names else None}
     except locations_mod.LocationError as e:
         return {"available": False} if e.status in (404, 503) else {"available": False, "error": str(e)}
 
@@ -2644,12 +2654,26 @@ async def cloud_player_unlink(body: CloudPlayerBody):
     return await _location_call(_cloud_matches.unlink, body.player, body.pin)
 
 
+class CloudNamesBody(BaseModel):
+    enabled: bool
+
+
+@app.post("/api/cloud/names")
+async def cloud_names_enable(body: CloudNamesBody):
+    """Say the players with the clips of their accounts, or with the voice pack only."""
+    if not _cloud_names:
+        return {"error": "audio not configured"}
+    return {"ok": True, **await asyncio.to_thread(_cloud_names.set_enabled, body.enabled)}
+
+
 @app.post("/api/cloud/matches/sync")
 async def cloud_matches_sync():
-    """Send the matches the account lacks now, instead of at the next round."""
+    """Send the matches the account lacks and load the spoken names now, instead of at the next round."""
     if not _cloud_matches:
         return {"error": "locations are not available"}
     await asyncio.to_thread(_cloud_matches.sync)
+    if _cloud_names:
+        await asyncio.to_thread(_cloud_names.sync)
     return {"ok": True, **await asyncio.to_thread(_cloud_matches.status)}
 
 

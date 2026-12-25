@@ -4,10 +4,11 @@
   import { apiJson } from '../../lib/api.js';
   import { t } from '../../lib/i18n.js';
   import { shownName, storedName } from '../../lib/util.js';
+  import Toggle from '../../lib/components/Toggle.svelte';
   // Settings → Connections → Breakfast Cloud: who of the players here has an account. A player is chosen or a new name typed, the
   // code (and QR code) is confirmed by the person in the portal, and his matches go to his statistics from then on.
 
-  let info = $state(null);           // { linked, players, sent, pending, error }
+  let info = $state(null);           // { linked, players, sent, pending, error, names: { enabled, players } }
   let chosen = $state('');           // a player of this installation, '' for a new name
   let typed = $state('');
   let code = $state(null);           // the open code: { player, code, url, qr, until }
@@ -77,6 +78,10 @@
     if (await call('/api/cloud/players/unlink', { player, pin })) await load();
   }
 
+  async function useNames(enabled) {
+    if (await call('/api/cloud/names', { enabled })) await load();
+  }
+
   onMount(load);
   onDestroy(() => clearInterval(timer));
 </script>
@@ -111,6 +116,10 @@
           <p class="note">{t('Waiting for the confirmation…')}</p>
         </div>
       </div>
+    {/if}
+    {#if info.names}
+      <Toggle wide checked={info.names.enabled} label={t('Say the names spoken in the accounts')} onchange={useNames} />
+      {#if info.names.players.length}<p class="note">{t('Spoken names loaded: {names}', { names: info.names.players.map(shownName).join(', ') })}</p>{/if}
     {/if}
     {#if info.sent || info.pending}<p class="note">{t('Matches sent: {sent}, waiting: {pending}', { sent: info.sent, pending: info.pending })}</p>{/if}
     {#if error || info.error}<p class="note error">{error || info.error}</p>{/if}
