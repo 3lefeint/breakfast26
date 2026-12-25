@@ -7,6 +7,7 @@
 - A relay address may carry a path (a server that serves its routes below `/api/v1`); requests are signed over the whole path. (#179)
 - A player can be linked with an account at Breakfast Cloud by a code (Settings, Connections, Breakfast Cloud): the finished matches of all game modes played here go to his statistics in the portal, the old ones too.
 - A paired installation loads the scenes of its account with their sounds as read-only copies, and can bring its own scenes into the account (Settings, Connections, Breakfast Cloud); it asks for that right after the pairing.
+- A player whose account was deleted shows as "Deleted player" with a short id.
 - The standard scenes changed in the account are loaded too, and those changed at the installation can be brought in.
 - A player with an account is called with the spoken name of the account in the voice of the active voice pack (Settings, Connections, Breakfast Cloud); sounds assigned to the player still play.
 
