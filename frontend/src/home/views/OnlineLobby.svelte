@@ -35,7 +35,7 @@
     const res = await fetch('/api/online').then((r) => r.json()).catch(() => null);
     if (res) {
       configured = res.configured;
-      site = res.site_name || '';
+      site = res.location_name || res.site_name || '';
       locationName = res.location_name || '';
     }
     loadOpen();

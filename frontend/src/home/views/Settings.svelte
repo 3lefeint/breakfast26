@@ -22,7 +22,6 @@
   import Sounds from './Sounds.svelte';
   import VoicePackChoice from './VoicePackChoice.svelte';
   import StreamDeckSection from './StreamDeckSection.svelte';
-  import LocationsSection from './LocationsSection.svelte';
   import CloudSection from './CloudSection.svelte';
   import CircleSection from './CircleSection.svelte';
   import Toggle from '../../lib/components/Toggle.svelte';
@@ -43,7 +42,7 @@
       announce_change: true, call_player: true, ambient_volume: 0.6, call_misses: true, fun: false,
     },
     record: { file: '' },
-    online: { relay_url: '', site_name: '' },
+    online: { relay_url: '' },
     telemetry: { enabled: false, url: '' },
     cameras: { enabled: false, ports: null },
     updates: { check: true, auto_install: false },
@@ -107,12 +106,14 @@
     if (reportFollowsRelay) cfg.telemetry.url = cfg.online.relay_url || '';
   });
 
-  // The location moved to another server (the Breakfast Cloud section): the addresses in the form follow, the other
+  let paired = $state(null);         // whether this board belongs to an account, null until it is known
+
+  // The board was connected or moved to another server (the Breakfast Cloud section): the addresses in the form follow, the other
   // fields keep what was typed.
   function serverMoved(res) {
     cfg.online.relay_url = loadedCfg.online.relay_url = res.relay_url;
     if (res.telemetry_url) cfg.telemetry.url = loadedCfg.telemetry.url = res.telemetry_url;
-    else reportFollowsRelay = true;
+    else if (res.telemetry_url === null) reportFollowsRelay = true;
   }
 
   async function loadConfig() {
@@ -225,7 +226,6 @@
     }
     addIfChanged('record', 'file', cfg.record.file);
     addIfChanged('online', 'relay_url', cfg.online.relay_url);
-    addIfChanged('online', 'site_name', cfg.online.site_name);
     const reportUrl = cfg.telemetry.url === cfg.online.relay_url ? '' : cfg.telemetry.url;
     addIfChanged('telemetry', 'url', reportUrl);
     addIfChanged('mqtt', 'port', cfg.mqtt.port, (v) => parseInt(v, 10));
@@ -678,15 +678,9 @@
       <div class="settings-row"><label for="sMqttTopic">{t('Base topic')}</label><input type="text" id="sMqttTopic" placeholder={t('autodarts')} bind:value={cfg.mqtt.base_topic}></div>
     </div>
 
-    <div class="settings-section">
-      <div class="settings-section-title">{t('Online Elimination')}</div>
-      <div class="settings-row"><label for="sOnlineRelay">{t('Breakfast Cloud address')}</label><input type="text" id="sOnlineRelay" placeholder={t('wss://breakfast-relay.example.workers.dev')} bind:value={cfg.online.relay_url}></div>
-      <div class="settings-row"><label for="sOnlineSite">{t('This site\'s name')}</label><input type="text" id="sOnlineSite" placeholder={t('e.g. Home')} maxlength="24" bind:value={cfg.online.site_name}></div>
-    </div>
-
-    <LocationsSection />
-    <CloudSection onmoved={serverMoved} />
-    <CircleSection />
+    <CloudSection bind:address={cfg.online.relay_url} bind:paired onmoved={serverMoved} />
+    <!-- the exchange of matches between the boards ends with the account -->
+    {#if paired === false}<CircleSection />{/if}
   {:else if activeTab === 'system'}
     <div class="settings-section" id="updates-panel">
       <div class="settings-section-title">{t('Updates')}</div>

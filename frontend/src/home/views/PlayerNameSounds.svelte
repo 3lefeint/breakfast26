@@ -69,7 +69,7 @@
 </script>
 
 <Panel title={t('Name sounds')}>
-  <div class="note">{t('A name sound joins the name spoken in the account of the player. One of them is played at random.')}</div>
+  <div class="note">{t("Record your own sound for a player's name. If a player has several, one is picked at random.")}</div>
   {#if data}
     <div class="row">
       <select bind:value={player} aria-label={t('Player')}>

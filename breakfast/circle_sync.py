@@ -121,7 +121,7 @@ class CircleSync:
         with self._state_lock:
             state = self._load()
             state["foreign"].pop(match_id, None)
-            if match_id in state["sent"]:
+            if match_id in state["sent"] and not state.get("in_account"):
                 state["outbox"][match_id] = {"op": "delete", "tries": 0}
             else:
                 state["outbox"].pop(match_id, None)
@@ -136,7 +136,7 @@ class CircleSync:
                              " AND game_mode IN (?, ?) ORDER BY ended_at", match_record.CIRCLE_MODES).fetchall()
         with self._state_lock:
             state = self._load()
-            if not state["enabled"] or not self._locations.status()["registered"]:
+            if not state["enabled"] or state.get("in_account") or not self._locations.status()["registered"]:
                 return 0
             queued = 0
             for match_id, revision in rows:
@@ -153,7 +153,7 @@ class CircleSync:
     def _queue(self, match_id, op):
         with self._state_lock:
             state = self._load()
-            if not state["enabled"] or not self._locations.status()["registered"]:
+            if not state["enabled"] or state.get("in_account") or not self._locations.status()["registered"]:
                 return
             if op == "push" and match_id in state["foreign"]:
                 return                  # the relay holds it from the other site that played it
@@ -249,6 +249,11 @@ class CircleSync:
             "version": self._version, "players": self._db.list_players(),
             "state": {"outbox": len(self._load()["outbox"])}})
         self._approved = bool(reply.get("approved"))
+        # The matches of an installation with an account come together at Breakfast Cloud, for the persons who share them: they are no longer
+        # exchanged between the installations. What was exchanged before stays, and so do shared scenes, achievement sounds and colors.
+        in_account = bool(self._locations.account().get("paired"))
+        if in_account != bool(self._load().get("in_account")):
+            self._update(in_account=in_account, outbox={})
         if not self._approved:
             self._update(error="waiting for the admin to approve this site", error_at=self._now())
             return
@@ -264,8 +269,9 @@ class CircleSync:
         self._sync_profiles(config)
         self._sync_shared()
         self._adopt_guests(config)
-        self._push(origin, config)
-        self._pull(origin, config)
+        if not in_account:
+            self._push(origin, config)
+            self._pull(origin, config)
         self._update(last_sync=self._now())
 
     # ── scenes and achievement sounds ─────────────────────────────────────────

@@ -21,6 +21,7 @@ class Relay:
         self.profiles = []                                           # [{player_id, field, value, at}] the relay holds
         self.profile_error = None
         self.forgotten = False
+        self.paired = False                                          # whether the site belongs to an account
         self.state_error = None                                      # a LocationError for every call
 
     def status(self):
@@ -28,6 +29,9 @@ class Relay:
 
     def forget(self):
         self.forgotten = True
+
+    def account(self):
+        return {"available": True, "paired": self.paired}
 
     def call(self, method, path, body=None):
         self.calls.append((method, path.split("?")[0], body))
@@ -99,6 +103,23 @@ def test_a_match_is_given_up_after_many_failed_tries(setup):
     for _ in range(MAX_TRIES):
         sync.run_once()
     assert sync.status()["pending"] == 0
+
+
+def test_a_site_with_an_account_exchanges_no_matches_but_keeps_the_rest(setup):
+    db, relay, sync = setup
+    _finish(db, "m-1")
+    relay.paired = True
+    relay.records = [{"seq": 1, "match_id": "r-1", "origin": {"id": "o"}}]
+    relay.profiles = [{"player_id": "p-1", "field": "color", "value": "#112233", "at": 1}]
+    status = sync.run_once()
+    assert status["pending"] == 0 and status["error"] is None and not _puts(relay)
+    assert not [c for c in relay.calls if c[1].startswith("/circle/records")]
+    assert db.player_colors()["anna"] == "#112233"
+    _finish(db, "m-2")
+    assert sync.status()["pending"] == 0 and sync.send_all() == 0
+    relay.paired, relay.records = False, []                          # it left the account
+    sync.run_once()
+    assert sync.send_all() == 2
 
 
 def test_a_mode_without_a_record_is_not_sent(setup):

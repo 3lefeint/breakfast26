@@ -61,7 +61,7 @@ port = 8080
 # Play one Elimination match with Breakfast installations elsewhere, through a relay (see relay/README.md).
 # [online]
 # relay_url = "wss://breakfast-relay.example.workers.dev"
-# site_name = "Home"        # how this installation shows up to the others
+# site_name = "Home"        # how this installation shows up to the others while it is not connected (Settings, Connections)
 
 # ── Usage reports ────────────────────────────────────────────────────────────
 # Anonymous usage and error reports, off by default: version, platform, game modes with their duration and the

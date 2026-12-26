@@ -88,6 +88,15 @@ def cloud_base(address):
     return base if parts.path.rstrip("/") else base + CLOUD_PREFIX
 
 
+def server_address(typed):
+    """The address of a server as `[online] relay_url` holds it. One with a scheme stays as it is typed (a relay answers at its root), a bare
+    host is a Breakfast Cloud server."""
+    text = (typed or "").strip()
+    if not text or "://" in text:
+        return text
+    return "wss://" + cloud_base(text).split("://", 1)[1]
+
+
 def make_code(relay_url, token):
     """The invitation as one text: the relay it belongs to and the one-time token."""
     return CODE_PREFIX + _b64(json.dumps({"r": relay_url, "t": token}, separators=(",", ":")).encode())
@@ -396,11 +405,22 @@ class Locations:
 
     # ── the account at Breakfast Cloud ────────────────────────────────────────
 
+    def take_name(self, name):
+        """The name is changed in the portal; the server tells it with its answers."""
+        with self._lock:
+            state = self._load()
+            if name and "id" in state and state.get("name") != name:
+                state["name"] = name
+                self._save(state)
+                log.info("Locations: %s is called %s now", state["id"], name)
+
     def account(self):
         """The account this installation is paired with: `{"available": True, "paired": ..., "email": ...}`. A relay
         without accounts answers 404: `{"available": False}`."""
         try:
-            return {"available": True, **self.call("GET", "/account")}
+            answer = self.call("GET", "/account")
+            self.take_name(answer.pop("name", None))
+            return {"available": True, **answer}
         except LocationError as e:
             if e.status == 404:
                 return {"available": False}
@@ -413,24 +433,17 @@ class Locations:
             state = self._registered()
             self._check_pin(state, pin)
             self._save(state)
-        return self._code()
-
-    def player_code(self, player):
-        """A code that links the player *player* of this installation with the account of whoever confirms it."""
-        self._registered()
-        return self._code({"player": player})
-
-    def join_code(self, players):
-        """The page on which somebody becomes a player here with the own account, as an address and a QR code, and for how long it is
-        shown. *players*: the names that exist here, nobody gets one of them."""
-        data = self.call("POST", "/account/join", {"players": players})
-        return {"url": data["url"], "qr": qr_svg(data["url"]), "renew_in_s": data.get("renew_in_s", 600)}
-
-    def _code(self, body=None):
-        data = self.call("POST", "/pairings", body)
+        data = self.call("POST", "/pairings")
         log.info("Locations: pairing code created")
         return {"code": data["code"], "url": data["url"], "qr": qr_svg(data["url"]),
                 "expires_in_s": data.get("expires_in_s", 600), "interval_s": data.get("interval_s", 5)}
+
+    def join_code(self, players, player=None):
+        """The page on which somebody becomes a player here with the own account, as an address and a QR code, and for how long it is
+        shown. *players*: the names that exist here, nobody gets one of them. With *player* the page is for this one: whoever confirms it
+        is this player."""
+        data = self.call("POST", "/account/join", {"players": players, **({"player": player} if player else {})})
+        return {"url": data["url"], "qr": qr_svg(data["url"]), "renew_in_s": data.get("renew_in_s", 600)}
 
     def unpair(self, pin):
         """Leave the account this installation is paired with."""

@@ -187,7 +187,7 @@ def test_the_open_matches_of_linked_locations_are_listed_and_joined_with_a_ticke
         assert res["registered"] is True and res["matches"][0]["location"]["name"] == "Club"
         assert run(server.online_join_linked(server.OnlineLinkedJoinBody(code="K7M2QX"))) == {"ok": True}
         assert server._locations.tickets == ["K7M2QX"]
-        assert server._online.calls == [("join", "ws://relay", "K7M2QX", "Home", "t" * 32)]
+        assert server._online.calls == [("join", "ws://relay", "K7M2QX", "Garage", "t" * 32)]   # the name of the location
         run(server.online_ready(server.OnlineReadyBody(ready=True)))
         assert server._online.calls[-1] == ("ready", True)
     finally:
@@ -331,3 +331,27 @@ def test_the_switch_leaves_the_telemetry_address_alone_when_it_follows_the_relay
 
 def test_without_a_registered_location_there_is_no_account(wired):
     assert run(server.cloud_status()) == {"available": False}
+
+
+def test_registering_stores_the_typed_address(tmp_path, monkeypatch):
+    from starlette.testclient import TestClient
+    config_path = tmp_path / "config.toml"
+    cfg_mod.write(str(config_path), {})
+    server.wire(None, None, config_path=str(config_path))
+    asked = []
+
+    class Fresh(FakeLocations):
+        def register(self, address, name, pin):
+            asked.append((address, name, pin))
+            return {"registered": True}
+
+    try:
+        server._locations = Fresh()
+        client = TestClient(server.app)
+        res = client.post("/api/locations/register", json={"address": "cloud.example", "name": "Riverside", "pin": "1234"}).json()
+        assert res["ok"] and res["relay_url"] == "wss://cloud.example/api/v1" and asked == [("wss://cloud.example/api/v1", "Riverside", "1234")]
+        assert cfg_mod.load(str(config_path))["online"] == {"relay_url": "wss://cloud.example/api/v1"}
+        assert client.patch("/api/config", json={"online": {"relay_url": "other.example"}}).json()["saved"]
+        assert cfg_mod.load(str(config_path))["online"] == {"relay_url": "wss://other.example/api/v1"}
+    finally:
+        server.wire(None, None)
