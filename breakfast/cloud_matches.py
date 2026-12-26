@@ -34,6 +34,7 @@ class CloudMatches:
         self.path = Path(config_path).parent / STORE
         self._lock = threading.RLock()
         self._players = None                 # what the server said last: [{name, linked_at, owner}], None while unknown
+        self._paired = False                 # whether this installation belongs to an account
         self._error = None
         self._until = 0
         self._join, self._join_until, self._asked = None, 0, 0       # the code to join on show, and when the players were asked for
@@ -76,7 +77,8 @@ class CloudMatches:
 
     def _take(self, answer: dict) -> list:
         """Note who is linked. The names that were new here and are players now."""
-        self._players = answer["players"]
+        self._players, self._paired = answer["players"], bool(answer.get("paired"))
+        self._locations.take_name(answer.get("name"))
         known = {*self._db.list_players(), *self._db.hidden_players()}
         new = [p["name"] for p in self._players if p["name"] not in known]
         for name in new:
@@ -91,29 +93,30 @@ class CloudMatches:
             if self._now() - self._asked >= ASK_S:
                 new = self._take(self._locations.call("GET", "/account/players"))
                 self._asked = self._now()
-            names = sorted({*self._db.list_players(), *self._db.hidden_players()})
+            names = self._names()
             server = self._locations.status().get("relay")
             if not self._join or self._join["for"] != (server, names) or self._now() >= self._join_until:
                 code = self._locations.join_code(names)
                 self._join, self._join_until = {"for": (server, names), **code}, self._now() + code["renew_in_s"]
             return {"url": self._join["url"], "qr": self._join["qr"], "linked": [p["name"] for p in self._players or []]}, new
 
+    def _names(self) -> list:
+        return sorted({*self._db.list_players(), *self._db.hidden_players()})
+
     def status(self) -> dict:
         linked = {p["name"] for p in self._players or []}
         sent = self._load()
-        return {"linked": self._players or [], "players": [n for n in self._db.list_players() if n not in linked],
+        return {"paired": self._paired, "linked": self._players or [], "players": [n for n in self._db.list_players() if n not in linked],
                 "sent": len(sent), "pending": len(self._changes(sent)[0]) if self._players is not None else 0,
                 "error": self._error}
 
-    def link(self, name: str, pin: str | None) -> dict:
-        """A code with which somebody becomes the player *name*. A player who is here already takes the PIN of this location: his
-        matches go to the account. A new name does not need it."""
-        name = normalize(str(name or ""))
-        if not name or "@" in name:
-            raise LocationError("enter a name")
-        if name in {*self._db.list_players(), *self._db.hidden_players()}:
-            self._locations.verify_pin(pin)
-        return self._locations.player_code(name)
+    def connect(self, name: str) -> dict:
+        """The code with which somebody becomes the player *name*, who is here already: his matches go to the account. Whoever stands at the
+        board may show it; ending the link takes the PIN."""
+        name, names = normalize(str(name or "")), self._names()
+        if name not in names:
+            raise LocationError("unknown player")
+        return self._locations.join_code(names, name)
 
     def unlink(self, name: str, pin: str | None) -> dict:
         self._locations.verify_pin(pin)

@@ -120,7 +120,7 @@ def test_the_names_stay_without_the_server_and_over_a_restart(make, cloud):
 def test_another_voice_pack_does_not_take_the_clips(make):
     make().sync()
     leni = make("leni")
-    assert leni.files_of("beat") == [] and leni.status()["players"] == []
+    assert leni.files_of("beat") == []
     leni.sync()
     assert leni.files_of("beat") == []
 
@@ -134,16 +134,7 @@ def test_a_clip_the_server_does_not_have_is_left_out(make, cloud):
     cloud.names = {"beat": "c" * 32, "urs": B, "sepp": "../../x"}
     names = make()
     names.sync()
-    assert names.status()["players"] == ["urs"]
-
-
-def test_switched_off_no_clip_plays(make, engine):
-    names = make()
-    engine.name_clips = names.files_of
-    names.sync()
-    assert names.set_enabled(False) == {"enabled": False, "players": ["beat"]}
-    assert played(engine, "beat") == set()
-    assert make().status()["enabled"] is False
+    assert [player for player in cloud.names if names.files_of(player)] == ["urs"]
 
 
 def test_the_names_follow_the_voice_pack_that_is_chosen(make, cloud):

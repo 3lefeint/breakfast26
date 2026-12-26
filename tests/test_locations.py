@@ -382,6 +382,35 @@ def test_a_bad_cloud_address_is_refused(typed):
         locations.cloud_base(typed)
 
 
+@pytest.mark.parametrize("typed, address", [
+    ("cloud.example", "wss://cloud.example/api/v1"),
+    ("cloud.example/other", "wss://cloud.example/other"),
+    ("wss://relay.example", "wss://relay.example"),
+    (" https://cloud.example/api/v1 ", "https://cloud.example/api/v1"),
+    ("", ""), (None, ""),
+])
+def test_a_bare_host_is_the_address_of_a_cloud_server(typed, address):
+    assert locations.server_address(typed) == address
+
+
+def test_the_name_from_the_portal_is_taken_over(loc, relay):
+    loc.take_name("Barn")
+    assert not loc.path.exists()
+    loc.register("wss://cloud.example/api/v1", "Home", "1234")
+    relay.answers = {"/api/v1/account": {"paired": False, "name": "Barn"}}
+    assert loc.account() == {"available": True, "paired": False}
+    assert loc.status()["name"] == "Barn"
+    loc.take_name(None)
+    assert loc.status()["name"] == "Barn"
+
+
+def test_the_code_of_a_player_names_him(loc, relay):
+    loc.register("wss://cloud.example/api/v1", "Home", "1234")
+    relay.answers = {"/api/v1/account/join": {"url": "https://cloud.example/#/play/x", "renew_in_s": 600}}
+    assert loc.join_code(["doris", "ueli"], "doris")["qr"].lstrip().startswith("<svg")
+    assert json.loads(relay.calls[-1]["data"]) == {"players": ["doris", "ueli"], "player": "doris"}
+
+
 def test_pairing_asks_for_a_code_and_shows_it_as_a_qr_code(loc, relay):
     loc.register("wss://cloud.example/api/v1", "Home", "1234")
     relay.answers = {"/api/v1/pairings": {"code": "K7M2-QX4R", "url": "https://cloud.example/#/pair/K7M2-QX4R", "expires_in_s": 600, "interval_s": 5}}

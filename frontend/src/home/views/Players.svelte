@@ -1,17 +1,46 @@
 <script>
+  import { onMount } from 'svelte';
   import { t } from '../../lib/i18n.js';
-  // The known players (name, wins, audio, Hide), the form that adds one, the hidden players with
+  // The known players (name, wins, audio, Connect with an account, Hide), the form that adds one, the hidden players with
   // Unhide, and the form that merges one player into another.
   import { players } from '../../lib/stores/players.js';
   import { gameState } from '../../lib/stores/gameState.js';
   import { api, apiJson } from '../../lib/api.js';
   import { shownName, storedName } from '../../lib/util.js';
   import { deleteGuarded } from '../../lib/deleteGuard.js';
+  import { alertDialog, confirmDialog, pinDialog } from '../../lib/confirm.js';
+  import ConnectPlayer from '../../lib/components/ConnectPlayer.svelte';
   import PlayerCard from '../../lib/components/PlayerCard.svelte';
   import PageHeader from '../../lib/components/PageHeader.svelte';
   import Panel from '../../lib/components/Panel.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import PlayerNameSounds from './PlayerNameSounds.svelte';
+
+  // Who has an account at Breakfast Cloud. A board without an account has no Connect button.
+  let cloud = $state(null);          // { paired, linked: [{ name }] }
+  let connecting = $state('');       // the player whose QR code is open
+  let linked = $derived(new Set((cloud?.linked ?? []).map((p) => p.name)));
+
+  async function loadCloud() {
+    const res = await apiJson('GET', '/api/cloud/players').catch(() => null);
+    if (res?.available) cloud = res;
+  }
+
+  function connected(res) {
+    cloud = res;
+    connecting = '';
+    apiJson('POST', '/api/cloud/matches/sync').catch(() => null);        // sends his matches and loads the spoken name
+  }
+
+  async function disconnect(player) {
+    if (!await confirmDialog(t('Disconnect {player} from the account? The matches stay here and leave the statistics there.', { player: shownName(player) }))) return;
+    const pin = await pinDialog(t('Enter your PIN'));
+    if (!pin) return;
+    const res = await apiJson('POST', '/api/cloud/players/unlink', { player, pin });
+    if (res.error) alertDialog(t(res.error)); else cloud = res;
+  }
+
+  onMount(loadCloud);
 
   let newPlayerName = $state('');
 
@@ -105,6 +134,9 @@
         x01Wins={$players.x01WinsFor(name)}
         missingAudio={$players.missingAudio(name)}
         color={$gameState.player_colors?.[name] || null}
+        connected={linked.has(name)}
+        onConnect={cloud?.paired ? (player) => (connecting = player) : null}
+        onDisconnect={disconnect}
         onHide={hidePlayer}
       />
     {/each}
@@ -164,6 +196,10 @@
   </Panel>
 {/if}
 
+{#if connecting}
+  <ConnectPlayer player={connecting} onconnected={connected} onclose={() => (connecting = '')} />
+{/if}
+
 {#if confirming}
   <div class="modal-overlay">
     <button type="button" class="overlay-backdrop" aria-label={t('Close')} onclick={() => (confirming = null)}></button>
@@ -212,7 +248,7 @@
 
 <style>
   .player-row-header {
-    display: grid; grid-template-columns: 2.6rem 1fr 6rem 6rem 3rem 4.5rem; gap: 0.75rem;
+    display: grid; grid-template-columns: 2.6rem 1fr 6rem 6rem 3rem 13rem; gap: 0.75rem;
     padding: 0 0.75rem 0.6rem; margin-bottom: 0.4rem;
     font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em;
     border-bottom: 1px solid var(--glass-border);

@@ -3,29 +3,41 @@
   import { confirmDialog, pinDialog } from '../../lib/confirm.js';
   import { apiJson } from '../../lib/api.js';
   import { t } from '../../lib/i18n.js';
-  import CloudPlayers from './CloudPlayers.svelte';
-  // Settings → Connections → Breakfast Cloud: the account this installation belongs to. A registered location asks
-  // the server for a code and shows it as text and QR code; the user confirms it in the portal, and this section sees
-  // it on its next question. A location that is still at a relay without accounts can move to a Breakfast Cloud
-  // server here: its identity stays, only the address changes. With an account the scenes made in the portal are loaded, and
-  // the own scenes of this installation can be brought into the account; right after the pairing it asks whether to do so.
+  // Settings → Connections → Breakfast Cloud: everything that connects this board with the server. Connect registers it (address, name,
+  // PIN) and pairs it with an account in one go: the server gives a code, shown as text and QR code, the user confirms it in the portal,
+  // and this section sees it on its next question. The name of the board and the boards it is linked with are managed in the portal and
+  // only shown here. A board at a relay without accounts can move to a Breakfast Cloud server: its identity stays, only the address
+  // changes. With an account the scenes made in the portal are loaded, and the own scenes can be brought into the account; right after
+  // the pairing it asks whether to do so.
 
-  let { onmoved = null } = $props();
+  let { address = $bindable(''), paired = $bindable(null), onmoved = null } = $props();
 
   let location = $state(null);
   let cloud = $state(null);
+  let links = $state([]);
+  let matches = $state(null);        // { sent, pending, error }
   let scenes = $state(null);         // { loaded, own, own_shared, error } of a paired installation
   let pairing = $state(null);        // the open code: { code, url, qr, until, pin }
-  let address = $state('');
+  let name = $state('');
+  let newPin = $state('');
+  let target = $state('');           // the address of the server to move to
   let error = $state('');
   let message = $state('');
   let busy = $state(false);
+  let changing = $state(null);       // the open form for another PIN: { old, fresh, again }
   let timer = null;
+
+  let portal = $derived(cloud?.available ? (location.relay || '').replace(/\/api\/v1$/, '') : '');
 
   async function load() {
     try {
       location = await apiJson('GET', '/api/locations');
       cloud = location.registered ? await apiJson('GET', '/api/cloud') : null;
+      if (cloud?.available) location = await apiJson('GET', '/api/locations');        // the name may have changed in the portal
+      paired = !!cloud?.paired;
+      links = location.registered ? (await apiJson('GET', '/api/locations/links')).links ?? [] : [];
+      const players = cloud?.available ? await apiJson('GET', '/api/cloud/players') : null;
+      matches = players?.available ? players : null;
       await loadScenes();
     } catch (e) {
       console.error('load failed:', e);
@@ -97,8 +109,26 @@
     } catch (e) { /* asked again in a moment */ }
   }
 
-  async function pair() {
-    const pin = await pinDialog(t('Enter your PIN'));
+  async function connect() {
+    const pin = newPin;
+    const res = await call('/api/locations/register', { address, name, pin });
+    if (!res) return;
+    newPin = '';
+    onmoved?.({ relay_url: res.relay_url });
+    await load();
+    if (cloud?.available) await pair(pin);
+    else message = t('Connected.');
+  }
+
+  async function setPin() {
+    if (!await call('/api/locations/pin', { pin: newPin })) return;
+    newPin = '';
+    message = t('PIN set.');
+    await load();
+  }
+
+  async function pair(knownPin = '') {
+    const pin = knownPin || await pinDialog(t('Enter your PIN'));
     if (!pin) return;
     const res = await call('/api/cloud/pair', { pin });
     if (!res) return;
@@ -107,24 +137,42 @@
     timer = setInterval(check, Math.max(2, res.interval_s) * 1000);
   }
 
-  async function unpair() {
-    if (!await confirmDialog(t('Unpair this installation from {email}?', { email: cloud.email }))) return;
+  async function changePin() {
+    if (changing.fresh !== changing.again) { error = t('The new PINs do not match.'); return; }
+    if (!await call('/api/locations/change-pin', { pin: changing.old, new_pin: changing.fresh })) return;
+    changing = null;
+    message = t('PIN changed.');
+  }
+
+  async function disconnect() {
+    if (!await confirmDialog(t('Disconnect this board from {email}? Players stay connected with their accounts.', { email: cloud.email }))) return;
     const pin = await pinDialog(t('Enter your PIN'));
     if (!pin) return;
     if (await call('/api/cloud/unpair', { pin })) {
-      message = t('Unpaired.');
       await load();
+      message = t('Disconnected.');
+    }
+  }
+
+  async function signOff() {
+    if (!await confirmDialog(t('Remove this board from the server? Its links to other boards end, everything stored here stays.'))) return;
+    const pin = await pinDialog(t('Enter your PIN'));
+    if (!pin) return;
+    if (await call('/api/locations/unregister', { pin })) {
+      stopWaiting();
+      await load();
+      message = t('Removed.');
     }
   }
 
   async function switchServer() {
-    if (!await confirmDialog(t('Move this location to {address}? Online play, the circle and the voice chats use that server from then on.', { address: address.trim() }))) return;
+    if (!await confirmDialog(t('Move this location to {address}? Online play, the circle and the voice chats use that server from then on.', { address: target.trim() }))) return;
     const pin = await pinDialog(t('Enter your PIN'));
     if (!pin) return;
-    const res = await call('/api/cloud/switch', { address: address.trim(), pin });
+    const res = await call('/api/cloud/switch', { address: target.trim(), pin });
     if (res) {
       onmoved?.(res);
-      address = '';
+      target = '';
       await load();
       message = t('Moved. This location now uses the new server.');
     }
@@ -136,46 +184,75 @@
   onDestroy(() => clearInterval(timer));
 </script>
 
-{#if location?.registered && location.pin_set && cloud}
+{#snippet pinRow(label, key)}
+  <div class="row"><label for="pin-{key}">{label}</label><input type="password" id="pin-{key}" inputmode="numeric" autocomplete="off" maxlength="8" bind:value={changing[key]} onkeydown={noEnter}></div>
+{/snippet}
+
+{#if location?.available}
   <div class="section">
-    <div class="title">{t('Breakfast Cloud')} <button type="button" class="btn small" onclick={load}>{t('Refresh')}</button></div>
-    {#if cloud.available}
-      {#if cloud.paired}
-        <p class="name">{t('Account')}: <strong>{cloud.email}</strong></p>
-        {#if scenes}
-          <p class="note">{t('Scenes from the account: {n}. They are edited in the portal, loaded every few minutes and play without the internet.', { n: scenes.loaded })}</p>
-          {#if !scenes.sound_directory}<p class="note warn">{t('Scenes of the account are loaded once a sound directory is set.')}</p>{/if}
-          {#if scenes.error}<p class="note warn">{scenes.error}</p>{/if}
-          {#if scenes.own_shared}<p class="note">{t('{n} scenes are shared with the circle and stay here.', { n: scenes.own_shared })}</p>{/if}
-        {/if}
+    <div class="title">{t('Breakfast Cloud')} {#if location.registered}<button type="button" class="btn small" onclick={load}>{t('Refresh')}</button>{/if}</div>
+    {#if !location.registered}
+      {#if location.removed}<p class="note warn">{t('The connection of this board was removed in Breakfast Cloud. Connect it again.')}</p>{/if}
+      <p class="note">{t('Connect this board with your account: online matches, scenes, voice packs and your statistics. Playing works without it.')}</p>
+      <div class="row"><label for="cloudAddress">{t('Address')}</label><input type="text" id="cloudAddress" autocomplete="off" placeholder="cloud.example.org" bind:value={address} onkeydown={noEnter}></div>
+      <div class="row"><label for="cloudName">{t('Name of the board')}</label><input type="text" id="cloudName" autocomplete="off" maxlength="24" placeholder={t('e.g. Home')} bind:value={name} onkeydown={noEnter}></div>
+      <div class="row"><label for="cloudPin">{t('New PIN')}</label><input type="password" id="cloudPin" inputmode="numeric" autocomplete="off" maxlength="8" placeholder={t('4 to 8 digits')} bind:value={newPin} onkeydown={noEnter}></div>
+      <div class="buttons"><button type="button" class="btn" disabled={busy || !address?.trim() || !name.trim() || !newPin} onclick={connect}>{t('Connect')}</button></div>
+    {:else}
+      <div class="facts">
+        <span>{t('Name of the board')}</span><strong>{location.name}</strong>
+        {#if cloud?.available}<span>{t('Account')}</span><strong>{cloud.paired ? cloud.email : t('not connected')}</strong>{/if}
+        <span>{t('Linked boards')}</span><strong>{links.length ? links.map((l) => l.peer.name).join(', ') : t('none')}</strong>
+        {#if matches && (matches.sent || matches.pending)}<span>{t('Matches')}</span><strong>{t('{sent} sent, {pending} waiting', { sent: matches.sent, pending: matches.pending })}</strong>{/if}
+      </div>
+      {#if matches?.error}<p class="note error">{matches.error}</p>{/if}
+      {#if cloud?.paired}<p class="note">{t('You change the name and link boards in the portal:')} <a href="{portal}/#/installations" target="_blank" rel="noopener noreferrer">{portal}</a></p>{/if}
+      {#if !location.pin_set}
+        <p class="note warn">{t('No PIN is set. Choose a PIN of 4 to 8 digits.')}</p>
+        <div class="row wide"><input type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder={t('New PIN')} aria-label={t('New PIN')} bind:value={newPin} onkeydown={noEnter}><button type="button" class="btn" disabled={busy || !newPin} onclick={setPin}>{t('Set PIN')}</button></div>
+      {:else if cloud?.error}
+        <p class="note warn">{cloud.error}</p>
+      {:else if cloud && !cloud.available}
+        <p class="note">{t('This location is at a relay without accounts. Once its data has been moved to a Breakfast Cloud server, enter the address of that server: the location keeps its name, its links and its circle.')}</p>
+        <div class="row wide"><input type="text" autocomplete="off" placeholder="cloud.example.org" aria-label={t('Server address')} bind:value={target} onkeydown={noEnter}><button type="button" class="btn" disabled={busy || !target.trim()} onclick={switchServer}>{t('Move')}</button></div>
+      {:else if cloud && !cloud.paired && pairing}
+        <div class="pairing">
+          {#if pairing.qr}<div class="qr" role="img" aria-label={t('QR code of the pairing page')}>{@html pairing.qr}</div>{/if}
+          <div>
+            <p class="code">{pairing.code}</p>
+            <p class="note">{t('Scan the QR code or open the portal, log in and type the code. It is valid for 10 minutes.')}</p>
+            <p class="note"><a href={pairing.url} target="_blank" rel="noopener noreferrer">{pairing.url}</a></p>
+            <p class="note">{t('Waiting for the confirmation…')}</p>
+          </div>
+        </div>
+      {/if}
+
+      {#if scenes}
+        <p class="note">{t('Scenes from the account: {n}. They are edited in the portal, loaded every few minutes and play without the internet.', { n: scenes.loaded })}</p>
+        {#if !scenes.sound_directory}<p class="note warn">{t('Scenes of the account are loaded once a sound directory is set.')}</p>{/if}
+        {#if scenes.error}<p class="note warn">{scenes.error}</p>{/if}
+        {#if scenes.own_shared}<p class="note">{t('{n} scenes are shared with the circle and stay here.', { n: scenes.own_shared })}</p>{/if}
+      {/if}
+      {#if changing}
+        {@render pinRow(t('Old PIN'), 'old')}
+        {@render pinRow(t('New PIN'), 'fresh')}
+        {@render pinRow(t('Repeat new PIN'), 'again')}
         <div class="buttons">
+          <button type="button" class="btn" disabled={busy || !changing.old || !changing.fresh || !changing.again} onclick={changePin}>{t('Change PIN')}</button>
+          <button type="button" class="btn" onclick={() => { changing = null; error = ''; }}>{t('Cancel')}</button>
+        </div>
+      {:else if location.pin_set}
+        <div class="buttons">
+          {#if cloud?.available && !cloud.paired}<button type="button" class="btn" disabled={busy} onclick={() => pair()}>{pairing ? t('New code') : t('Connect')}</button>{/if}
           {#if scenes}
             <button type="button" class="btn" disabled={busy || !scenes.sound_directory} onclick={syncScenes}>{t('Load scenes now')}</button>
             {#if scenes.own}<button type="button" class="btn" disabled={busy || !scenes.sound_directory} onclick={() => bringScenes()}>{t('Bring own scenes into the account')}</button>{/if}
           {/if}
-          <button type="button" class="btn" disabled={busy} onclick={unpair}>{t('Unpair')}</button>
+          <button type="button" class="btn" disabled={busy} onclick={() => { changing = { old: '', fresh: '', again: '' }; error = ''; message = ''; }}>{t('Change PIN')}</button>
+          {#if cloud?.paired}<button type="button" class="btn" disabled={busy} onclick={disconnect}>{t('Disconnect')}</button>
+          {:else}<button type="button" class="btn" disabled={busy} onclick={signOff}>{t('Remove from the server')}</button>{/if}
         </div>
-      {:else}
-        <p class="note">{t('Pair this installation with your account: create a code and confirm it in the portal.')}</p>
-        <button type="button" class="btn" disabled={busy} onclick={pair}>{pairing ? t('New code') : t('Pair')}</button>
-        {#if pairing}
-          <div class="pairing">
-            {#if pairing.qr}<div class="qr" role="img" aria-label={t('QR code of the pairing page')}>{@html pairing.qr}</div>{/if}
-            <div>
-              <p class="code">{pairing.code}</p>
-              <p class="note">{t('Scan the QR code or open the portal, log in and type the code. It is valid for 10 minutes.')}</p>
-              <p class="note"><a href={pairing.url} target="_blank" rel="noopener noreferrer">{pairing.url}</a></p>
-              <p class="note">{t('Waiting for the confirmation…')}</p>
-            </div>
-          </div>
-        {/if}
       {/if}
-      <CloudPlayers />
-    {:else if cloud.error}
-      <p class="note warn">{cloud.error}</p>
-    {:else}
-      <p class="note">{t('This location is at a relay without accounts. Once its data has been moved to a Breakfast Cloud server, enter the address of that server: the location keeps its name, its links and its circle.')}</p>
-      <div class="row wide"><input type="text" autocomplete="off" placeholder="cloud.example.org" aria-label={t('Server address')} bind:value={address} onkeydown={noEnter}><button type="button" class="btn" disabled={busy || !address.trim()} onclick={switchServer}>{t('Move')}</button></div>
     {/if}
     {#if error}<p class="note error">{error}</p>{/if}
     {#if message}<p class="note">{message}</p>{/if}
@@ -191,14 +268,17 @@
     font-size: 0.78rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
     margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem;
   }
-  .name { margin: 0 0 1rem; font-size: 0.95rem; color: var(--text); }
+  .facts { display: grid; grid-template-columns: 9rem 1fr; gap: 0.35rem 0.75rem; margin-bottom: 0.9rem; font-size: 0.95rem; }
+  .facts span { color: var(--muted); }
+  .facts strong { min-width: 0; overflow-wrap: anywhere; }
   .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
-  .pairing { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; margin-top: 1rem; }
+  .pairing { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; margin: 1rem 0; }
   .qr { width: 200px; max-width: 100%; background: #fff; border-radius: 4px; }
   .qr :global(svg) { display: block; width: 100%; height: auto; }
   .code { font-family: monospace; font-size: 1.8rem; font-weight: 700; letter-spacing: 0.08em; color: var(--text); margin: 0 0 0.6rem; }
-  .row { display: grid; align-items: center; gap: 0.5rem; margin-bottom: 0.65rem; }
+  .row { display: grid; grid-template-columns: 9rem 1fr; align-items: center; gap: 0.5rem; margin-bottom: 0.65rem; }
   .row.wide { grid-template-columns: 1fr auto; }
+  .row label { font-size: 0.9rem; color: color-mix(in srgb, var(--text) 72%, transparent); }
   .row input {
     width: 100%; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--glass-border);
     border-radius: 10px; color: var(--text); padding: 0.45rem 0.75rem; font-size: 0.9rem; font-family: inherit;
@@ -213,6 +293,6 @@
   .btn:hover { opacity: 0.85; }
   .btn:disabled { opacity: 0.4; cursor: default; }
   @media (max-width: 520px) {
-    .row.wide { grid-template-columns: 1fr; }
+    .row, .row.wide { grid-template-columns: 1fr; }
   }
 </style>

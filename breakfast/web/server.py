@@ -2300,10 +2300,10 @@ async def _online_call(fn, *args):
 
 
 def _online_site(requested):
-    """The name of this site in a match: the one asked for, else `[online] site_name`, else the location's name."""
+    """The name of this site in a match: the one asked for, else the location's name, else `[online] site_name`."""
     _, site_name = _online_settings()
     located = _locations.status()["name"] if _locations else None
-    return (requested or site_name or located or "").strip()
+    return (requested or located or site_name or "").strip()
 
 
 def _online_blocked():
@@ -2465,6 +2465,7 @@ async def online_leave():
 class LocationRegisterBody(BaseModel):
     name: str
     pin: str
+    address: str | None = None
 
 
 class LocationPinBody(BaseModel):
@@ -2473,18 +2474,6 @@ class LocationPinBody(BaseModel):
 
 class LocationNewPinBody(LocationPinBody):
     new_pin: str
-
-
-class LocationRenameBody(LocationPinBody):
-    name: str
-
-
-class LocationJoinBody(LocationPinBody):
-    code: str
-
-
-class LocationUnlinkBody(LocationPinBody):
-    link_id: str
 
 
 async def _location_call(fn, *args):
@@ -2550,20 +2539,20 @@ async def circle_sync_now():
 async def locations_status():
     if not _locations:
         return {"available": False}
-    relay_url, _ = _online_settings()
-    return {"available": True, "relay_configured": bool(relay_url), "removed": bool(_circle and _circle.removed()),
-            **_locations.status()}
+    return {"available": True, "removed": bool(_circle and _circle.removed()), **_locations.status()}
 
 
 @app.post("/api/locations/register")
 async def locations_register(body: LocationRegisterBody):
-    relay_url, _ = _online_settings()
-    return await _location_call(lambda: {"location": _locations.register(relay_url, body.name, body.pin)})
-
-
-@app.post("/api/locations/rename")
-async def locations_rename(body: LocationRenameBody):
-    return await _location_call(lambda: {"location": _locations.rename(body.name, body.pin)})
+    """Register at the server. An `address` that differs from the one in the config is stored there once the server answered."""
+    def register():
+        current, _ = _online_settings()
+        address = locations_mod.server_address(body.address) or current
+        located = _locations.register(address, body.name, body.pin)
+        if address != current and _config_path:
+            cfg_mod.write(_config_path, {"online": {"relay_url": address}})
+        return {"location": located, "relay_url": address}
+    return await _location_call(register)
 
 
 @app.post("/api/locations/unregister")
@@ -2621,7 +2610,7 @@ async def cloud_players():
     if not _cloud_matches or not _locations.status()["registered"]:
         return {"available": False}
     try:
-        return {"available": True, **await asyncio.to_thread(_cloud_matches.players), "names": _cloud_names.status() if _cloud_names else None}
+        return {"available": True, **await asyncio.to_thread(_cloud_matches.players)}
     except locations_mod.LocationError as e:
         return {"available": False} if e.status in (404, 503) else {"available": False, "error": str(e)}
 
@@ -2641,12 +2630,16 @@ async def cloud_join():
     return {"available": True, **shown}
 
 
-@app.post("/api/cloud/players/link")
-async def cloud_player_link(body: CloudPlayerBody):
-    """A code with which somebody links the player with his account. A player who is here already needs the PIN, a new name does not."""
+class CloudConnectBody(BaseModel):
+    player: str
+
+
+@app.post("/api/cloud/players/connect")
+async def cloud_player_connect(body: CloudConnectBody):
+    """The QR code with which a person becomes this player, who is here already. No PIN: whoever presses it stands at the board."""
     if not _cloud_matches:
         return {"error": "locations are not available"}
-    return await _location_call(_cloud_matches.link, body.player, body.pin)
+    return await _location_call(_cloud_matches.connect, body.player)
 
 
 @app.post("/api/cloud/players/unlink")
@@ -2654,18 +2647,6 @@ async def cloud_player_unlink(body: CloudPlayerBody):
     if not _cloud_matches:
         return {"error": "locations are not available"}
     return await _location_call(_cloud_matches.unlink, body.player, body.pin)
-
-
-class CloudNamesBody(BaseModel):
-    enabled: bool
-
-
-@app.post("/api/cloud/names")
-async def cloud_names_enable(body: CloudNamesBody):
-    """Say the players with the clips of their accounts, or with the voice pack only."""
-    if not _cloud_names:
-        return {"error": "audio not configured"}
-    return {"ok": True, **await asyncio.to_thread(_cloud_names.set_enabled, body.enabled)}
 
 
 @app.post("/api/cloud/matches/sync")
@@ -2730,27 +2711,9 @@ async def cloud_switch(body: CloudSwitchBody):
     return await _location_call(switch)
 
 
-@app.post("/api/locations/invite")
-async def locations_invite(body: LocationPinBody):
-    def invite():
-        code = _locations.invite(body.pin)
-        return {"code": code, "qr": locations_mod.qr_svg(code)}
-    return await _location_call(invite)
-
-
-@app.post("/api/locations/join")
-async def locations_join(body: LocationJoinBody):
-    return await _location_call(lambda: {"link": _locations.join(body.code, body.pin)})
-
-
 @app.get("/api/locations/links")
 async def locations_links():
     return await _location_call(lambda: {"links": _locations.links()})
-
-
-@app.post("/api/locations/unlink")
-async def locations_unlink(body: LocationUnlinkBody):
-    return await _location_call(lambda: _locations.unlink(body.link_id, body.pin) or {})
 
 
 # ── REST: stats ──────────────────────────────────────────────────────────────
@@ -3174,6 +3137,12 @@ async def patch_config(body: dict):
     # Key names only, never values — matches the masking discipline
     # /api/config's own response already applies to secret fields.
     log.debug("Config PATCH requested: keys=%s", changed_keys)
+
+    if updates.get("online", {}).get("relay_url"):
+        try:
+            updates["online"]["relay_url"] = locations_mod.server_address(updates["online"]["relay_url"])
+        except locations_mod.LocationError as e:
+            return {"saved": False, "error": str(e)}
 
     for key, value in updates.get("web", {}).items():
         problem = _bad_look_value(key, value)
@@ -3686,7 +3655,7 @@ _API_GROUPS = [
     ("Voice pack", "The voice packs of the caller: plans, generating, recording.", ("/api/voicepack", "/api/voice-packs")),
     ("Voice chat", "Voice chat channels of the circle.", ("/api/voice",)),
     ("Circle", "The sync with the circle of friends.", ("/api/circle",)),
-    ("Locations", "This installation as a location at the relay: identity, invitations, links, and its account at Breakfast Cloud.", ("/api/locations", "/api/cloud")),
+    ("Locations", "This installation as a location at the relay: identity, links, and its account at Breakfast Cloud.", ("/api/locations", "/api/cloud")),
     ("Online", "Online matches through the relay.", ("/api/online",)),
     ("Control and state", "The state of the game and the board, control actions and the settings in `config.toml`.",
      ("/api/control", "/api/state", "/api/health", "/api/config", "/api/board-address", "/api/web-port", "/api/delete-guard")),

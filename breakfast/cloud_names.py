@@ -39,13 +39,13 @@ class CloudNames:
         self._pack = pack
 
     def _load(self) -> dict:
-        """{"enabled", "pack", "names": {player: [clip id, ...]}}; an older file has one id per player."""
+        """{"pack", "names": {player: [clip id, ...]}}; an older file has one id per player."""
         try:
             state = json.loads(self.path.read_text())
         except (OSError, ValueError):
             state = {}
         names = {player: [clips] if isinstance(clips, str) else clips for player, clips in state.get("names", {}).items()}
-        return {"enabled": state.get("enabled", True), "pack": state.get("pack"), "names": names}
+        return {"pack": state.get("pack"), "names": names}
 
     def _save(self, **changes):
         state = {**self._state, **changes}
@@ -59,17 +59,8 @@ class CloudNames:
     def files_of(self, name: str) -> list[str]:
         """The files that say the player *name* (stored form), empty when there are none for the active voice pack."""
         state = self._state
-        clips = state["names"].get(name, []) if state["enabled"] and state["pack"] == self._pack else []
+        clips = state["names"].get(name, []) if state["pack"] == self._pack else []
         return [f"{clip}.mp3" for clip in clips]
-
-    def status(self) -> dict:
-        names = self._state["names"] if self._state["pack"] == self._pack else {}
-        return {"enabled": self._state["enabled"], "players": sorted(names)}
-
-    def set_enabled(self, enabled: bool) -> dict:
-        with self._lock:
-            self._save(enabled=bool(enabled))
-        return self.status()
 
     def sync(self):
         """One round: ask for the clips of the linked players, load what is missing, drop what is not used any more. A failure is

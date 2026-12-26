@@ -23,13 +23,15 @@ class Cloud:
         if pin != "1234":
             raise LocationError("wrong PIN")
 
-    def player_code(self, player):
-        self.codes.append(player)
-        return {"code": "ABCD-EFGH"}
+    def take_name(self, name):
+        self.named = name
 
-    def join_code(self, players):
+    def join_code(self, players, player=None):
         if self.error:
             raise self.error
+        if player:
+            self.codes.append(player)
+            return {"url": "https://one/#/play/own", "qr": "<svg/>", "renew_in_s": 600}
         self.joins, self.names = self.joins + 1, players
         return {"url": f"https://one/#/play/{self.joins}", "qr": "<svg/>", "renew_in_s": 600}
 
@@ -37,7 +39,7 @@ class Cloud:
         if self.error:
             raise self.error
         if (method, path) == ("GET", "/account/players"):
-            return {"upload": bool(self.links), "players": [{"name": n, "linked_at": 1, "owner": False} for n in self.links]}
+            return {"upload": bool(self.links), "paired": True, "name": "Barn", "players": [{"name": n, "linked_at": 1, "owner": False} for n in self.links]}
         if method == "DELETE":
             self.links.remove(path.rsplit("/", 1)[1].replace("%20", " "))
             return {"ok": True}
@@ -197,17 +199,16 @@ def test_a_server_without_statistics_is_no_error(db, cloud, sync, status, shown)
     assert bool(sync.status()["error"]) is shown
 
 
-def test_the_routes_link_a_known_player_with_the_pin_and_a_new_one_without(db, cloud, sync, monkeypatch):
+def test_a_player_is_connected_without_the_pin_and_disconnected_with_it(db, cloud, sync, monkeypatch):
     monkeypatch.setattr(server, "_locations", cloud)
     monkeypatch.setattr(server, "_cloud_matches", sync)
     db.upsert_player("doris")
     client = TestClient(server.app)
-    assert client.get("/api/cloud/players").json()["players"] == ["doris"]
-    assert client.post("/api/cloud/players/link", json={"player": "Doris"}).json() == {"error": "wrong PIN"}
-    assert client.post("/api/cloud/players/link", json={"player": "Doris", "pin": "1234"}).json() == {"ok": True, "code": "ABCD-EFGH"}
-    assert client.post("/api/cloud/players/link", json={"player": "Ueli"}).json()["ok"]
-    assert client.post("/api/cloud/players/link", json={"player": "a@b"}).json() == {"error": "enter a name"}
-    assert cloud.codes == ["doris", "ueli"]
+    answer = client.get("/api/cloud/players").json()
+    assert answer["players"] == ["doris"] and answer["paired"] is True and cloud.named == "Barn"
+    connect = lambda name: client.post("/api/cloud/players/connect", json={"player": name}).json()
+    assert connect("Doris") == {"ok": True, "url": "https://one/#/play/own", "qr": "<svg/>", "renew_in_s": 600}
+    assert connect("Ueli") == {"error": "unknown player"} and cloud.codes == ["doris"]
     cloud.links.append("ueli")
     answer = client.get("/api/cloud/players").json()
     assert [p["name"] for p in answer["linked"]] == ["beat", "ueli"] and "ueli" in db.list_players()

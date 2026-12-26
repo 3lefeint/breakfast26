@@ -5,15 +5,19 @@
 ### Added
 - Settings, Connections: a Breakfast Cloud section pairs the installation with an account (code and QR code, confirmed in the portal), shows the account and unpairs it; a location at a relay without accounts can move to a Breakfast Cloud server by its address, keeping its identity. (#179)
 - A relay address may carry a path (a server that serves its routes below `/api/v1`); requests are signed over the whole path. (#179)
-- A player can be linked with an account at Breakfast Cloud by a code (Settings, Connections, Breakfast Cloud): the finished matches of all game modes played here go to his statistics in the portal, the old ones too.
+- Players: *Connect* links a player with an account at Breakfast Cloud by a QR code, without a PIN (ending it takes the PIN): the finished matches of all game modes played here go to his statistics in the portal, the old ones too.
 - The player selection shows a QR code when the installation is paired: whoever scans it with the phone and picks a name in his account is a player here and in the game being set up, without a PIN.
 - A paired installation loads the scenes of its account with their sounds as read-only copies, and can bring its own scenes into the account (Settings, Connections, Breakfast Cloud); it asks for that right after the pairing.
 - A player whose account was deleted shows as "Deleted player" with a short id.
 - The standard scenes changed in the account are loaded too, and those changed at the installation can be brought in.
-- A player with an account is called with the spoken name of the account in the voice of the active voice pack (Settings, Connections, Breakfast Cloud); sounds assigned to the player still play. A voice pack of the portal can have files of its own for the name, any one of them plays.
+- A player with an account is called with the spoken name of the account in the voice of the active voice pack; sounds assigned to the player still play. A voice pack of the portal can have files of its own for the name, any one of them plays.
 - A paired installation offers the voice packs of its account and those shared with it, loads the chosen one, keeps it up to date and plays it without the internet.
 
 ### Changed
+- Settings, Connections: one Breakfast Cloud section instead of Online Elimination, Location Online Settings and Breakfast Cloud; *Connect* registers the board and pairs it with the account in one go.
+- The name of a board and its links to other boards are managed in the portal of Breakfast Cloud; the board shows them.
+- An installation with an account no longer exchanges matches with the installations of the circle; shared scenes, achievement sounds and colors go on.
+- The name of the location comes before `[online] site_name` in an online match.
 - A match record can hold every game mode; the circle of friends still exchanges X01 and Elimination only.
 - Python packages are pinned to exact versions: `requirements*.txt` and `updater/requirements.txt` are generated from
   `.in` files and install the same versions on Linux and Windows. (#280)
@@ -24,6 +28,7 @@
 - A voice pack has no names of players any more: a player is called with the spoken name of his account or a sound assigned to him, everybody else with `unknown_player`.
 
 ### Removed
+- Creating and accepting invitation codes, renaming and unlinking in the location settings.
 - The voice pack editor and the recording of voice packs in the settings; packs are made in the portal of Breakfast Cloud. Files that were recorded or generated stay and can still be chosen.
 - The private player names of the voice packs (`voicepack/<pack>.toml` next to `config.toml`) and their exchange in the circle of friends.
 

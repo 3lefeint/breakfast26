@@ -48,6 +48,9 @@ class Site:
     def status(self):
         return {"registered": True, "id": self.id, "name": self.name}
 
+    def account(self):
+        return {"paired": False}
+
     def _next(self):
         self.relay.seq += 1
         return self.relay.seq

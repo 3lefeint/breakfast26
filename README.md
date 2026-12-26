@@ -358,22 +358,19 @@ counts as that player, also for matches stored before. Online play needs a relay
   channels of the circle. Either one opens in its own browser tab, on the relay's secure page, directly between the browsers;
   a headset avoids echo.
 
-**Linked locations.** Under Settings → Connections, *Location Online Settings* registers the installation at
-the relay with a name and a local PIN. *Create invitation* gives a code and a QR code for another location, which pastes the code (or scans the QR
-code with its phone and copies the text) under *Accept an invitation*; the two are linked from then on. The circle admin
-can also link locations in the admin area under *Linked locations*. A match that a registered location opens then shows up
-under *Matches of linked locations* on the Online page of the linked ones, who join it without a password. A host
-who leaves the password empty is joinable only by linked locations. Every page lists only the matches of its own game.
+**Breakfast Cloud.** Settings → Connections → *Breakfast Cloud* connects the board with a server: enter its address, a name for
+the board and a PIN of your own and press *Connect*. When the server has accounts, a code and a QR code show up, which you confirm in
+its portal after logging in; the section then shows the account, and *Disconnect* leaves it. A location that is still at a relay
+without accounts can move there once its data has been moved: enter the address of the server and *Move*; the location keeps its
+name, its links and its circle. Everything local works without an account.
 
-**Breakfast Cloud.** A relay address may be a server that serves its routes below a path (`wss://host/api/v1`). When that
-server has accounts, *Breakfast Cloud* under Settings → Connections pairs the installation with yours: *Pair* shows a code
-and a QR code, which you confirm in the portal of the server after logging in; the section then shows the account, and
-*Unpair* leaves it. A location that is still at a relay without accounts can move there once its data has been moved:
-enter the address of the server and *Move*; the location keeps its name, its links and its circle, and the relay address
-in the settings changes with it. Everything local works without an account.
+**Linked boards.** In the portal, under *Boards*, you change the name of your board and link it with others: *Link a board* gives a
+link; whoever has the other board opens it and picks theirs. A match that one of them opens then shows up under *Matches of linked
+locations* on the Online page of the other, which joins it without a password. A host who leaves the password empty is joinable only by
+linked boards. Every page lists only the matches of its own game. Without an account you play online with the join code and a password.
 
 A paired installation loads the scenes made in the portal every few minutes, with their sounds. They are read-only in
-Breakfast, can be switched on and off and tested there, play without the internet and stay after *Unpair*. *Bring own
+Breakfast, can be switched on and off and tested there, play without the internet and stay after *Disconnect*. *Bring own
 scenes into the account* puts the scenes of the installation into the account, where they are edited from then on. Scenes
 shared with the circle and the standard scenes stay in the installation.
 
@@ -381,20 +378,20 @@ A paired installation shows a QR code beside every player selection. A person wh
 own account, or makes the account there, and is a player here and in the game that is being set up. No PIN is needed, a name
 that exists here already is not given away.
 
-*Players with an account* in the same place links a player with the account of a person: choose the player (this asks for the
-PIN) or type a new name, and let the person scan the code and confirm it in the portal. All finished matches played here,
-the old ones too, then go to the server, which shows each person the statistics of the own matches at every location. The
-same happens for all players here once the installation itself is paired: its account sees every match played here.
+A player who is here already is connected on the *Players* page: *Connect* shows a QR code, the person scans it and confirms it in the
+account. No PIN is needed for that, only for ending it (*Connected*). All finished matches played here, the old ones too, then go to
+the server, which shows each person the statistics of the own matches at every location. The board's own account sees every match
+played here.
 
 ### Circle of friends
 
 A group of friends with several Breakfast installations (clubs, homes) can form a **circle**: a finished X01 or Elimination match
 goes to the installations the circle's admin chose for the players in it, so a player has his statistics, match list and
 achievements on every installation he plays on, wherever the match was played. It needs the same relay as online play
-([relay/README.md](relay/README.md)) and an installation that is registered as a location (see *Linked locations* above); the
+([relay/README.md](relay/README.md)) and an installation that is connected (see *Breakfast Cloud* above); the
 admin approves each installation once.
 
-- **For everyone:** Settings → Connections → *Circle of friends* has a switch for the sync, shows when matches were last sent and
+- **For everyone:** Settings → Connections → *Circle of friends*, shown while the installation has no account at Breakfast Cloud, has a switch for the sync, shows when matches were last sent and
   fetched and how many wait, and *Send all matches* hands over the matches played before (a large history takes some days, the relay
   limits the daily amount). Imported matches are stored like your own and earn achievements for the players the admin matched to
   local players, without a banner or a sound; other players appear as guests (`name@site`). The color of a player follows
@@ -412,7 +409,8 @@ admin approves each installation once.
   it once more, after a rule or a match of players changed.
 
 Matches are sent as plain JSON and the relay can read them. A site can switch the sync off at any time; what it sent stays at the
-other sites.
+other sites. An installation with an account at Breakfast Cloud exchanges no matches this way any more: the portal brings them together
+for the persons who share theirs. Shared scenes, achievement sounds and colors go on.
 
 ### Usage reports
 
