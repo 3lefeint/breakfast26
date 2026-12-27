@@ -10,7 +10,7 @@
   import { stepLabel, finishRun, stopRun, undoTurn } from '../../lib/blackBelt.js';
   import Icon from '../../lib/components/Icon.svelte';
   import { gameState } from '../../lib/stores/gameState.js';
-  import { isBoardStopped, shownName } from '../../lib/util.js';
+  import { shownName } from '../../lib/util.js';
   import DartBoard from '../../lib/components/DartBoard.svelte';
   import BlackBeltLadder from '../../lib/components/BlackBeltLadder.svelte';
   import DartCorrectModal from './DartCorrectModal.svelte';
@@ -46,13 +46,6 @@
 
   async function resetBoard() {
     await api('POST', '/api/control/reset-board');
-  }
-
-  // The board stopped (camera standby): Start brings it back, until then there is nothing to reset.
-  let boardStopped = $derived(isBoardStopped($gameState.game?.board_status));
-
-  async function startBoard() {
-    await api('POST', '/api/control/start-board');
   }
 
   // Ends the turn by hand, like pulling the darts.
@@ -92,11 +85,7 @@
       <div class="endgame-row">
         <button class="btn-end-game" onclick={undo}>{t('↩ Undo')}</button>
         <button class="btn-end-game" onclick={nextTurn}>{t('⏭ Next')}</button>
-        {#if boardStopped}
-          <button class="btn-end-game start" disabled={!$gameState.has_cloud_control} onclick={startBoard}><Icon name="board" size={20} />{t('Start')}</button>
-        {:else}
-          <button class="btn-end-game danger" disabled={!$gameState.has_cloud_control} onclick={resetBoard}><Icon name="board" size={20} />{t('Reset')}</button>
-        {/if}
+        <button class="btn-end-game danger" disabled={!$gameState.detection?.enabled} onclick={resetBoard}><Icon name="board" size={20} />{t('Reset')}</button>
         <button class="btn-end-game" onclick={finish}>{t('⏹ Finish')}</button>
       </div>
   {/snippet}
@@ -173,12 +162,10 @@
   .btn-end-game:disabled { opacity: 0.35; cursor: default; }
   .btn-end-game:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
   .btn-end-game.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
-  .btn-end-game.start { border-color: var(--green); color: var(--green); }
 
   /* Absolutely placed, so the content never makes the card taller: it fills what the player card leaves and
      scrolls when it is longer. */
   .list-scroll { display: flex; flex-direction: column; justify-content: center; gap: 1.4vw; }
-
 
   .hand { display: flex; flex-direction: column; gap: 0.2em; color: var(--muted); }
   .bonus { color: var(--accent); font-weight: 700; }

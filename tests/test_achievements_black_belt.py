@@ -21,7 +21,7 @@ def _ids(db, player="ana"):
 
 
 def run(db, turns, finish=True, backwards=False):
-    game = BlackBeltGame("ana", FakeMqttClient(), "autodarts", backwards=backwards, stats_db=db)
+    game = BlackBeltGame("ana", FakeMqttClient(), "breakfast", backwards=backwards, stats_db=db)
     game.announce_start()
     for t in turns:
         play(game, *t)

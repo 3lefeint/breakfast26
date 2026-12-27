@@ -29,7 +29,7 @@ from .target_battle_scoring import SCORING
 log = logging.getLogger(__name__)
 
 # A dart on the inner bull is "50" in Breakfast's own field names and "BULL" in some
-# Autodarts events.
+# older events.
 INNER_BULL = frozenset({"50", "BULL"})
 
 X01 = "x01"

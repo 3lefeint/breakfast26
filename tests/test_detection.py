@@ -75,7 +75,7 @@ def test_locate_outside_is_a_miss():
     assert detector.to_throw(result)["segment"]["multiplier"] == 0
 
 
-def test_throw_has_the_shape_of_the_board_manager():
+def test_throw_has_the_shape_breakfast_stores():
     result = detector.locate(model(), prepared(scene()), prepared(scene([(0, 103)])))
     throw = detector.to_throw(result)
     assert throw["segment"] == {"name": "T20", "number": 20, "bed": "Triple", "multiplier": 3}

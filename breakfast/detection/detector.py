@@ -498,10 +498,10 @@ def support(mask_shape, model, cam, x_mm, y_mm, empty_hp, current_hp, threshold=
 
 
 def to_throw(result):
-    """The throw as the board manager reports it: the segment and the position (unit: the outer edge of the double ring,
+    """The throw as Breakfast stores it: the segment and the position (unit: the outer edge of the double ring,
     x to the right, y up). A dart off the board has no position."""
     field = result["field"]
-    if field == "0":                                        # like the board manager: M<number of the sector it is outside of>
+    if field == "0":                                        # M<number of the sector it is outside of>
         number = SEGMENT_ORDER[int((math.degrees(math.atan2(result["x"], result["y"])) % 360 + 9) % 360 // 18)]
         coords = {"x": result["x"] / R_OUT, "y": result["y"] / R_OUT}
         return {"segment": {"name": f"M{number}", "number": number, "bed": "Outside", "multiplier": 0}, "coords": coords}

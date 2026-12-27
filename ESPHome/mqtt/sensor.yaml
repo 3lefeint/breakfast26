@@ -1,251 +1,251 @@
 sensor:
-- name: "Autodarts Notebook Status"
-  unique_id: autodarts_notebook_status
-  state_topic: "autodarts/notebook/status"
+- name: "Breakfast Notebook Status"
+  unique_id: breakfast_notebook_status
+  state_topic: "breakfast/notebook/status"
   value_template: "{{ value_json.state }}"
-  json_attributes_topic: "autodarts/notebook/status"
+  json_attributes_topic: "breakfast/notebook/status"
 
-- name: "Autodarts Remaining"
-  unique_id: "b540fc00-272b-4c5d-9707-d0c9e9ae037e"
-  state_topic: "autodarts/current/remaining"
+- name: "Breakfast Remaining"
+  unique_id: breakfast_remaining
+  state_topic: "breakfast/current/remaining"
 
-- name: "Autodarts Turn Score"
-  unique_id: "e86960fe-7e4a-45f5-a6f0-3747fa39fd25"
-  state_topic: "autodarts/current/turn_score"
+- name: "Breakfast Turn Score"
+  unique_id: breakfast_turn_score
+  state_topic: "breakfast/current/turn_score"
 
-- name: "Autodarts Throw 1"
-  unique_id: "0f871bf7-886c-4694-835c-c32a507739ad"
-  state_topic: "autodarts/current/throw1_raw"
+- name: "Breakfast Throw 1"
+  unique_id: breakfast_throw_1
+  state_topic: "breakfast/current/throw1_raw"
 
-- name: "Autodarts Throw 2"
-  unique_id: "a643ff4d-a6b8-453d-a005-511586d0591b"
-  state_topic: "autodarts/current/throw2_raw"
+- name: "Breakfast Throw 2"
+  unique_id: breakfast_throw_2
+  state_topic: "breakfast/current/throw2_raw"
 
-- name: "Autodarts Throw 3"
-  unique_id: "8d3f973f-3108-4f33-aae9-f92c71468401"
-  state_topic: "autodarts/current/throw3_raw"
+- name: "Breakfast Throw 3"
+  unique_id: breakfast_throw_3
+  state_topic: "breakfast/current/throw3_raw"
 
-- name: "Autodarts Player"
-  unique_id: "9af10926-8937-4406-82ea-187b64b388ef"
-  state_topic: "autodarts/current/player_name"
+- name: "Breakfast Player"
+  unique_id: breakfast_player
+  state_topic: "breakfast/current/player_name"
 
-- name: "Autodarts Player Index"
-  unique_id: "d8b47664-f4f7-4d8b-a459-e59746f1435f"
-  state_topic: "autodarts/current/player_index"
+- name: "Breakfast Player Index"
+  unique_id: breakfast_player_index
+  state_topic: "breakfast/current/player_index"
 
-- name: "Autodarts Throw 1 Points"
-  unique_id: "5c6b7c23-6200-44f0-8e5f-b8f2f78f5d2d"
-  state_topic: "autodarts/current/throw1_points"
+- name: "Breakfast Throw 1 Points"
+  unique_id: breakfast_throw_1_points
+  state_topic: "breakfast/current/throw1_points"
 
-- name: "Autodarts Throw 2 Points"
-  unique_id: "0f7e5c60-b8d2-4b8d-a53d-b7c47f620d56"
-  state_topic: "autodarts/current/throw2_points"
+- name: "Breakfast Throw 2 Points"
+  unique_id: breakfast_throw_2_points
+  state_topic: "breakfast/current/throw2_points"
 
-- name: "Autodarts Throw 3 Points"
-  unique_id: "89d7ecf5-b0a1-42db-8c6f-86a9d2bb8f1d"
-  state_topic: "autodarts/current/throw3_points"
+- name: "Breakfast Throw 3 Points"
+  unique_id: breakfast_throw_3_points
+  state_topic: "breakfast/current/throw3_points"
 
-- name: "Autodarts Last Field Name"
-  unique_id: "8eb8a7cf-5c4e-4d1d-b6a1-b4ef1db4f621"
-  state_topic: "autodarts/current/last_field_name"
+- name: "Breakfast Last Field Name"
+  unique_id: breakfast_last_field_name
+  state_topic: "breakfast/current/last_field_name"
 
-- name: "Autodarts Last Field Number"
-  unique_id: "3ac4fd54-f58e-4fdb-bfe0-c9954cb3e0df"
-  state_topic: "autodarts/current/last_field_number"
+- name: "Breakfast Last Field Number"
+  unique_id: breakfast_last_field_number
+  state_topic: "breakfast/current/last_field_number"
 
-- name: "Autodarts Last Field Multiplier"
-  unique_id: "34ed9ca6-f7ff-4f58-b8b8-9f0dd27b8aa1"
-  state_topic: "autodarts/current/last_field_multiplier"
+- name: "Breakfast Last Field Multiplier"
+  unique_id: breakfast_last_field_multiplier
+  state_topic: "breakfast/current/last_field_multiplier"
 
-- name: "Autodarts Last Dart Number"
-  unique_id: "8f8b7d9b-0e22-4c61-95a9-9d6f4e1dbd84"
-  state_topic: "autodarts/current/last_dart_number"
+- name: "Breakfast Last Dart Number"
+  unique_id: breakfast_last_dart_number
+  state_topic: "breakfast/current/last_dart_number"
 
-- name: "Autodarts Last Dart Value"
-  unique_id: "a7a8f3c4-c2e8-4ec1-a4e8-7cf3c85c18e1"
-  state_topic: "autodarts/current/last_dart_value"
+- name: "Breakfast Last Dart Value"
+  unique_id: breakfast_last_dart_value
+  state_topic: "breakfast/current/last_dart_value"
 
-- name: "Autodarts Board Status"
-  unique_id: "c7e35f6e-9cb5-46f9-b3f2-e98a0d3a6ed6"
-  state_topic: "autodarts/board/status"
+- name: "Breakfast Board Status"
+  unique_id: breakfast_board_status
+  state_topic: "breakfast/board/status"
 
-- name: "Autodarts Match Started"
-  unique_id: "ed2f766f-6d58-4625-bbb0-2e7c88ecbb44"
-  state_topic: "autodarts/match/started"
+- name: "Breakfast Match Started"
+  unique_id: breakfast_match_started
+  state_topic: "breakfast/match/started"
 
-- name: "Autodarts Match ID"
-  unique_id: "4f13f7a3-c20b-4dc4-b1cb-3299b0f64b46"
-  state_topic: "autodarts/match/id"
+- name: "Breakfast Match ID"
+  unique_id: breakfast_match_id
+  state_topic: "breakfast/match/id"
 
-- name: "Autodarts Game Mode"
-  unique_id: "f4c0dd5a-8c02-4d67-bd7d-53c6d3c9aa7f"
-  state_topic: "autodarts/match/game_mode"
+- name: "Breakfast Game Mode"
+  unique_id: breakfast_game_mode
+  state_topic: "breakfast/match/game_mode"
 
-- name: "Autodarts Points Start"
-  unique_id: "5b5cf0d7-5f7e-4d65-87d4-497a04d1b7af"
-  state_topic: "autodarts/match/points_start"
+- name: "Breakfast Points Start"
+  unique_id: breakfast_points_start
+  state_topic: "breakfast/match/points_start"
 
-- name: "Autodarts Match Special"
-  unique_id: "7c953747-0a81-4742-a8f1-2d953672c9df"
-  state_topic: "autodarts/match/special"
+- name: "Breakfast Match Special"
+  unique_id: breakfast_match_special
+  state_topic: "breakfast/match/special"
 
-- name: "Autodarts Last Event"
-  unique_id: "db6624d4-2a39-4b42-b8bf-7f1bd0a5aaf2"
-  state_topic: "autodarts/match/last_event"
+- name: "Breakfast Last Event"
+  unique_id: breakfast_last_event
+  state_topic: "breakfast/match/last_event"
 
-- name: "Autodarts State JSON"
-  unique_id: "3d2a1d9d-8893-4579-b6fb-2b80e8ef24c9"
-  state_topic: "autodarts/state/json"
+- name: "Breakfast State JSON"
+  unique_id: breakfast_state_json
+  state_topic: "breakfast/state/json"
 
-- name: "Autodarts Players JSON"
-  unique_id: "8f4d7b63-8e6f-47eb-8b16-8c1ec8c194f7"
-  state_topic: "autodarts/players/json"
+- name: "Breakfast Players JSON"
+  unique_id: breakfast_players_json
+  state_topic: "breakfast/players/json"
 
-- name: "Autodarts Remaining Scores JSON"
-  unique_id: "0f4a3f2c-4e85-4bd8-9c5f-3b7a7f58ec95"
-  state_topic: "autodarts/remaining_scores/json"
+- name: "Breakfast Remaining Scores JSON"
+  unique_id: breakfast_remaining_scores_json
+  state_topic: "breakfast/remaining_scores/json"
 
 # Optional schon jetzt: bekannte Spieler-Slots
-- name: "Autodarts Player 0 Remaining"
-  unique_id: "21f3ad0a-4c2a-4f39-9753-17f4c7fe6f3b"
-  state_topic: "autodarts/players/0/remaining"
+- name: "Breakfast Player 0 Remaining"
+  unique_id: breakfast_player_0_remaining
+  state_topic: "breakfast/players/0/remaining"
 
-- name: "Autodarts Player 1 Remaining"
-  unique_id: "e4372d15-23f6-4a3a-a9b2-42fd7ae4cc90"
-  state_topic: "autodarts/players/1/remaining"
+- name: "Breakfast Player 1 Remaining"
+  unique_id: breakfast_player_1_remaining
+  state_topic: "breakfast/players/1/remaining"
 
-- name: "Autodarts Player 0 Turn Score"
-  unique_id: "5369f56c-5348-4b64-9bf8-c2c7ef60dbfc"
-  state_topic: "autodarts/players/0/turn_score"
+- name: "Breakfast Player 0 Turn Score"
+  unique_id: breakfast_player_0_turn_score
+  state_topic: "breakfast/players/0/turn_score"
 
-- name: "Autodarts Player 1 Turn Score"
-  unique_id: "cb8a0f62-d7da-4a62-bc0f-4db57f43d2ab"
-  state_topic: "autodarts/players/1/turn_score"
+- name: "Breakfast Player 1 Turn Score"
+  unique_id: breakfast_player_1_turn_score
+  state_topic: "breakfast/players/1/turn_score"
 
-- name: "Autodarts Player 0 Name"
-  unique_id: "09ce2d58-213f-4b45-9f7b-9d13d77d4bb6"
-  state_topic: "autodarts/players/0/name"
+- name: "Breakfast Player 0 Name"
+  unique_id: breakfast_player_0_name
+  state_topic: "breakfast/players/0/name"
 
-- name: "Autodarts Player 1 Name"
-  unique_id: "83e8fbc2-6bb5-441d-9488-bcb7e2972075"
-  state_topic: "autodarts/players/1/name"
+- name: "Breakfast Player 1 Name"
+  unique_id: breakfast_player_1_name
+  state_topic: "breakfast/players/1/name"
 
-- name: "Autodarts Throw Seq"
-  unique_id: "b2d8c8d3-0d86-49a4-9f6a-77b9cf0cb3a1"
-  state_topic: "autodarts/current/throw_seq"
+- name: "Breakfast Throw Seq"
+  unique_id: breakfast_throw_seq
+  state_topic: "breakfast/current/throw_seq"
 
-- name: "Autodarts Elimination Number"
-  unique_id: autodarts_elimination_current_number
-  state_topic: "autodarts/elimination/current_number"
+- name: "Breakfast Elimination Number"
+  unique_id: breakfast_elimination_current_number
+  state_topic: "breakfast/elimination/current_number"
 
-- name: "Autodarts Elimination Lives"
-  unique_id: autodarts_elimination_current_lives
-  state_topic: "autodarts/elimination/current_lives"
+- name: "Breakfast Elimination Lives"
+  unique_id: breakfast_elimination_current_lives
+  state_topic: "breakfast/elimination/current_lives"
 
-- name: "Autodarts Elimination Lives Max"
-  unique_id: autodarts_elimination_lives_max
-  state_topic: "autodarts/elimination/lives_max"
+- name: "Breakfast Elimination Lives Max"
+  unique_id: breakfast_elimination_lives_max
+  state_topic: "breakfast/elimination/lives_max"
 
-- name: "Autodarts Elimination Target"
-  unique_id: autodarts_elimination_target
-  state_topic: "autodarts/elimination/target"
+- name: "Breakfast Elimination Target"
+  unique_id: breakfast_elimination_target
+  state_topic: "breakfast/elimination/target"
 
-- name: "Autodarts Elimination Turn Total"
-  unique_id: autodarts_elimination_current_total
-  state_topic: "autodarts/elimination/current/total"
+- name: "Breakfast Elimination Turn Total"
+  unique_id: breakfast_elimination_current_total
+  state_topic: "breakfast/elimination/current/total"
 
-- name: "Autodarts Target Battle Round"
-  unique_id: autodarts_target_battle_round
-  state_topic: "autodarts/target_battle/round"
+- name: "Breakfast Target Battle Round"
+  unique_id: breakfast_target_battle_round
+  state_topic: "breakfast/target_battle/round"
 
-- name: "Autodarts Target Battle Rounds"
-  unique_id: autodarts_target_battle_rounds
-  state_topic: "autodarts/target_battle/rounds"
+- name: "Breakfast Target Battle Rounds"
+  unique_id: breakfast_target_battle_rounds
+  state_topic: "breakfast/target_battle/rounds"
 
-- name: "Autodarts Target Battle Target"
-  unique_id: autodarts_target_battle_target
-  state_topic: "autodarts/target_battle/target"
+- name: "Breakfast Target Battle Target"
+  unique_id: breakfast_target_battle_target
+  state_topic: "breakfast/target_battle/target"
 
-- name: "Autodarts Target Battle Turn Total"
-  unique_id: autodarts_target_battle_current_total
-  state_topic: "autodarts/target_battle/current/total"
+- name: "Breakfast Target Battle Turn Total"
+  unique_id: breakfast_target_battle_current_total
+  state_topic: "breakfast/target_battle/current/total"
 
-- name: "Autodarts Field Training Field"
-  unique_id: autodarts_field_training_field
-  state_topic: "autodarts/field_training/field"
+- name: "Breakfast Field Training Field"
+  unique_id: breakfast_field_training_field
+  state_topic: "breakfast/field_training/field"
 
-- name: "Autodarts Field Training Darts"
-  unique_id: autodarts_field_training_darts
-  state_topic: "autodarts/field_training/darts"
+- name: "Breakfast Field Training Darts"
+  unique_id: breakfast_field_training_darts
+  state_topic: "breakfast/field_training/darts"
 
-- name: "Autodarts Field Training Thrown"
-  unique_id: autodarts_field_training_thrown
-  state_topic: "autodarts/field_training/thrown"
+- name: "Breakfast Field Training Thrown"
+  unique_id: breakfast_field_training_thrown
+  state_topic: "breakfast/field_training/thrown"
 
-- name: "Autodarts Field Training Points"
-  unique_id: autodarts_field_training_points
-  state_topic: "autodarts/field_training/points"
+- name: "Breakfast Field Training Points"
+  unique_id: breakfast_field_training_points
+  state_topic: "breakfast/field_training/points"
 
-- name: "Autodarts Field Training Turn Total"
-  unique_id: autodarts_field_training_current_total
-  state_topic: "autodarts/field_training/current/total"
+- name: "Breakfast Field Training Turn Total"
+  unique_id: breakfast_field_training_current_total
+  state_topic: "breakfast/field_training/current/total"
 
-- name: "Autodarts Black Belt Target"
-  unique_id: autodarts_black_belt_target
-  state_topic: "autodarts/black_belt/target"
+- name: "Breakfast Black Belt Target"
+  unique_id: breakfast_black_belt_target
+  state_topic: "breakfast/black_belt/target"
 
-- name: "Autodarts Black Belt Fields Done"
-  unique_id: autodarts_black_belt_fields_done
-  state_topic: "autodarts/black_belt/fields_done"
+- name: "Breakfast Black Belt Fields Done"
+  unique_id: breakfast_black_belt_fields_done
+  state_topic: "breakfast/black_belt/fields_done"
 
-- name: "Autodarts Black Belt Restarts"
-  unique_id: autodarts_black_belt_restarts
-  state_topic: "autodarts/black_belt/restarts"
+- name: "Breakfast Black Belt Restarts"
+  unique_id: breakfast_black_belt_restarts
+  state_topic: "breakfast/black_belt/restarts"
 
-- name: "Autodarts Black Belt Turn Total"
-  unique_id: autodarts_black_belt_current_total
-  state_topic: "autodarts/black_belt/current/total"
+- name: "Breakfast Black Belt Turn Total"
+  unique_id: breakfast_black_belt_current_total
+  state_topic: "breakfast/black_belt/current/total"
 
-- name: "Autodarts Warm-up Target"
-  unique_id: autodarts_warm_up_target
-  state_topic: "autodarts/warm_up/target"
+- name: "Breakfast Warm-up Target"
+  unique_id: breakfast_warm_up_target
+  state_topic: "breakfast/warm_up/target"
 
-- name: "Autodarts Warm-up Fields Done"
-  unique_id: autodarts_warm_up_fields_done
-  state_topic: "autodarts/warm_up/fields_done"
+- name: "Breakfast Warm-up Fields Done"
+  unique_id: breakfast_warm_up_fields_done
+  state_topic: "breakfast/warm_up/fields_done"
 
-- name: "Autodarts Warm-up Turn Total"
-  unique_id: autodarts_warm_up_current_total
-  state_topic: "autodarts/warm_up/current/total"
+- name: "Breakfast Warm-up Turn Total"
+  unique_id: breakfast_warm_up_current_total
+  state_topic: "breakfast/warm_up/current/total"
 
-- name: "Autodarts Killer Number"
-  unique_id: autodarts_killer_current_number
-  state_topic: "autodarts/killer/current_number"
+- name: "Breakfast Killer Number"
+  unique_id: breakfast_killer_current_number
+  state_topic: "breakfast/killer/current_number"
 
-- name: "Autodarts Killer Lives"
-  unique_id: autodarts_killer_current_lives
-  state_topic: "autodarts/killer/current_lives"
+- name: "Breakfast Killer Lives"
+  unique_id: breakfast_killer_current_lives
+  state_topic: "breakfast/killer/current_lives"
 
-- name: "Autodarts Killer Players Left"
-  unique_id: autodarts_killer_alive
-  state_topic: "autodarts/killer/alive"
+- name: "Breakfast Killer Players Left"
+  unique_id: breakfast_killer_alive
+  state_topic: "breakfast/killer/alive"
 
-- name: "Autodarts Killer Turn Total"
-  unique_id: autodarts_killer_current_total
-  state_topic: "autodarts/killer/current/total"
+- name: "Breakfast Killer Turn Total"
+  unique_id: breakfast_killer_current_total
+  state_topic: "breakfast/killer/current/total"
 
-- name: "Autodarts Checkout Training Score"
-  unique_id: autodarts_checkout_training_score
-  state_topic: "autodarts/checkout_training/score"
+- name: "Breakfast Checkout Training Score"
+  unique_id: breakfast_checkout_training_score
+  state_topic: "breakfast/checkout_training/score"
 
-- name: "Autodarts Checkout Training Attempt"
-  unique_id: autodarts_checkout_training_attempt
-  state_topic: "autodarts/checkout_training/attempt"
+- name: "Breakfast Checkout Training Attempt"
+  unique_id: breakfast_checkout_training_attempt
+  state_topic: "breakfast/checkout_training/attempt"
 
-- name: "Autodarts Checkout Training Remaining"
-  unique_id: autodarts_checkout_training_remaining
-  state_topic: "autodarts/checkout_training/remaining"
+- name: "Breakfast Checkout Training Remaining"
+  unique_id: breakfast_checkout_training_remaining
+  state_topic: "breakfast/checkout_training/remaining"
 
-- name: "Autodarts Checkout Training Turn Total"
-  unique_id: autodarts_checkout_training_current_total
-  state_topic: "autodarts/checkout_training/current/total"
+- name: "Breakfast Checkout Training Turn Total"
+  unique_id: breakfast_checkout_training_current_total
+  state_topic: "breakfast/checkout_training/current/total"

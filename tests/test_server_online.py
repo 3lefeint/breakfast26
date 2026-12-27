@@ -66,7 +66,7 @@ class FakeSession:
 def wired(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {"online": {"relay_url": "ws://relay", "site_name": "Home"}})
-    ctrl = EliminationController(NullMqttPublisher(), "autodarts", stats_db=StatsDB(":memory:"))
+    ctrl = EliminationController(NullMqttPublisher(), "breakfast", stats_db=StatsDB(":memory:"))
     server.wire(None, ctrl, config_path=str(config_path))
     server._online = FakeSession()
     yield ctrl
@@ -91,7 +91,7 @@ def test_create_uses_the_configured_relay_and_site_name(wired):
 def test_create_without_a_relay_says_so(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {})
-    server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
     server._online = FakeSession()
     try:
         res = run(server.online_create(server.OnlineOpenBody(password="pw")))
@@ -164,7 +164,7 @@ class FakeLocations:
 def test_a_host_needs_no_password_and_a_registered_location_signs_and_names_the_site(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {"online": {"relay_url": "ws://relay"}})
-    server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
     server._online = FakeSession()
     server._locations = FakeLocations()
     try:
@@ -179,7 +179,7 @@ def test_a_host_needs_no_password_and_a_registered_location_signs_and_names_the_
 def test_the_open_matches_of_linked_locations_are_listed_and_joined_with_a_ticket(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {"online": {"relay_url": "ws://relay", "site_name": "Home"}})
-    server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
     server._online = FakeSession()
     server._locations = FakeLocations()
     try:
@@ -213,7 +213,7 @@ def test_the_voice_address_is_asked_in_the_language_of_the_interface(wired, tmp_
 def test_the_voice_channels_are_listed_and_opened_in_the_language_of_the_interface(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {"web": {"language": "de"}})
-    server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
     server._locations = FakeLocations()
     try:
         assert run(server.voice_channels()) == {"channels": [{"id": "d" * 32, "name": "Kitchen"}]}
@@ -249,7 +249,7 @@ def test_the_rules_of_an_x01_lobby_are_checked_before_they_go_to_the_relay(wired
 def test_the_game_of_the_page_goes_with_a_join(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {"online": {"relay_url": "ws://relay", "site_name": "Home"}})
-    server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
     server._online = FakeSession()
     server._locations = FakeLocations()
     try:
@@ -289,7 +289,7 @@ class CloudLocations(FakeLocations):
 def test_the_cloud_routes_report_the_account_and_hand_out_a_pairing_code(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {"online": {"relay_url": "wss://relay"}})
-    server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
     server._locations = CloudLocations()
     try:
         assert run(server.cloud_status()) == {"available": True, "paired": False}
@@ -304,7 +304,7 @@ def test_the_cloud_routes_report_the_account_and_hand_out_a_pairing_code(tmp_pat
 def test_the_switch_writes_the_new_address_into_the_config(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {"online": {"relay_url": "wss://relay", "site_name": "Home"}, "telemetry": {"enabled": True, "url": "https://relay"}})
-    server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
     server._locations = CloudLocations()
     try:
         res = run(server.cloud_switch(server.CloudSwitchBody(address="cloud.example", pin="1234")))
@@ -320,7 +320,7 @@ def test_the_switch_writes_the_new_address_into_the_config(tmp_path):
 def test_the_switch_leaves_the_telemetry_address_alone_when_it_follows_the_relay(tmp_path):
     config_path = tmp_path / "config.toml"
     cfg_mod.write(str(config_path), {"online": {"relay_url": "wss://relay"}})
-    server.wire(None, EliminationController(NullMqttPublisher(), "autodarts"), config_path=str(config_path))
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
     server._locations = CloudLocations()
     try:
         run(server.cloud_switch(server.CloudSwitchBody(address="cloud.example", pin="1234")))

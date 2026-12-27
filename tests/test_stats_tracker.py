@@ -22,7 +22,7 @@ def ev_darts_pulled(player="alice"):
 def ev_busted(player="alice", number=None, value=0, field="S20", before=None):
     """busted: without `number` it is the older event that only carries the bust flag;
     with it, the busting dart (its number in the turn, value, field) and the score
-    before the turn, like the Autodarts client sends it."""
+    before the turn, like the X01 game sends it."""
     game = {}
     if number is not None:
         game = {"dartNumber": str(number), "dartValue": str(value), "field_name": field.lower()}

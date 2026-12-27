@@ -58,7 +58,7 @@ def relay(tmp_path_factory):
 
 
 def _session():
-    ctrl = EliminationController(NullMqttPublisher(), "autodarts", stats_db=StatsDB(":memory:"))
+    ctrl = EliminationController(NullMqttPublisher(), "breakfast", stats_db=StatsDB(":memory:"))
     return OnlineSession(ctrl)
 
 

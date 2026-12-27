@@ -1,16 +1,14 @@
 # Breakfast
 
-*Works with [Autodarts](https://autodarts.io).*
-
-Breakfast is a self-hosted companion for your Autodarts board. It shows a live scoreboard on any screen in
-the room, announces the game with a built-in voice caller, adds game modes and practice drills beyond X01,
-keeps lifetime statistics and can drive LED displays over MQTT. It connects to the Autodarts cloud with your
-own account and needs no other add-on.
+Breakfast is a self-hosted scoring system for your steel-tip dartboard. It detects the darts with three USB cameras, shows a
+live scoreboard on any screen in the room, announces the game with a built-in voice caller, offers X01, more game modes and
+practice drills, keeps lifetime statistics and can drive LED displays over MQTT.
 
 <img src="media/tv-x01.webp" alt="An X01 leg on the TV view: the remaining score, the suggested checkout, the darts of the turn and the dartboard" width="720">
 
 ## Features
 
+- [Dart detection](#dart-detection): three USB cameras around the board, set up in the browser
 - [Live scoreboard and TV view](#tv-view): full screen on a TV or tablet, with checkout suggestions and a live dartboard
 - [Games and drills](#games-and-drills): X01 with tournaments, Elimination, Target Battle, Killer, Field Training, a Warm-up, Black Belt and a Checkout Trainer
 - [Voice caller](#voice-caller-and-voice-packs): announces the game, with English and German voice packs or your own from Breakfast Cloud
@@ -20,7 +18,7 @@ own account and needs no other add-on.
 - [Online play](#online-play): play one Elimination or X01 match together with players at other locations
 - [Circle of friends](#circle-of-friends): installations of a group of friends share their matches and talk in voice chat channels, so a player has his statistics and achievements wherever he plays
 - [Usage reports](#usage-reports): optional anonymous usage and error reports, off by default
-- [Stream Deck](#stream-deck): keys of an Elgato Stream Deck or an Ulanzi D200H that reset or start the board and show its status, optional
+- [Stream Deck](#stream-deck): keys of an Elgato Stream Deck or an Ulanzi D200H that reset the board and show its status, optional
 - [MQTT output](#mqtt) for LED strips and Home Assistant, optional
 - [Installation](#installation) on Windows, with Docker or from source, with [self-update](#updates)
 - [Settings](#web-ui) in the browser, English or German interface
@@ -28,7 +26,7 @@ own account and needs no other add-on.
 ## How it works
 
 ```
-Autodarts cloud ── Breakfast ── local board connection (dart positions)
+  three USB cameras ── Breakfast
                       │
           ┌───────────┼───────────────┐
        Web UI        MQTT          Voice caller
@@ -45,15 +43,12 @@ Download `breakfast-windows-vX.Y.Z.zip` from the latest release. It contains a s
 `breakfast.exe`; Python and Docker are not needed.
 
 1. Unzip it, for example to `C:\Breakfast`, and start `breakfast.exe`. Your browser opens the Settings page:
-   enter your Autodarts account under **Board data source**, save, and press **Restart**.
+   choose the three cameras under **Board Cameras** and save, then set up the board on the **Board** page (see
+   [Dart detection](#dart-detection)).
 2. Windows asks once whether Breakfast may use the network. Allow it for private networks so that a TV or
    phone can reach `http://<pc>:8080`.
 3. Optional: run `install-autostart.ps1` with PowerShell to start Breakfast when you log in
    (`remove-autostart.ps1` undoes it).
-4. Optional: the experimental dart detection reads three USB cameras on the PC itself. Quit the board manager so
-   the cameras are free, switch on **Dart detection (experimental)** under Settings → Connections → Board data
-   source and choose the cameras. Breakfast tells them apart by their USB port, so plug each one back into the
-   same port.
 
 Everything Breakfast stores lives in the `data` folder next to `breakfast.exe`; back it up to keep your
 statistics. The program is not signed: if Windows says "Windows protected your PC", choose **More info**,
@@ -68,12 +63,11 @@ git clone https://github.com/3lefeint/breakfast26.git
 cd breakfast26
 mkdir -p data/sessions data/sounds
 cp config.toml.example data/config.toml   # fill in your values
+tools/detection_host/install.sh "$PWD"    # Linux: hands the cameras of the host to the container
 docker compose up -d
 ```
 
-Autodarts itself keeps running natively on the host; only Breakfast is containerized. The header of
-`docker-compose.yml` explains the one setting Breakfast needs to reach the board from inside the container
-(`board_ws_url`).
+The script writes a udev rule and a `docker-compose.override.yml`, see [its README](tools/detection_host/README.md).
 
 **Run as a normal user.** By default both containers run as root, so the files they create in the checkout and in `data/`
 belong to root. To run them as your own user, put your ids into the untracked `.env` next to `docker-compose.yml`:
@@ -110,22 +104,16 @@ Then open `http://<host>:8080`.
 ## Configuration
 
 Breakfast reads `config.toml` (from the project folder, or from `data/` for Docker and Windows). Every option
-is documented in `config.toml.example` and can be changed in the browser under **Settings**. The minimum
-is your Autodarts account:
+is documented in `config.toml.example` and can be changed in the browser under **Settings**. The minimum is:
 
 ```toml
 mode = "direct"
-
-[direct]
-email    = "user@example.com"
-password = "your-password"
-board_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 
 [web]
 port = 8080
 ```
 
-The other sections (`[audio]`, `[mqtt]`, `[stats]`, `[online]`, `[telemetry]`, `[updates]`, `[logging]` and more) are described in
+The other sections (`[cameras]`, `[audio]`, `[mqtt]`, `[stats]`, `[online]`, `[telemetry]`, `[updates]`, `[logging]` and more) are described in
 `config.toml.example`. MQTT and statistics can be switched off (`[mqtt] enabled = false`, `[stats] db = "none"`).
 
 With Docker the port is the one the host publishes, `BREAKFAST_PORT` in an untracked `.env` file next to
@@ -137,9 +125,9 @@ With Docker the port is the one the host publishes, `BREAKFAST_PORT` in an untra
 
 Open `http://<host>:8080` from any device on your network. **Play** sets up and starts the games and drills,
 **Players** lists the players with their profiles and achievements and merges a player that was created twice (for example after a name change) into another one or deletes a player, **Stats** shows the statistics, and
-**Settings** edits everything in `config.toml` without touching the file, in tabs: **Appearance** (language,
-palette with its accent color, animated background), **Audio & Voice** (caller, voice pack, achievement
-sounds), **Connections** (board data source, MQTT, online play), **Stream Deck** and **System** (updates, usage reports, statistics).
+**Settings** edits everything in `config.toml` without touching the file, in tabs: **Board Cameras**, **Connections** (Breakfast Cloud,
+MQTT), **Appearance** (language, palette with its accent color, animated background), **Audio & Voice** (caller, voice pack,
+achievement sounds), **Stream Deck** and **System** (updates, usage reports, statistics).
 It stays available while a game runs, with a link back to the game. A setting that needs a restart is listed in a
 notice with a Restart button. The TV view (`/#tv`) and the `/audio` page are described below.
 
@@ -150,24 +138,31 @@ notice with a Restart button. The TV view (`/#tv`) and the `/audio` page are des
 </tr>
 </table>
 
+### Dart detection
+
+Breakfast reads the darts from three USB cameras around the board. Choose which camera is which under Settings → **Board
+Cameras**, with the picture size of each; no other program may use them at the same time. Breakfast tells the cameras apart by
+their USB port, so plug each one back into the same port. The **Board** page then sets up a new board (empty the board, let it
+be found, click on the 20 in each picture), shows what the cameras see and has the calibration, the fine adjustment and the
+reset of the board.
+
 ### TV view
 
 Press **Open TV** in the top bar (or open `http://<host>:8080/#tv`) on a display near the board. Starting a game opens it by itself. It shows whichever game is running. For X01 that
 is the scoreboard with the remaining score, the suggested checkout (with a "Bogey" badge for scores that
-cannot be checked out), the round and the darts thrown in the leg, and the live average, 180s and checkout rate next to each player. With the local
-board connection, a dartboard shows where each dart of the current turn landed.
+cannot be checked out), the round and the darts thrown in the leg, and the live average, 180s and checkout rate next to each player. A
+dartboard shows where each dart of the current turn landed.
 
-The X01 view also controls the board: undo the last detected throw, skip to the next player or leg, and
+The X01 view also controls the board: undo the last detected throw, skip to the next player and
 reset the board. To correct a misread dart, or to enter one the board did not see, tap its box and press the spot on the
 dartboard (a magnifier shows it); the dart is stored where you let go.
 
 ### Games and drills
 
-- **X01**: played in Autodarts as usual, with Breakfast adding the scoreboard, checkout suggestions and voice calls, or
-  started in Breakfast, which then counts the darts from the board. Choose the base score, double or master in and
+- **X01**: with scoreboard, checkout suggestions and voice calls. Choose the base score, double or master in and
   out, the legs to win and any number of players; a bull-off or a draw decides who starts, and the first thrower moves
   one place on with every leg, also in a rematch; the TV marks the player who threw first in the leg with a bar at the
-  left of their row, and a match started in Breakfast shows its rules (base score, in and out, legs to win) above the
+  left of their row, and the match shows its rules (base score, in and out, legs to win) above the
   player list. With a max rounds limit (15, 25 or 50, off by default) a leg that nobody has checked out
   after that many rounds is decided by a bull-off, the closest dart wins; such a leg counts as a win but stays out of
   the best-leg statistics. The match is stored like any other X01 match, and undo, the Next button and corrections
@@ -425,8 +420,8 @@ messages. **Show what is sent** lists the queued and the recently sent reports. 
 
 A Stream Deck (Elgato) or an Ulanzi D200H plugged into the computer that runs Breakfast can reset the board with one key press, for example when
 it hangs after the take-out. Breakfast drives the device over USB itself, no other software is needed. Switch it on
-under Settings → Stream Deck, click a key in the grid and pick its action (reset board, start board, undo, next
-player, next game), label and color. Besides these, a *custom action* calls a route of Breakfast (any path under `/api/`) or a web address (for example a
+under Settings → Stream Deck, click a key in the grid and pick its action (reset board, undo, next
+player), label and color. Besides these, a *custom action* calls a route of Breakfast (any path under `/api/`) or a web address (for example a
 Home Assistant webhook) with the method and body you give it: create it once under *Custom actions*, then pick it for any
 key. Keep in mind that the settings of Breakfast have no login, so anyone on your network can add such an action.
 A key can also show a value of the game in play instead of (or besides) running an action: the player on turn, his
@@ -460,14 +455,14 @@ works without a device (it shows a 15-key grid) so the layout can be prepared fi
 
 Breakfast can publish its state to an MQTT broker, for example to drive ESPHome LED strips or to feed Home
 Assistant (configured in `[mqtt]`; the ESPHome config for the LED display and the Home Assistant entities are in `ESPHome/`). MQTT is optional, everything else
-works without it. All topics are published under a base topic (default `autodarts`):
+works without it. All topics are published under a base topic (default `breakfast`):
 
 | Topic | Value |
 |-------|-------|
-| `autodarts/current/...`, `autodarts/match/...`, `autodarts/players/<index>/...`, `autodarts/board/status` | the active player and their darts, the match, the remaining score of each player and the board status |
-| `autodarts/<game>/active`, `.../state` | for `elimination`, `target_battle`, `killer`, `field_training`, `black_belt`, `warm_up` and `checkout_training`: whether the game is running, and its full state as retained JSON |
-| `autodarts/<game>/current/...`, `.../last_turn/...`, `.../events/...` | the turn in progress, the last finished turn and one-time events of the game |
-| `autodarts/<game>/command` | Breakfast listens here: JSON `{"action": ...}` to start, stop, undo or correct a game |
+| `breakfast/current/...`, `breakfast/match/...`, `breakfast/players/<index>/...`, `breakfast/board/status` | the active player and their darts, the match, the remaining score of each player and the board status |
+| `breakfast/<game>/active`, `.../state` | for `elimination`, `target_battle`, `killer`, `field_training`, `black_belt`, `warm_up` and `checkout_training`: whether the game is running, and its full state as retained JSON |
+| `breakfast/<game>/current/...`, `.../last_turn/...`, `.../events/...` | the turn in progress, the last finished turn and one-time events of the game |
+| `breakfast/<game>/command` | Breakfast listens here: JSON `{"action": ...}` to start, stop, undo or correct a game |
 
 ## Updates
 
@@ -503,15 +498,13 @@ the start of the turn that was in play. The Restart and Install buttons warn whe
 Breakfast has no login. Anyone who can reach its web port can watch games, start and stop them, change the
 settings and restart the app. Run it only on a trusted home or club network and do not expose port 8080 to
 the internet. If you need remote access, put your own authentication in front of it (a VPN or a reverse
-proxy with a login). The Autodarts and MQTT credentials are stored in plain text in `config.toml`, so keep
+proxy with a login). The MQTT credentials are stored in plain text in `config.toml`, so keep
 that file private. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Acknowledgements
 
 - The calling behavior, the call keys and the voice-pack format are modeled on the darts-caller project, so
   its voice packs work unchanged.
-- Breakfast is an independent project and not affiliated with or endorsed by Autodarts. It talks to the
-  Autodarts cloud with your own account; check Autodarts' terms of use for your setup.
 
 ## License
 

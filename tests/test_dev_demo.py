@@ -142,7 +142,7 @@ class TestX01Demo:
 
 class TestEliminationDemo:
     def _controller(self):
-        return EliminationController(NullMqttPublisher(), "autodarts")
+        return EliminationController(NullMqttPublisher(), "breakfast")
 
     def test_scripted_match_reaches_a_winner(self):
         ctrl = self._controller()

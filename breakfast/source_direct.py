@@ -1,14 +1,9 @@
-import json
-import os
 import logging
-import threading
+import os
+import socket
+import sys
 import time
-from urllib.parse import urlsplit
 
-import requests
-import websocket
-
-from breakfast import board_status
 from breakfast import scene_sounds
 from breakfast.state import GameState
 
@@ -26,10 +21,9 @@ from breakfast.killer import KillerController
 from breakfast.x01_game import X01Controller
 from breakfast.tournament import TournamentController
 from breakfast.resume import ResumeOffers
-from breakfast.autodarts_client import AutodartsCloudClient
 from breakfast.dev_demo import DemoRunner
 
-DEFAULT_BOARD_WS_URL = "ws://localhost:3180/api/events"
+DEFAULT_DIAG_PORT = 8770
 
 
 def _dart_value(throw):
@@ -42,17 +36,8 @@ def _dart_value(throw):
 
 def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, tb_ctrl=None,
                           killer_ctrl=None, ft_ctrl=None, bb_ctrl=None, co_ctrl=None, x01_ctrl=None, wu_ctrl=None):
-    """Process one board-WS state message. Returns the new prev_count.
-
-    Split out from _start_board_ws()'s on_message closure so this logic is
-    unit-testable without a real WebSocket thread.
-    """
-    # Board status regardless of game mode — this local connection is
-    # active for X01/Freeplay/Elimination alike, unlike the cloud
-    # channel (autodarts_client.py), which only relays board-status
-    # events once a real Autodarts cloud match has started, so it
-    # never fires during Freeplay/Elimination at all.
-    new_status = board_status.resolve(data.get("event", ""), data.get("status"))
+    """Process one state message of the dart detection. Returns the new prev_count."""
+    new_status = data.get("status")
     if new_status:
         changed = new_status != state.board_status
         evt = state.update({"event": "Board Status", "data": {"status": new_status}})
@@ -74,7 +59,7 @@ def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, t
         from breakfast.web import server as web
         web.push()
 
-    # A match played in Breakfast sets `match_started` like an Autodarts match, so it is asked first.
+    # An X01 match sets `match_started` too (the demo sets only that), so it is asked first.
     if x01_ctrl and x01_ctrl.active:
         x01_ctrl.on_board_state(count, throws)
         return count
@@ -110,67 +95,16 @@ def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, t
                 if count == 3:
                     audio.play(str(sum(_dart_value(t) for t in throws)))
     except Exception:
-        log.exception("Board WS handler error")
+        log.exception("Board message handler error")
 
     return count
 
 
-def _board_state_url(board_ws_url):
-    """The board manager's `/api/state` next to its event stream (ws://host:3180/api/events)."""
-    parts = urlsplit(board_ws_url)
-    return f"{'https' if parts.scheme == 'wss' else 'http'}://{parts.netloc}/api/state"
-
-
-def _fetch_board_status(state, board_ws_url, mqtt_pub=None):
-    """The event stream says nothing when it opens, so a board that stopped before Breakfast started (camera standby)
-    would stay unknown: ask for its status once."""
-    try:
-        status = requests.get(_board_state_url(board_ws_url), timeout=5).json().get("status")
-    except Exception as e:
-        log.debug("Board status not available: %s", e)
-        return
-    evt = status and state.update({"event": "Board Status", "data": {"status": status}})
-    if evt:
-        if mqtt_pub:
-            mqtt_pub.publish_board_status(evt)
-        from breakfast.web import server as web
-        web.push()
-
-
-class _Reconnect:
-    """The retries of a connection that is kept up for ever: the first failure of an outage is logged, the repeats go to
-    debug, the delay doubles up to a minute, and one line says when the connection is back."""
-
-    MIN, MAX = 3, 60
-
-    def __init__(self, name):
-        self.name = name
-        self.since = None
-        self.delay = self.MIN
-
-    def failed(self, reason):
-        if self.since is None:
-            self.since = time.time()
-            log.warning("%s lost: %s", self.name, reason)
-        else:
-            log.debug("%s still down: %s", self.name, reason)
-
-    def opened(self):
-        if self.since is not None:
-            log.info("%s restored after %ds", self.name, time.time() - self.since)
-            self.since = None
-        self.delay = self.MIN
-
-    def next_delay(self):
-        delay, self.delay = self.delay, min(self.delay * 2, self.MAX)
-        return delay
-
-
-_camera_source_running = None      # the CameraSource of the own dart detection while it runs
+_camera_source_running = None      # the CameraSource of the dart detection while it runs
 
 
 def restart_detection(changes):
-    """Start the worker of the own dart detection again with changed `[cameras]` settings (ports, resolutions, detect_full). False
+    """Start the worker of the dart detection again with changed `[cameras]` settings (ports, resolutions, detect_full). False
     when the detection does not run in this process."""
     if _camera_source_running is None:
         return False
@@ -179,7 +113,7 @@ def restart_detection(changes):
 
 
 def stop_detection():
-    """End the worker of the own dart detection now, before Breakfast ends with `os._exit` (Restart, an update): that skips the
+    """End the worker of the dart detection now, before Breakfast ends with `os._exit` (Restart, an update): that skips the
     clean-up that would end it, and a worker left over holds the cameras and the port of its page (on Windows a second worker can
     then bind the same port, and Breakfast talks to the old one)."""
     if _camera_source_running is not None:
@@ -187,22 +121,37 @@ def stop_detection():
 
 
 def _camera_source(cameras_cfg, handle, set_connected, **kwargs):
-    """The board source of the own dart detection, or None when it cannot be loaded (numpy or OpenCV missing): Breakfast then
+    """The board source of the dart detection, or None when it cannot be loaded (numpy or OpenCV missing): Breakfast then
     runs without darts from the board instead of ending."""
     try:
         from breakfast.detection.source import CameraSource
     except ImportError as e:
-        log.error("The dart detection is switched on but cannot be loaded (%s). No darts come from the board; "
-                  "install the packages of requirements.txt or set [cameras] enabled = false.", e)
+        log.error("The dart detection cannot be loaded (%s). No darts come from the board; "
+                  "install the packages of requirements.txt.", e)
         return None
     return CameraSource(cameras_cfg, handle, set_connected, **kwargs)
 
 
-def _start_board_ws(state, mqtt_pub, elim_ctrl=None, board_ws_url=DEFAULT_BOARD_WS_URL, audio=None,
-                    tb_ctrl=None, killer_ctrl=None, ft_ctrl=None, bb_ctrl=None, co_ctrl=None, x01_ctrl=None,
-                    wu_ctrl=None, cameras_cfg=None):
-    """Background thread: local board WebSocket for Elimination, Target Battle, Killer and freeplay. With `cameras_cfg`
-    the darts come from our own detection (`breakfast/detection`) instead; the messages have the same shape."""
+def _free_diag_port(cameras_cfg):
+    """The port of the detection's own page: `[cameras] diag_port` when it is set (0 = none), else the usual one, or any free one
+    when another Breakfast on this machine has that already."""
+    if "diag_port" in cameras_cfg:
+        return cameras_cfg["diag_port"] or 0
+    for port in (DEFAULT_DIAG_PORT, 0):
+        with socket.socket() as s:
+            if sys.platform != "win32":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # a port of a worker that just ended is free
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return s.getsockname()[1]
+    return DEFAULT_DIAG_PORT
+
+
+def _start_detection(state, mqtt_pub, elim_ctrl=None, audio=None, tb_ctrl=None, killer_ctrl=None, ft_ctrl=None, bb_ctrl=None,
+                     co_ctrl=None, x01_ctrl=None, wu_ctrl=None, cameras_cfg=None):
+    """Start the dart detection (`breakfast/detection`), the source of the darts for every game and for freeplay."""
     prev_count = 0
 
     def handle(data):
@@ -211,78 +160,43 @@ def _start_board_ws(state, mqtt_pub, elim_ctrl=None, board_ws_url=DEFAULT_BOARD_
             data, state, mqtt_pub, elim_ctrl, audio, prev_count, tb_ctrl, killer_ctrl, ft_ctrl, bb_ctrl, co_ctrl,
             x01_ctrl, wu_ctrl=wu_ctrl)
 
-    def on_message(ws, message):
-        try:
-            msg = json.loads(message)
-        except Exception:
-            return
-        if msg.get("type") != "state":
-            return
-        handle(msg.get("data", {}))
-
     def set_connected(connected):
         if state.board_darts.set_connected(connected):
             from breakfast.web import server as web
             web.push()
 
-    reconnect = _Reconnect("Board stream")
+    def on_status(status):
+        detection = {"enabled": True, **status}
+        if state.detection != detection:
+            state.detection = detection
+            from breakfast.web import server as web
+            web.push()
 
-    def opened(ws):
-        reconnect.opened()
-        set_connected(True)
-        # A new connection to a board manager says nothing when it opens, so a board that stopped before Breakfast
-        # started (camera standby) would stay unknown: ask for its status once per connection. The own detection has no
-        # board manager to ask and reports its cameras with every message, so it never comes here (#202).
-        threading.Thread(target=_fetch_board_status, args=(state, board_ws_url, mqtt_pub), daemon=True).start()
-
-    if cameras_cfg is not None:
-        def on_status(status):
-            detection = {"enabled": True, **status}
-            if state.detection != detection:
-                state.detection = detection
-                from breakfast.web import server as web
-                web.push()
-
-        source = _camera_source(cameras_cfg, handle, set_connected, on_status=on_status)
-        if source is None:
-            state.detection = {"enabled": True, "ok": False, "status": "unavailable", "count": 0, "cameras": []}
-            return
-        state.detection = {"enabled": True, "ok": False, "status": "starting", "count": 0, "cameras": []}
-        global _camera_source_running
-        _camera_source_running = source
-        source.start()
-        log.info("Dart detection from the cameras (no board manager)")
+    source = _camera_source(cameras_cfg or {}, handle, set_connected, on_status=on_status)
+    if source is None:
+        state.detection = {"enabled": True, "ok": False, "status": "unavailable", "count": 0, "cameras": []}
         return
-
-    def run():
-        while True:
-            try:
-                ws = websocket.WebSocketApp(
-                    board_ws_url, on_message=on_message, on_open=opened,
-                    on_error=lambda ws, e: reconnect.failed(f"{type(e).__name__}: {e}"),
-                    on_close=lambda ws, code, msg: reconnect.failed(f"closed ({code})"))
-                ws.run_forever()
-            except Exception as e:
-                reconnect.failed(f"{type(e).__name__}: {e}")
-            set_connected(False)
-            time.sleep(reconnect.next_delay())
-
-    threading.Thread(target=run, daemon=True).start()
+    state.detection = {"enabled": True, "ok": False, "status": "starting", "count": 0, "cameras": []}
+    global _camera_source_running
+    _camera_source_running = source
+    source.start()
 
 
-def run_direct(email, password, board_id, record_file=None,
+def run_direct(record_file=None,
                mqtt_enabled=True, mqtt_host=None, mqtt_port=1883, mqtt_username=None,
-               mqtt_password=None, mqtt_base_topic="autodarts",
+               mqtt_password=None, mqtt_base_topic="breakfast",
                audio_dir=None, audio_profile=None, caller_cfg=None,
                web_port=None,
                stats_db=None, stats_timezone="UTC", log_events=False, config_path=None,
-               board_ws_url=DEFAULT_BOARD_WS_URL, board_manager_url=None, cameras_cfg=None):
+               cameras_cfg=None):
 
     from breakfast.web import server as web
     from breakfast.achievements import AchievementEngine
     from breakfast.scenes import SceneEngine, run_x01
     from breakfast.stats import StatsDB, StatsTracker
 
+    cameras_cfg = dict(cameras_cfg or {})
+    cameras_cfg["diag_port"] = _free_diag_port(cameras_cfg)
     state = GameState()
     recorder = Recorder(record_file) if record_file else None
     mqtt_pub = None
@@ -360,8 +274,7 @@ def run_direct(email, password, board_id, record_file=None,
         mqtt_pub or NullMqttPublisher(), mqtt_base_topic, stats_db=stats_db_instance,
         audio=audio, on_change=web.push,
     )
-    # The events of a match played in Breakfast go through the same function as those of an Autodarts match,
-    # see on_event() below.
+    # The events of an X01 match go through the same function as those of the demo, see on_event() below.
     x01_ctrl = X01Controller(lambda data: process_event(data), stats_db=stats_db_instance, audio=audio,
                              on_change=web.push)
     def show_bot_darts(throws):
@@ -380,9 +293,8 @@ def run_direct(email, password, board_id, record_file=None,
     resume_offers = ResumeOffers(
         stats_db_instance, {"X01": x01_ctrl, "Elimination": elim_ctrl, "Killer": killer_ctrl}, tournament=tournament_ctrl,
         board_darts=state.board_darts, on_change=web.push) if stats_db_instance else None
-    _start_board_ws(state, mqtt_pub, elim_ctrl, board_ws_url=board_ws_url, audio=audio, tb_ctrl=tb_ctrl,
-                    killer_ctrl=killer_ctrl, ft_ctrl=ft_ctrl, bb_ctrl=bb_ctrl, co_ctrl=co_ctrl, x01_ctrl=x01_ctrl,
-                    wu_ctrl=wu_ctrl, cameras_cfg=cameras_cfg)
+    _start_detection(state, mqtt_pub, elim_ctrl, audio=audio, tb_ctrl=tb_ctrl, killer_ctrl=killer_ctrl, ft_ctrl=ft_ctrl,
+                     bb_ctrl=bb_ctrl, co_ctrl=co_ctrl, x01_ctrl=x01_ctrl, wu_ctrl=wu_ctrl, cameras_cfg=cameras_cfg)
 
     def process_event(data):
         if recorder:
@@ -411,32 +323,10 @@ def run_direct(email, password, board_id, record_file=None,
         web.push()
 
     def on_event(data):
-        """The events of an external match (the cloud, the demo). They are ignored while a match is played
-        in Breakfast: that one has priority."""
+        """The events of the demo. They are ignored while a match is played: that one has priority."""
         if x01_ctrl.match_active:
             return
         process_event(data)
-
-    # Without an account (a first start of the standalone build) there is no cloud client: only
-    # the web UI runs until the account is entered in Settings and the app is restarted.
-    def on_turn_darts(throws):
-        """The board view of a match played in Autodarts follows its darts: those found by the cameras, those added or
-        corrected by hand, numbered by their place in the turn."""
-        from breakfast.board_darts import _dart
-        darts = None if throws is None else [{"n": i + 1, **_dart(t)} for i, t in enumerate(throws)]
-        if state.cloud_darts != darts:
-            state.cloud_darts = darts
-            web.push()
-
-    client = None
-    if email and password and board_id:
-        client = AutodartsCloudClient(
-            email=email,
-            password=password,
-            board_id=board_id,
-            on_event=on_event,
-            on_turn_darts=on_turn_darts,
-        )
 
     # Wired unconditionally (harmless if never triggered) — server.py's
     # /api/dev/demo/* endpoints check the [dev] enabled config flag before
@@ -444,25 +334,19 @@ def run_direct(email, password, board_id, record_file=None,
     # run_direct()'s own signature just to decide whether to build it.
     dev_demo = DemoRunner(on_x01_event=on_event, elim_ctrl=elim_ctrl, game_state=state)
 
-    web.wire(state, elim_ctrl, cloud_client=client,
+    web.wire(state, elim_ctrl,
              stats_tracker=stats_tracker, mqtt_pub=mqtt_pub,
              config_path=config_path, audio_engine=audio,
-             board_manager_url=board_manager_url, dev_demo=dev_demo, tb_ctrl=tb_ctrl, killer_ctrl=killer_ctrl, ft_ctrl=ft_ctrl, bb_ctrl=bb_ctrl, co_ctrl=co_ctrl,
+             dev_demo=dev_demo, tb_ctrl=tb_ctrl, killer_ctrl=killer_ctrl, ft_ctrl=ft_ctrl, bb_ctrl=bb_ctrl, co_ctrl=co_ctrl,
              x01_ctrl=x01_ctrl, tournament_ctrl=tournament_ctrl, wu_ctrl=wu_ctrl, resume_offers=resume_offers,
              scene_engine=scene_engine,
-             detection_port=(cameras_cfg.get("diag_port", 8770) or None) if cameras_cfg is not None else None)
+             detection_port=cameras_cfg["diag_port"] or None)
     if web_port:
         web.start(web_port)
         web.start_update_check()
         web.start_circle_sync()
         web.start_voicepack_auto_generate()
         web.start_streamdeck()
-
-    if client:
-        log.info("Connecting to Autodarts cloud (board=%s)", board_id)
-        client.start()
-    else:
-        log.warning("No Autodarts account configured, not connecting to the cloud")
 
     try:
         while True:

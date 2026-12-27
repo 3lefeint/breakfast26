@@ -1,6 +1,6 @@
 esphome:
-  name: autodarts-led
-  friendly_name: autodarts-led
+  name: breakfast-led
+  friendly_name: breakfast-led
 
 esp32:
   board: esp32-c3-devkitm-1
@@ -35,7 +35,7 @@ wifi:
   fast_connect: true
   # Enable fallback hotspot (captive portal) in case wifi connection fails
   ap:
-    ssid: "Autodarts-Led Fallback Hotspot"
+    ssid: "Breakfast-Led Fallback Hotspot"
     password: !secret wifi_ap_password
 
 captive_portal:
@@ -46,45 +46,45 @@ spi:
 
 sensor:
   - platform: homeassistant
-    id: ad_turn_score
-    entity_id: sensor.autodarts_turn_score
+    id: bf_turn_score
+    entity_id: sensor.breakfast_turn_score
     internal: true
 
   - platform: homeassistant
-    id: ad_remaining
-    entity_id: sensor.autodarts_remaining
+    id: bf_remaining
+    entity_id: sensor.breakfast_remaining
 
   - platform: homeassistant
-    id: ad_throw_1_points
-    entity_id: sensor.autodarts_throw_1_points
+    id: bf_throw_1_points
+    entity_id: sensor.breakfast_throw_1_points
 
   - platform: homeassistant
-    id: ad_throw_2_points
-    entity_id: sensor.autodarts_throw_2_points
+    id: bf_throw_2_points
+    entity_id: sensor.breakfast_throw_2_points
 
   - platform: homeassistant
-    id: ad_throw_3_points
-    entity_id: sensor.autodarts_throw_3_points
+    id: bf_throw_3_points
+    entity_id: sensor.breakfast_throw_3_points
 
   - platform: homeassistant
-    id: ad_last_dart_number
-    entity_id: sensor.autodarts_last_dart_number
+    id: bf_last_dart_number
+    entity_id: sensor.breakfast_last_dart_number
 
   - platform: homeassistant
-    id: ad_player_index
-    entity_id: sensor.autodarts_player_index
+    id: bf_player_index
+    entity_id: sensor.breakfast_player_index
     on_value:
       then:
         - lambda: |-
-            int current = (int) id(ad_player_index).state;
+            int current = (int) id(bf_player_index).state;
             if (id(matrix_last_player_index) != -1 && current != id(matrix_last_player_index)) {
               id(matrix_last_player_change_ms) = millis();
             }
             id(matrix_last_player_index) = current;
 
   - platform: homeassistant
-    id: ad_throw_seq
-    entity_id: sensor.autodarts_throw_seq
+    id: bf_throw_seq
+    entity_id: sensor.breakfast_throw_seq
     on_value:
       then:
         - logger.log:
@@ -96,32 +96,32 @@ sensor:
 
 text_sensor:
   - platform: homeassistant
-    id: ad_status
+    id: bf_status
     entity_id: sensor.ad_tux_status
     on_value:
       then:
         - lambda: |-
-            std::string s = id(ad_status).state.c_str();
+            std::string s = id(bf_status).state.c_str();
             for (char &c : s) c = tolower((unsigned char)c);
 
             if (s == "takeout" || s == "takeout finished") {
               id(matrix_last_takeout_ms) = millis();
             }
         - logger.log:
-            format: "ad_status = %s"
-            args: ["id(ad_status).state.c_str()"]
+            format: "bf_status = %s"
+            args: ["id(bf_status).state.c_str()"]
 
   - platform: homeassistant
-    id: ad_last_event
-    entity_id: sensor.autodarts_last_event
+    id: bf_last_event
+    entity_id: sensor.breakfast_last_event
     on_value:
       then:
         - logger.log:
             level: DEBUG
             format: "last_event = %s"
-            args: ["id(ad_last_event).state.c_str()"]
+            args: ["id(bf_last_event).state.c_str()"]
         - lambda: |-
-            std::string e = id(ad_last_event).state.c_str();
+            std::string e = id(bf_last_event).state.c_str();
             for (char &c : e) c = tolower((unsigned char)c);
 
             if (e == "busted") {
@@ -136,16 +136,16 @@ text_sensor:
 
 binary_sensor:
   - platform: homeassistant
-    id: ad_match_started
-    entity_id: binary_sensor.autodarts_match_started_binary
+    id: bf_match_started
+    entity_id: binary_sensor.breakfast_match_started_binary
 
   - platform: homeassistant
-    id: ad_turn_active
-    entity_id: binary_sensor.autodarts_turn_active
+    id: bf_turn_active
+    entity_id: binary_sensor.breakfast_turn_active
 
   - platform: homeassistant
-    id: ad_last_is_miss
-    entity_id: binary_sensor.autodarts_miss
+    id: bf_last_is_miss
+    entity_id: binary_sensor.breakfast_miss
 
 globals:
   - id: matrix_last_hit_ms
@@ -208,28 +208,28 @@ script:
     then:
       - delay: 40ms
       - lambda: |-
-          int seq = id(ad_throw_seq).has_state() ? (int) id(ad_throw_seq).state : -1;
-          int dart = id(ad_last_dart_number).has_state() ? (int) id(ad_last_dart_number).state : -1;
-          bool miss = id(ad_last_is_miss).has_state() && id(ad_last_is_miss).state;
+          int seq = id(bf_throw_seq).has_state() ? (int) id(bf_throw_seq).state : -1;
+          int dart = id(bf_last_dart_number).has_state() ? (int) id(bf_last_dart_number).state : -1;
+          bool miss = id(bf_last_is_miss).has_state() && id(bf_last_is_miss).state;
 
           id(dbg_last_seq) = seq;
           id(dbg_last_dart) = dart;
           id(dbg_last_miss) = miss;
 
-          ESP_LOGD("autodarts", "process_throw_event: seq=%d dart=%d miss=%d", seq, dart, miss);
+          ESP_LOGD("breakfast", "process_throw_event: seq=%d dart=%d miss=%d", seq, dart, miss);
 
           if (miss) {
             id(matrix_last_miss_ms) = millis();
-            ESP_LOGD("autodarts", "matrix -> MISS animation");
+            ESP_LOGD("breakfast", "matrix -> MISS animation");
           } else {
             id(matrix_last_hit_ms) = millis();
-            ESP_LOGD("autodarts", "matrix -> HIT animation");
+            ESP_LOGD("breakfast", "matrix -> HIT animation");
           }
 
 display:
   # Matrix
   - platform: max7219digit
-    id: autodarts_matrix
+    id: breakfast_matrix
     cs_pin: GPIO5
     num_chips: 1
     intensity: 1
@@ -238,12 +238,12 @@ display:
       it.clear();
       const uint32_t now = millis();
 
-      bool match_on = id(ad_match_started).has_state() && id(ad_match_started).state;
+      bool match_on = id(bf_match_started).has_state() && id(bf_match_started).state;
       if (!match_on) {
         return;
       }
 
-      int remaining = id(ad_remaining).has_state() ? (int) id(ad_remaining).state : 999;
+      int remaining = id(bf_remaining).has_state() ? (int) id(bf_remaining).state : 999;
 
       auto draw_hit_center = [&]() {
         it.draw_pixel_at(3, 3, COLOR_ON);
@@ -437,15 +437,15 @@ display:
     intensity: 1
     update_interval: 200ms
     lambda: |-
-      int dart_no = id(ad_last_dart_number).has_state() ? (int) id(ad_last_dart_number).state : 0;
-      bool turn_active = id(ad_turn_active).has_state() && id(ad_turn_active).state;
+      int dart_no = id(bf_last_dart_number).has_state() ? (int) id(bf_last_dart_number).state : 0;
+      bool turn_active = id(bf_turn_active).has_state() && id(bf_turn_active).state;
 
       if (!turn_active || dart_no < 1) {
         it.print("   -");
         return;
       }
 
-      int p1 = id(ad_throw_1_points).has_state() ? (int) id(ad_throw_1_points).state : 0;
+      int p1 = id(bf_throw_1_points).has_state() ? (int) id(bf_throw_1_points).state : 0;
 
       char buf[5];
       snprintf(buf, sizeof(buf), "%4d", p1);
@@ -458,15 +458,15 @@ display:
     intensity: 1
     update_interval: 200ms
     lambda: |-
-      int dart_no = id(ad_last_dart_number).has_state() ? (int) id(ad_last_dart_number).state : 0;
-      bool turn_active = id(ad_turn_active).has_state() && id(ad_turn_active).state;
+      int dart_no = id(bf_last_dart_number).has_state() ? (int) id(bf_last_dart_number).state : 0;
+      bool turn_active = id(bf_turn_active).has_state() && id(bf_turn_active).state;
 
       if (!turn_active || dart_no < 2) {
         it.print("   -");
         return;
       }
 
-      int p2 = id(ad_throw_2_points).has_state() ? (int) id(ad_throw_2_points).state : 0;
+      int p2 = id(bf_throw_2_points).has_state() ? (int) id(bf_throw_2_points).state : 0;
 
       char buf[5];
       snprintf(buf, sizeof(buf), "%4d", p2);
@@ -480,15 +480,15 @@ display:
     intensity: 1
     update_interval: 200ms
     lambda: |-
-      int dart_no = id(ad_last_dart_number).has_state() ? (int) id(ad_last_dart_number).state : 0;
-      bool turn_active = id(ad_turn_active).has_state() && id(ad_turn_active).state;
+      int dart_no = id(bf_last_dart_number).has_state() ? (int) id(bf_last_dart_number).state : 0;
+      bool turn_active = id(bf_turn_active).has_state() && id(bf_turn_active).state;
 
       if (!turn_active || dart_no < 3) {
         it.print("   -");
         return;
       }
 
-      int p3 = id(ad_throw_3_points).has_state() ? (int) id(ad_throw_3_points).state : 0;
+      int p3 = id(bf_throw_3_points).has_state() ? (int) id(bf_throw_3_points).state : 0;
 
       char buf[5];
       snprintf(buf, sizeof(buf), "%4d", p3);
@@ -504,14 +504,14 @@ display:
     lambda: |-
       int remaining = 0;
       int turn_score = 0;
-      bool turn_active = id(ad_turn_active).has_state() && id(ad_turn_active).state;
+      bool turn_active = id(bf_turn_active).has_state() && id(bf_turn_active).state;
 
-      if (id(ad_remaining).has_state()) {
-        remaining = (int) id(ad_remaining).state;
+      if (id(bf_remaining).has_state()) {
+        remaining = (int) id(bf_remaining).state;
       }
 
-      if (id(ad_turn_score).has_state()) {
-        turn_score = (int) id(ad_turn_score).state;
+      if (id(bf_turn_score).has_state()) {
+        turn_score = (int) id(bf_turn_score).state;
       }
 
       if (remaining < 0) remaining = 0;
@@ -562,8 +562,8 @@ display:
 
 light:
   - platform: esp32_rmt_led_strip
-    id: autodarts_strip
-    name: "Autodarts LED Strip"
+    id: breakfast_strip
+    name: "Breakfast LED Strip"
     pin: GPIO0
     chipset: WS2812
     num_leds: 64

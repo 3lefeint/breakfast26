@@ -82,7 +82,7 @@ def test_opening_a_match_purges_stale_ones(db):
 
 
 def test_cancelling_a_game_discards_its_match_but_a_finished_one_stays(db):
-    ctrl = FieldTrainingController(FakeMqttPub(), "autodarts", stats_db=db)
+    ctrl = FieldTrainingController(FakeMqttPub(), "breakfast", stats_db=db)
     ctrl.start("ana", 20, darts=6)
     match_id = ctrl.game.match_id
     assert _rows(db, "matches", match_id) == 1
@@ -129,7 +129,7 @@ class _Pin:
 @pytest.fixture
 def client(tmp_path):
     db = StatsDB(str(tmp_path / "s.db"))
-    ft = FieldTrainingController(FakeMqttPub(), "autodarts", stats_db=db)
+    ft = FieldTrainingController(FakeMqttPub(), "breakfast", stats_db=db)
     server.wire(None, None, stats_tracker=StatsTracker(db), ft_ctrl=ft)
     yield TestClient(server.app), db, ft
     server.wire(None, None)

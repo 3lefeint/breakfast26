@@ -90,7 +90,7 @@ WELCOME = {"type": "welcome", "code": "K7M2QX", "site": "Home", "token": "tok", 
 class Harness:
     def __init__(self):
         self.db = StatsDB(":memory:")
-        self.ctrl = EliminationController(NullMqttPublisher(), "autodarts", stats_db=self.db)
+        self.ctrl = EliminationController(NullMqttPublisher(), "breakfast", stats_db=self.db)
         self.conns = []
         self.posts = []
         self.sleeps = []
@@ -706,7 +706,7 @@ def test_two_sites_play_a_match_and_agree():
     sites = {}
     for name, players in (("Home", ["anna", "ben"]), ("Club", ["carl"])):
         db = StatsDB(":memory:")
-        ctrl = EliminationController(NullMqttPublisher(), "autodarts", stats_db=db)
+        ctrl = EliminationController(NullMqttPublisher(), "breakfast", stats_db=db)
         session = OnlineSession(ctrl, connect=hub.connect_for(name), post=lambda url, body: SimpleNamespace(status_code=200, json=lambda: {"code": "K7M2QX"}))
         sites[name] = SimpleNamespace(db=db, ctrl=ctrl, session=session, players=players)
     sites["Home"].session.create("ws://hub", "Home", "pw")

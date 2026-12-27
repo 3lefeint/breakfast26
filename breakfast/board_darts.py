@@ -1,6 +1,6 @@
-"""Darts currently on the board, as read from the local board stream.
+"""Darts currently on the board, as the dart detection reports them.
 
-The board manager reports every dart of the turn in progress together with
+The detection reports every dart of the turn in progress together with
 its segment and position (`coords`: unit = outer edge of the double ring, x to
 the right, y up). This keeps that list independent of the game mode, so X01,
 Elimination and Freeplay all show the same thing.
@@ -8,7 +8,10 @@ Elimination and Freeplay all show the same thing.
 
 import threading
 
-from breakfast.autodarts_client import _FIELD_COORDS
+from breakfast.dartboard import field_centers
+
+# Center of every field, where a corrected dart without a position is shown.
+_FIELD_COORDS: dict[str, dict] = field_centers()
 
 _MULTIPLIER = {"S": 1, "D": 2, "T": 3}
 

@@ -67,7 +67,7 @@ class TestEvents:
         assert _earned(db, "ana") == {("bullseye", 0)}
         assert _earned(db, "bo") == set()
 
-    def test_bull_name_from_autodarts_counts_too(self, db, engine):
+    def test_the_older_bull_name_counts_too(self, db, engine):
         _x01_match(db, "m1", {"ana": [["BULL", "S1", "S1"]]}, winner="ana")
         assert ("bullseye", 0) in _earned(db, "ana")
 

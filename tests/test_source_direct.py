@@ -189,7 +189,7 @@ class TestBoardDartsFromBoardStream:
 
 
 class TestX01Routing:
-    """A match played in Breakfast sets `match_started` like an Autodarts match, so it is asked before that."""
+    """A match played in Breakfast sets `match_started` too, so it is asked before that."""
 
     def test_an_active_x01_match_gets_the_board_even_with_a_match_started(self):
         state = GameState()
@@ -212,93 +212,6 @@ class TestX01Routing:
         assert x01.board_state_calls == [] and elim.board_state_calls == [(1, [_throw(20, 3)])]
 
 
-class TestBoardStatusAtConnect:
-    def test_the_state_url_sits_next_to_the_event_stream(self):
-        from breakfast.source_direct import _board_state_url
-        assert _board_state_url("ws://10.0.0.5:3180/api/events") == "http://10.0.0.5:3180/api/state"
-        assert _board_state_url("wss://board.example/api/events") == "https://board.example/api/state"
-
-    def test_a_board_that_stopped_before_the_start_is_known(self, monkeypatch):
-        from breakfast import source_direct
-        from breakfast.web import server
-
-        asked = []
-
-        class Reply:
-            def json(self):
-                return {"connected": True, "running": False, "status": "Stopped", "numThrows": 0}
-
-        monkeypatch.setattr(source_direct.requests, "get", lambda url, timeout: asked.append(url) or Reply())
-        monkeypatch.setattr(server, "push", lambda: None)
-        state = GameState()
-        source_direct._fetch_board_status(state, "ws://10.0.0.5:3180/api/events")
-        assert asked == ["http://10.0.0.5:3180/api/state"]
-        assert state.board_status == "Stopped"
-
-    def test_an_unreachable_board_manager_changes_nothing(self, monkeypatch):
-        from breakfast import source_direct
-
-        def boom(url, timeout):
-            raise ConnectionError("refused")
-
-        monkeypatch.setattr(source_direct.requests, "get", boom)
-        state = GameState()
-        source_direct._fetch_board_status(state, "ws://10.0.0.5:3180/api/events")
-        assert state.board_status is None
-
-    def test_the_own_detection_never_asks_the_board_manager_for_a_status(self, monkeypatch):
-        from breakfast import source_direct
-        from breakfast.web import server
-
-        asked, sources = [], []
-
-        class FakeSource:
-            def __init__(self, cfg, handle, set_connected, **kwargs):
-                sources.append(set_connected)
-
-            def start(self):
-                pass
-
-        monkeypatch.setattr(source_direct.requests, "get", lambda url, timeout: asked.append(url))
-        monkeypatch.setattr(server, "push", lambda: None)
-        monkeypatch.setattr(source_direct, "_camera_source", lambda *a, **kw: FakeSource(*a, **kw))
-        state = GameState()
-        source_direct._start_board_ws(state, None, cameras_cfg={"enabled": True})
-        connected = sources[0]
-        for cameras_up in (True, True, False, True):      # every message of the detection reports the cameras
-            connected(cameras_up)
-        assert asked == []
-
-    def test_a_new_connection_to_the_board_manager_asks_for_the_status(self, monkeypatch):
-        from breakfast import source_direct
-        from breakfast.web import server
-
-        apps, asked = [], []
-        stay = threading.Event()                       # keeps the connection loop of the board stream open
-
-        class FakeApp:
-            def __init__(self, url, **kwargs):
-                apps.append(kwargs)
-
-            def run_forever(self):
-                stay.wait()
-
-        monkeypatch.setattr(source_direct.websocket, "WebSocketApp", FakeApp)
-        monkeypatch.setattr(source_direct, "_fetch_board_status", lambda *a, **kw: asked.append(a))
-        monkeypatch.setattr(server, "push", lambda: None)
-        source_direct._start_board_ws(GameState(), None)
-        for _ in range(100):
-            if apps:
-                break
-            time.sleep(0.01)
-        apps[0]["on_open"](None)                       # the event stream of the board manager is connected
-        for _ in range(100):
-            if asked:
-                break
-            time.sleep(0.01)
-        assert len(asked) == 1
-
-
 class TestBoardStatusToMqtt:
     def test_a_status_of_the_local_board_is_published(self):
         mqtt_pub = FakeMqttPub()
@@ -312,21 +225,6 @@ class TestBoardStatusToMqtt:
         for _ in range(2):
             _handle_board_message({"status": "Throw", "numThrows": 0}, state, mqtt_pub, None, None, 0)
         assert len(mqtt_pub.board_status_events) == 1
-
-    def test_the_status_found_at_connect_is_published_too(self, monkeypatch):
-        from breakfast import source_direct
-        from breakfast.web import server
-
-        class Reply:
-            def json(self):
-                return {"status": "Stopped"}
-
-        monkeypatch.setattr(source_direct.requests, "get", lambda url, timeout: Reply())
-        monkeypatch.setattr(server, "push", lambda: None)
-        mqtt_pub = FakeMqttPub()
-        source_direct._fetch_board_status(GameState(), "ws://10.0.0.5:3180/api/events", mqtt_pub)
-        assert mqtt_pub.board_status_events == [{"type": "board_status", "status": "Stopped"}]
-
 
 class TestRemoteDartsStayOnTheBoard:
     """While a player at another site of an online match is up, the empty local board must not wipe his darts."""
@@ -370,3 +268,45 @@ class TestBotDarts:
 
     def test_the_empty_board_clears_them_once_the_bot_is_done(self):
         assert self._run("elimination", playing=False) == []
+
+
+class TestStartDetection:
+    def test_it_starts_without_any_camera_settings(self, monkeypatch):
+        from breakfast import source_direct
+        from breakfast.web import server
+
+        started = []
+
+        class FakeSource:
+            def __init__(self, cfg, handle, set_connected, on_status):
+                self.cfg, self.on_status = cfg, on_status
+
+            def start(self):
+                started.append(self)
+
+        monkeypatch.setattr(source_direct, "_camera_source", lambda *a, **kw: FakeSource(*a, **kw))
+        monkeypatch.setattr(source_direct, "_camera_source_running", None)
+        monkeypatch.setattr(server, "push", lambda: None)
+        state = GameState()
+        source_direct._start_detection(state, None)
+        assert started[0].cfg == {} and state.detection["status"] == "starting"
+        started[0].on_status({"ok": False, "status": "no_cameras"})
+        assert state.detection == {"enabled": True, "ok": False, "status": "no_cameras"}
+
+
+class TestDiagPort:
+    def test_a_set_port_is_taken_as_it_is(self):
+        from breakfast.source_direct import _free_diag_port
+        assert _free_diag_port({"diag_port": 9999}) == 9999
+        assert _free_diag_port({"diag_port": 0}) == 0
+
+    def test_a_second_breakfast_on_the_machine_gets_another_port(self, monkeypatch):
+        import socket
+        from breakfast import source_direct
+        with socket.socket() as first:
+            first.bind(("127.0.0.1", 0))
+            first.listen()
+            taken = first.getsockname()[1]
+            monkeypatch.setattr(source_direct, "DEFAULT_DIAG_PORT", taken)
+            assert source_direct._free_diag_port({}) not in (0, taken)
+        assert source_direct._free_diag_port({}) == taken

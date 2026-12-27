@@ -31,10 +31,8 @@ log = logging.getLogger(__name__)
 
 ACTIONS = {
     "reset_board": "Reset Board",
-    "start_board": "Start Board",
     "undo": "Undo",
     "next_player": "Next Player",
-    "next_game": "Next Game",
     "cancel_game": "Cancel Game",
     "fun_mode": "Fun Mode",
     "detect_bouncer": "Bouncer",
@@ -61,6 +59,7 @@ FOLDER_PREFIX = "folder:"
 NAV_BACK, NAV_PREV, NAV_NEXT = "nav:back", "nav:prev", "nav:next"
 NAV_COLOR = "#20232a"
 CORRECT_PREFIX = "correct_dart:"      # a key that opens the correction of a dart: correct_dart:1 to correct_dart:3
+DROPPED_ACTIONS = ("start_board", "next_game")      # actions that no longer exist: a saved key with one is left empty
 DROPPED_PREFIX = "confirm_dart:"      # an action that no longer exists (confirming a dart): a saved key with it is left empty
 VIRTUAL = "@"                        # folder ids that begin with it are made on the fly (the dart correction)
 RINGS = (("0", "Miss"), ("S", "Single"), ("D", "Double"), ("T", "Triple"))
@@ -69,7 +68,7 @@ HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 REQUEST_TIMEOUT_SECONDS = 5
 SYMBOLS = ("reset", "start", "undo", "next_player", "next_game", "cancel", "sound", "fun", "folder", "back", "page_prev", "page_next")   # drawn by Breakfast, no file needed
 SYMBOL_PREFIX = "symbol:"
-RESET_TO_START = {SYMBOL_PREFIX + "reset": SYMBOL_PREFIX + "start", "icon_reset_board.png": "icon_start_board.png"}   # the picture a Reset Board key shows while the board is stopped
+
 SHOW_VALUES = ("player", "remaining", "lives", "darts", "round")   # what a display key shows of the game in play
 FLASH_SECONDS = 3
 FLASH_STEP_SECONDS = 0.4
@@ -113,10 +112,6 @@ def status_color(board_status):
     if s in _RED:
         return "red"
     return "off"
-
-
-def board_stopped(board_status):
-    return status_color(board_status) == "red"
 
 
 def _valid_hex(value):
@@ -181,7 +176,7 @@ def clean_keys(keys, custom_ids=(), folder_ids=()):
         if not isinstance(key, int) or isinstance(key, bool) or not 0 <= key < MAX_KEYS:
             raise ValueError("key must be a number from 0 to %d" % (MAX_KEYS - 1))
         action = entry.get("action") or ""
-        if action.startswith(DROPPED_PREFIX):
+        if action in DROPPED_ACTIONS or action.startswith(DROPPED_PREFIX):
             continue
         show = entry.get("show") or ""
         if show and show not in SHOW_VALUES:
@@ -1070,26 +1065,13 @@ class StreamDeckService:
                 self._draw()
 
     def _effective(self, entry):
-        """The key as it works now: while the board is stopped a Reset Board key becomes a Start Board key, and a Fun Mode
-        key says whether the mode is on."""
+        """The key as it works now: a Fun Mode key says whether the mode is on."""
         if entry["action"] == "fun_mode" and entry["label"] == ACTIONS["fun_mode"]:
             try:
                 on = bool(self._flags().get("fun_mode"))
             except Exception:
                 on = False
             return {**entry, "label": ACTIONS["fun_mode"] + (" on" if on else " off")}
-        if entry["action"] == "reset_board" and board_stopped(self.board_status):
-            changes = {"action": "start_board"}
-            if entry["label"] == ACTIONS["reset_board"]:
-                changes["label"] = ACTIONS["start_board"]
-            if entry["image"] in RESET_TO_START:
-                changes["image"] = RESET_TO_START[entry["image"]]
-            if entry.get("design"):
-                layers = [{**la, "text": ACTIONS["start_board"]} if la["kind"] == "text" and la["text"] == ACTIONS["reset_board"]
-                          else {**la, "image": RESET_TO_START[la["image"]]} if la["kind"] == "image" and la["image"] in RESET_TO_START
-                          else la for la in entry["design"]["layers"]]
-                changes["design"] = {**entry["design"], "layers": layers}
-            return {**entry, **changes}
         return entry
 
     def _effect_for(self, entry):

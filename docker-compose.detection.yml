@@ -1,10 +1,10 @@
-# Own dart detection, next to nothing else: Breakfast reads the three board cameras itself (Autodarts must be stopped, it holds them).
-# A separate stack: its own container name, port and data folder, so a Breakfast that already runs on the host is not touched.
+# A test stack for the dart detection: its own container name, port and data folder, so the data of a Breakfast that is installed on the
+# host is not touched. Only one program can hold the cameras: stop the installed Breakfast first.
 #
 #   docker build -t breakfast-detect:poc .
 #   docker compose -f docker-compose.detection.yml up -d
 #
-# ./data-detect needs a config.toml with `[cameras] enabled = true` and detection/calib_model.json (see config.toml.example).
+# ./data-detect needs a config.toml and detection/calib_model.json (see config.toml.example).
 # The devices are the capture nodes of the three cameras (found by USB port); inside the container they are /dev/cam0 to /dev/cam2.
 name: breakfast-detect
 services:

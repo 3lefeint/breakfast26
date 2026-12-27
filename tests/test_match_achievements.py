@@ -70,13 +70,13 @@ from tests.test_target_battle import FakeMqttPub
 
 
 @pytest.mark.parametrize("make", [
-    lambda pub, db: _started(FieldTrainingController(pub, "autodarts", stats_db=db), "ana", 20, darts=6),
-    lambda pub, db: _started(BlackBeltController(pub, "autodarts", stats_db=db), "ana"),
-    lambda pub, db: _started(WarmUpController(pub, "autodarts", stats_db=db), "ana", None),
-    lambda pub, db: _started(CheckoutTrainingController(pub, "autodarts", stats_db=db), "ana"),
-    lambda pub, db: _started(EliminationController(pub, "autodarts", stats_db=db), ["ana", "ben"], 3),
-    lambda pub, db: _started(KillerController(pub, "autodarts", stats_db=db), ["ana", "ben"], bull_off=False, throw_numbers=False),
-    lambda pub, db: _started(TargetBattleController(pub, "autodarts", stats_db=db), ["ana", "ben"]),
+    lambda pub, db: _started(FieldTrainingController(pub, "breakfast", stats_db=db), "ana", 20, darts=6),
+    lambda pub, db: _started(BlackBeltController(pub, "breakfast", stats_db=db), "ana"),
+    lambda pub, db: _started(WarmUpController(pub, "breakfast", stats_db=db), "ana", None),
+    lambda pub, db: _started(CheckoutTrainingController(pub, "breakfast", stats_db=db), "ana"),
+    lambda pub, db: _started(EliminationController(pub, "breakfast", stats_db=db), ["ana", "ben"], 3),
+    lambda pub, db: _started(KillerController(pub, "breakfast", stats_db=db), ["ana", "ben"], bull_off=False, throw_numbers=False),
+    lambda pub, db: _started(TargetBattleController(pub, "breakfast", stats_db=db), ["ana", "ben"]),
 ])
 def test_the_snapshot_of_every_game_carries_its_match_id(db, make):
     ctrl = make(FakeMqttPub(), db)

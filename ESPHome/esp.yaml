@@ -1,6 +1,6 @@
 esphome:
-  name: autodarts-led
-  friendly_name: autodarts-led
+  name: breakfast-led
+  friendly_name: breakfast-led
 
 esp32:
   board: esp32-c3-devkitm-1
@@ -28,7 +28,7 @@ wifi:
     hidden: true
   fast_connect: true
   ap:
-    ssid: "Autodarts-Led Fallback Hotspot"
+    ssid: "Breakfast-Led Fallback Hotspot"
     password: !secret wifi_ap_password
 
 captive_portal:
@@ -44,7 +44,7 @@ mqtt:
   on_message:
     # Fired on every dart. Contains: seq, dart, miss, points, field, multiplier,
     # mode, player_changed. All animation triggers come from here.
-    - topic: autodarts/events/dart
+    - topic: breakfast/events/dart
       then:
         - lambda: |-
             bool miss = x.find("\"miss\": true") != std::string::npos;
@@ -53,14 +53,14 @@ mqtt:
 
             if (player_changed) {
               id(matrix_last_player_change_ms) = now;
-              ESP_LOGD("autodarts", "dart event: player changed");
+              ESP_LOGD("breakfast", "dart event: player changed");
             }
             if (miss) {
               id(matrix_last_miss_ms) = now;
-              ESP_LOGD("autodarts", "dart event: MISS");
+              ESP_LOGD("breakfast", "dart event: MISS");
             } else {
               id(matrix_last_hit_ms) = now;
-              ESP_LOGD("autodarts", "dart event: HIT");
+              ESP_LOGD("breakfast", "dart event: HIT");
             }
 
             // Dart-number LED effect: parse "dart": N from payload
@@ -69,7 +69,7 @@ mqtt:
             if (pos != std::string::npos) dart_no = atoi(x.c_str() + pos + 7);
 
             id(led_effect_start_ms) = (int)now;
-            auto call = id(autodarts_strip).turn_on();
+            auto call = id(breakfast_strip).turn_on();
             if      (dart_no == 1) call.set_effect("Dart 1 Orange");
             else if (dart_no == 2) call.set_effect("Dart 2 Yellow");
             else if (dart_no == 3) call.set_effect("Dart 3 Sequence");
@@ -77,136 +77,136 @@ mqtt:
             call.perform();
 
     # Fired after a bust. Red blink → orange (pull darts) → stuck warning.
-    - topic: autodarts/events/bust
+    - topic: breakfast/events/bust
       then:
         - lambda: |-
             id(matrix_last_bust_ms) = millis();
             id(led_effect_start_ms) = (int)millis();
-            ESP_LOGD("autodarts", "bust event");
+            ESP_LOGD("breakfast", "bust event");
         - light.turn_on:
-            id: autodarts_strip
+            id: breakfast_strip
             effect: "Bust Red"
 
     # Fired when darts are pulled — turn off strip (pull-darts state ends).
-    - topic: autodarts/events/turn_end
+    - topic: breakfast/events/turn_end
       then:
         - light.turn_off:
-            id: autodarts_strip
+            id: breakfast_strip
 
     # Fired on game-won and match-won.
-    - topic: autodarts/events/won
+    - topic: breakfast/events/won
       then:
         - lambda: |-
             id(matrix_last_win_ms) = millis();
             id(led_effect_start_ms) = (int)millis();
-            ESP_LOGD("autodarts", "won event");
+            ESP_LOGD("breakfast", "won event");
         - light.turn_on:
-            id: autodarts_strip
+            id: breakfast_strip
             effect: "Win Celebrate"
 
     # Stop LEDs when a new match starts or the current one ends.
-    - topic: autodarts/events/match_started
+    - topic: breakfast/events/match_started
       then:
         - light.turn_off:
-            id: autodarts_strip
-    - topic: autodarts/events/match_ended
+            id: breakfast_strip
+    - topic: breakfast/events/match_ended
       then:
         - light.turn_off:
-            id: autodarts_strip
+            id: breakfast_strip
 
     # Freeplay dart detected (no active match) — trigger matrix hit animation.
-    - topic: autodarts/events/freeplay_dart
+    - topic: breakfast/events/freeplay_dart
       then:
         - lambda: |-
             id(matrix_last_hit_ms) = millis();
-            ESP_LOGD("autodarts", "freeplay dart");
+            ESP_LOGD("breakfast", "freeplay dart");
 
     # Freeplay state — store in globals for display lambdas (bypasses HA).
-    - topic: autodarts/freeplay/count
+    - topic: breakfast/freeplay/count
       then:
         - lambda: 'id(fp_count) = atoi(x.c_str());'
-    - topic: autodarts/freeplay/throw1_name
+    - topic: breakfast/freeplay/throw1_name
       then:
         - lambda: 'id(fp_throw1_name) = x;'
-    - topic: autodarts/freeplay/throw2_name
+    - topic: breakfast/freeplay/throw2_name
       then:
         - lambda: 'id(fp_throw2_name) = x;'
-    - topic: autodarts/freeplay/throw3_name
+    - topic: breakfast/freeplay/throw3_name
       then:
         - lambda: 'id(fp_throw3_name) = x;'
-    - topic: autodarts/freeplay/total
+    - topic: breakfast/freeplay/total
       then:
         - lambda: 'id(fp_total) = atoi(x.c_str());'
 
     # Fired on Board Status changes. Used for takeout animation.
-    - topic: autodarts/events/board_status
+    - topic: breakfast/events/board_status
       then:
         - lambda: |-
             if (x.find("Takeout") != std::string::npos) {
               id(matrix_last_takeout_ms) = millis();
-              ESP_LOGD("autodarts", "board_status: takeout");
+              ESP_LOGD("breakfast", "board_status: takeout");
             }
 
     # ── Elimination game ───────────────────────────────────────────────────────
-    - topic: autodarts/elimination/active
+    - topic: breakfast/elimination/active
       then:
         - lambda: |-
             bool was_active = id(elim_active);
             id(elim_active) = (x == "true");
             if (id(elim_active) && !was_active) {
               id(led_effect_start_ms) = (int)millis();
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Elimination Lives");
               call.perform();
             } else if (!id(elim_active) && was_active) {
-              auto call = id(autodarts_strip).turn_off();
+              auto call = id(breakfast_strip).turn_off();
               call.perform();
             }
 
-    - topic: autodarts/elimination/current_number
+    - topic: breakfast/elimination/current_number
       then:
         - lambda: 'id(elim_player_number) = atoi(x.c_str());'
 
-    - topic: autodarts/elimination/current_lives
+    - topic: breakfast/elimination/current_lives
       then:
         - lambda: 'id(elim_current_lives) = atoi(x.c_str());'
 
-    - topic: autodarts/elimination/lives_max
+    - topic: breakfast/elimination/lives_max
       then:
         - lambda: 'id(elim_lives_max) = atoi(x.c_str());'
 
-    - topic: autodarts/elimination/target
+    - topic: breakfast/elimination/target
       then:
         - lambda: 'id(elim_target) = atoi(x.c_str());'
 
-    - topic: autodarts/elimination/freipass
+    - topic: breakfast/elimination/freipass
       then:
         - lambda: 'id(elim_freipass) = (x == "true");'
 
-    - topic: autodarts/elimination/current/dart1
+    - topic: breakfast/elimination/current/dart1
       then:
         - lambda: 'id(elim_dart1) = x.empty() ? -1 : atoi(x.c_str());'
 
-    - topic: autodarts/elimination/current/dart2
+    - topic: breakfast/elimination/current/dart2
       then:
         - lambda: 'id(elim_dart2) = x.empty() ? -1 : atoi(x.c_str());'
 
-    - topic: autodarts/elimination/current/dart3
+    - topic: breakfast/elimination/current/dart3
       then:
         - lambda: 'id(elim_dart3) = x.empty() ? -1 : atoi(x.c_str());'
 
-    - topic: autodarts/elimination/current/total
+    - topic: breakfast/elimination/current/total
       then:
         - lambda: 'id(elim_total) = x.empty() ? 0 : atoi(x.c_str());'
 
-    - topic: autodarts/elimination/events/life_lost
+    - topic: breakfast/elimination/events/life_lost
       then:
         - lambda: |-
             id(elim_last_life_lost_ms) = millis();
             id(led_effect_start_ms) = (int)millis();
-            ESP_LOGD("autodarts", "elimination: life lost");
+            ESP_LOGD("breakfast", "elimination: life lost");
         - light.turn_on:
-            id: autodarts_strip
+            id: breakfast_strip
             effect: "Life Lost"
         - delay: 1500ms
         - if:
@@ -214,17 +214,17 @@ mqtt:
               lambda: 'return id(elim_active);'
             then:
               - light.turn_on:
-                  id: autodarts_strip
+                  id: breakfast_strip
                   effect: "Elimination Lives"
 
-    - topic: autodarts/elimination/events/eliminated
+    - topic: breakfast/elimination/events/eliminated
       then:
         - lambda: |-
             id(elim_last_eliminated_ms) = millis();
             id(led_effect_start_ms) = (int)millis();
-            ESP_LOGD("autodarts", "elimination: player eliminated");
+            ESP_LOGD("breakfast", "elimination: player eliminated");
         - light.turn_on:
-            id: autodarts_strip
+            id: breakfast_strip
             effect: "Eliminated"
         - delay: 3000ms
         - if:
@@ -232,16 +232,16 @@ mqtt:
               lambda: 'return id(elim_active);'
             then:
               - light.turn_on:
-                  id: autodarts_strip
+                  id: breakfast_strip
                   effect: "Elimination Lives"
 
-    - topic: autodarts/elimination/events/game_won
+    - topic: breakfast/elimination/events/game_won
       then:
         - lambda: |-
             id(elim_active) = false;
             id(led_effect_start_ms) = (int)millis();
         - light.turn_on:
-            id: autodarts_strip
+            id: breakfast_strip
             effect: "Win Celebrate"
 
     # ── Games with their own topics: Field Training, Black Belt, Warm-up, Checkout Training, Target Battle, Killer ──
@@ -249,33 +249,33 @@ mqtt:
     # the display for a minute (g_end_ms), a run that was stopped without an end goes back to idle at once.
 
     # The status of the board. Stopped (camera standby time): the strip pulses red, the displays show it.
-    - topic: autodarts/board/status
+    - topic: breakfast/board/status
       then:
         - lambda: |-
             bool stopped = (x == "Stopped" || x == "Board Stopped");
             if (stopped && !id(board_stopped)) {
               id(board_stopped) = true;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Board Stopped");
               call.perform();
             } else if (!stopped && id(board_stopped)) {
               id(board_stopped) = false;
               if (id(g_mode) == 6 && id(g_active)) {
-                auto call = id(autodarts_strip).turn_on();
+                auto call = id(breakfast_strip).turn_on();
                 call.set_effect("Killer Lives");
                 call.perform();
               } else if (id(elim_active)) {
-                auto call = id(autodarts_strip).turn_on();
+                auto call = id(breakfast_strip).turn_on();
                 call.set_effect("Elimination Lives");
                 call.perform();
               } else {
-                auto call = id(autodarts_strip).turn_off();
+                auto call = id(breakfast_strip).turn_off();
                 call.perform();
               }
             }
 
     # ── Field Training ──────────────────────────────────────────────────────────
-    - topic: autodarts/field_training/active
+    - topic: breakfast/field_training/active
       then:
         - lambda: |-
             if (x == "true") {
@@ -292,7 +292,7 @@ mqtt:
                 id(g_mode) = 0;
               }
             }
-    - topic: autodarts/field_training/current/dart1
+    - topic: breakfast/field_training/current/dart1
       then:
         - lambda: |-
             if (id(g_mode) != 1) return;
@@ -302,14 +302,14 @@ mqtt:
               uint32_t now = millis();
               if (v > 0) id(matrix_last_hit_ms) = now;
               else id(matrix_last_miss_ms) = now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 1 Orange");
               call.perform();
             } else if (v < 0 && (id(g_end_ms) == 0 || millis() - id(g_end_ms) > 10000)) {
-              auto call = id(autodarts_strip).turn_off();
+              auto call = id(breakfast_strip).turn_off();
               call.perform();
             }
-    - topic: autodarts/field_training/current/dart2
+    - topic: breakfast/field_training/current/dart2
       then:
         - lambda: |-
             if (id(g_mode) != 1) return;
@@ -319,11 +319,11 @@ mqtt:
               uint32_t now = millis();
               if (v > 0) id(matrix_last_hit_ms) = now;
               else id(matrix_last_miss_ms) = now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 2 Yellow");
               call.perform();
             }
-    - topic: autodarts/field_training/current/dart3
+    - topic: breakfast/field_training/current/dart3
       then:
         - lambda: |-
             if (id(g_mode) != 1) return;
@@ -334,13 +334,13 @@ mqtt:
               if (v > 0) id(matrix_last_hit_ms) = now;
               else id(matrix_last_miss_ms) = now;
               id(led_effect_start_ms) = (int)now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 3 Sequence");
               call.perform();
             }
 
     # ── Black Belt ──────────────────────────────────────────────────────────
-    - topic: autodarts/black_belt/active
+    - topic: breakfast/black_belt/active
       then:
         - lambda: |-
             if (x == "true") {
@@ -357,7 +357,7 @@ mqtt:
                 id(g_mode) = 0;
               }
             }
-    - topic: autodarts/black_belt/current/dart1
+    - topic: breakfast/black_belt/current/dart1
       then:
         - lambda: |-
             if (id(g_mode) != 2) return;
@@ -365,14 +365,14 @@ mqtt:
             id(g_dart1) = v;
             if (v >= 0 && !id(board_stopped)) {
               uint32_t now = millis();
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 1 Orange");
               call.perform();
             } else if (v < 0 && (id(g_end_ms) == 0 || millis() - id(g_end_ms) > 10000)) {
-              auto call = id(autodarts_strip).turn_off();
+              auto call = id(breakfast_strip).turn_off();
               call.perform();
             }
-    - topic: autodarts/black_belt/current/dart2
+    - topic: breakfast/black_belt/current/dart2
       then:
         - lambda: |-
             if (id(g_mode) != 2) return;
@@ -380,11 +380,11 @@ mqtt:
             id(g_dart2) = v;
             if (v >= 0 && !id(board_stopped)) {
               uint32_t now = millis();
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 2 Yellow");
               call.perform();
             }
-    - topic: autodarts/black_belt/current/dart3
+    - topic: breakfast/black_belt/current/dart3
       then:
         - lambda: |-
             if (id(g_mode) != 2) return;
@@ -393,13 +393,13 @@ mqtt:
             if (v >= 0 && !id(board_stopped)) {
               uint32_t now = millis();
               id(led_effect_start_ms) = (int)now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 3 Sequence");
               call.perform();
             }
 
     # ── Warm-up ──────────────────────────────────────────────────────────
-    - topic: autodarts/warm_up/active
+    - topic: breakfast/warm_up/active
       then:
         - lambda: |-
             if (x == "true") {
@@ -416,7 +416,7 @@ mqtt:
                 id(g_mode) = 0;
               }
             }
-    - topic: autodarts/warm_up/current/dart1
+    - topic: breakfast/warm_up/current/dart1
       then:
         - lambda: |-
             if (id(g_mode) != 3) return;
@@ -425,14 +425,14 @@ mqtt:
             if (v >= 0 && !id(board_stopped)) {
               uint32_t now = millis();
               if (v == 0) id(matrix_last_miss_ms) = now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 1 Orange");
               call.perform();
             } else if (v < 0 && (id(g_end_ms) == 0 || millis() - id(g_end_ms) > 10000)) {
-              auto call = id(autodarts_strip).turn_off();
+              auto call = id(breakfast_strip).turn_off();
               call.perform();
             }
-    - topic: autodarts/warm_up/current/dart2
+    - topic: breakfast/warm_up/current/dart2
       then:
         - lambda: |-
             if (id(g_mode) != 3) return;
@@ -441,11 +441,11 @@ mqtt:
             if (v >= 0 && !id(board_stopped)) {
               uint32_t now = millis();
               if (v == 0) id(matrix_last_miss_ms) = now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 2 Yellow");
               call.perform();
             }
-    - topic: autodarts/warm_up/current/dart3
+    - topic: breakfast/warm_up/current/dart3
       then:
         - lambda: |-
             if (id(g_mode) != 3) return;
@@ -455,13 +455,13 @@ mqtt:
               uint32_t now = millis();
               if (v == 0) id(matrix_last_miss_ms) = now;
               id(led_effect_start_ms) = (int)now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 3 Sequence");
               call.perform();
             }
 
     # ── Checkout Training ──────────────────────────────────────────────────────────
-    - topic: autodarts/checkout_training/active
+    - topic: breakfast/checkout_training/active
       then:
         - lambda: |-
             if (x == "true") {
@@ -478,7 +478,7 @@ mqtt:
                 id(g_mode) = 0;
               }
             }
-    - topic: autodarts/checkout_training/current/dart1
+    - topic: breakfast/checkout_training/current/dart1
       then:
         - lambda: |-
             if (id(g_mode) != 4) return;
@@ -486,14 +486,14 @@ mqtt:
             id(g_dart1) = v;
             if (v >= 0 && !id(board_stopped)) {
               uint32_t now = millis();
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 1 Orange");
               call.perform();
             } else if (v < 0 && (id(g_end_ms) == 0 || millis() - id(g_end_ms) > 10000)) {
-              auto call = id(autodarts_strip).turn_off();
+              auto call = id(breakfast_strip).turn_off();
               call.perform();
             }
-    - topic: autodarts/checkout_training/current/dart2
+    - topic: breakfast/checkout_training/current/dart2
       then:
         - lambda: |-
             if (id(g_mode) != 4) return;
@@ -501,11 +501,11 @@ mqtt:
             id(g_dart2) = v;
             if (v >= 0 && !id(board_stopped)) {
               uint32_t now = millis();
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 2 Yellow");
               call.perform();
             }
-    - topic: autodarts/checkout_training/current/dart3
+    - topic: breakfast/checkout_training/current/dart3
       then:
         - lambda: |-
             if (id(g_mode) != 4) return;
@@ -514,13 +514,13 @@ mqtt:
             if (v >= 0 && !id(board_stopped)) {
               uint32_t now = millis();
               id(led_effect_start_ms) = (int)now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 3 Sequence");
               call.perform();
             }
 
     # ── Target Battle ──────────────────────────────────────────────────────────
-    - topic: autodarts/target_battle/active
+    - topic: breakfast/target_battle/active
       then:
         - lambda: |-
             if (x == "true") {
@@ -537,7 +537,7 @@ mqtt:
                 id(g_mode) = 0;
               }
             }
-    - topic: autodarts/target_battle/current/dart1
+    - topic: breakfast/target_battle/current/dart1
       then:
         - lambda: |-
             if (id(g_mode) != 5) return;
@@ -547,14 +547,14 @@ mqtt:
               uint32_t now = millis();
               if (v > 0) id(matrix_last_hit_ms) = now;
               else id(matrix_last_miss_ms) = now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 1 Orange");
               call.perform();
             } else if (v < 0 && (id(g_end_ms) == 0 || millis() - id(g_end_ms) > 10000)) {
-              auto call = id(autodarts_strip).turn_off();
+              auto call = id(breakfast_strip).turn_off();
               call.perform();
             }
-    - topic: autodarts/target_battle/current/dart2
+    - topic: breakfast/target_battle/current/dart2
       then:
         - lambda: |-
             if (id(g_mode) != 5) return;
@@ -564,11 +564,11 @@ mqtt:
               uint32_t now = millis();
               if (v > 0) id(matrix_last_hit_ms) = now;
               else id(matrix_last_miss_ms) = now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 2 Yellow");
               call.perform();
             }
-    - topic: autodarts/target_battle/current/dart3
+    - topic: breakfast/target_battle/current/dart3
       then:
         - lambda: |-
             if (id(g_mode) != 5) return;
@@ -579,13 +579,13 @@ mqtt:
               if (v > 0) id(matrix_last_hit_ms) = now;
               else id(matrix_last_miss_ms) = now;
               id(led_effect_start_ms) = (int)now;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Dart 3 Sequence");
               call.perform();
             }
 
     # ── Killer ──────────────────────────────────────────────────────────
-    - topic: autodarts/killer/active
+    - topic: breakfast/killer/active
       then:
         - lambda: |-
             if (x == "true") {
@@ -596,56 +596,56 @@ mqtt:
               id(g_dart1) = -1;
               id(g_dart2) = -1;
               id(g_dart3) = -1;
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Killer Lives");
               call.perform();
             } else if (id(g_mode) == 6) {
               id(g_active) = false;
               if (id(g_end_ms) == 0) {
                 id(g_mode) = 0;
-              auto call = id(autodarts_strip).turn_off();
+              auto call = id(breakfast_strip).turn_off();
               call.perform();
               }
             }
-    - topic: autodarts/killer/current/dart1
+    - topic: breakfast/killer/current/dart1
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             int v = x.empty() ? -1 : atoi(x.c_str());
             id(g_dart1) = v;
-    - topic: autodarts/killer/current/dart2
+    - topic: breakfast/killer/current/dart2
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             int v = x.empty() ? -1 : atoi(x.c_str());
             id(g_dart2) = v;
-    - topic: autodarts/killer/current/dart3
+    - topic: breakfast/killer/current/dart3
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             int v = x.empty() ? -1 : atoi(x.c_str());
             id(g_dart3) = v;
-    - topic: autodarts/field_training/field
+    - topic: breakfast/field_training/field
       then:
         - lambda: |-
             if (id(g_mode) != 1) return;
             id(g_target) = atoi(x.c_str());
-    - topic: autodarts/field_training/darts
+    - topic: breakfast/field_training/darts
       then:
         - lambda: |-
             if (id(g_mode) != 1) return;
             id(g_total) = atoi(x.c_str());
-    - topic: autodarts/field_training/thrown
+    - topic: breakfast/field_training/thrown
       then:
         - lambda: |-
             if (id(g_mode) != 1) return;
             id(g_thrown) = atoi(x.c_str());
-    - topic: autodarts/field_training/points
+    - topic: breakfast/field_training/points
       then:
         - lambda: |-
             if (id(g_mode) != 1) return;
             id(g_points) = atoi(x.c_str());
-    - topic: autodarts/field_training/events/finished
+    - topic: breakfast/field_training/events/finished
       then:
         - lambda: |-
             if (id(g_mode) != 1) return;
@@ -654,31 +654,31 @@ mqtt:
               id(matrix_last_win_ms) = millis();
               id(led_effect_start_ms) = (int)millis();
               {
-                auto call = id(autodarts_strip).turn_on();
+                auto call = id(breakfast_strip).turn_on();
                 call.set_effect("Win Celebrate");
                 call.perform();
               }
             }
-    - topic: autodarts/black_belt/target
+    - topic: breakfast/black_belt/target
       then:
         - lambda: |-
             if (id(g_mode) != 2) return;
             id(g_target) = atoi(x.c_str());
-    - topic: autodarts/black_belt/fields_done
+    - topic: breakfast/black_belt/fields_done
       then:
         - lambda: |-
             if (id(g_mode) != 2) return;
             int v = atoi(x.c_str());
             if (v > id(g_done)) id(matrix_last_hit_ms) = millis();
             id(g_done) = v;
-    - topic: autodarts/black_belt/restarts
+    - topic: breakfast/black_belt/restarts
       then:
         - lambda: |-
             if (id(g_mode) != 2) return;
             int v = atoi(x.c_str());
             if (v > id(g_restarts)) id(matrix_last_miss_ms) = millis();
             id(g_restarts) = v;
-    - topic: autodarts/black_belt/events/finished
+    - topic: breakfast/black_belt/events/finished
       then:
         - lambda: |-
             if (id(g_mode) != 2) return;
@@ -688,12 +688,12 @@ mqtt:
               id(matrix_last_win_ms) = millis();
               id(led_effect_start_ms) = (int)millis();
               {
-                auto call = id(autodarts_strip).turn_on();
+                auto call = id(breakfast_strip).turn_on();
                 call.set_effect("Win Celebrate");
                 call.perform();
               }
             }
-    - topic: autodarts/warm_up/target
+    - topic: breakfast/warm_up/target
       then:
         - lambda: |-
             if (id(g_mode) != 3) return;
@@ -702,14 +702,14 @@ mqtt:
             if (sp == std::string::npos) return;
             id(g_kind) = x.substr(0, sp);
             id(g_target) = atoi(x.c_str() + sp + 1);
-    - topic: autodarts/warm_up/fields_done
+    - topic: breakfast/warm_up/fields_done
       then:
         - lambda: |-
             if (id(g_mode) != 3) return;
             int v = atoi(x.c_str());
             if (v > id(g_done)) id(matrix_last_hit_ms) = millis();
             id(g_done) = v;
-    - topic: autodarts/warm_up/events/finished
+    - topic: breakfast/warm_up/events/finished
       then:
         - lambda: |-
             if (id(g_mode) != 3) return;
@@ -718,28 +718,28 @@ mqtt:
               id(matrix_last_win_ms) = millis();
               id(led_effect_start_ms) = (int)millis();
               {
-                auto call = id(autodarts_strip).turn_on();
+                auto call = id(breakfast_strip).turn_on();
                 call.set_effect("Win Celebrate");
                 call.perform();
               }
             }
-    - topic: autodarts/checkout_training/remaining
+    - topic: breakfast/checkout_training/remaining
       then:
         - lambda: |-
             if (id(g_mode) != 4) return;
             id(g_remaining) = x.empty() ? 0 : atoi(x.c_str());
-    - topic: autodarts/checkout_training/attempt
+    - topic: breakfast/checkout_training/attempt
       then:
         - lambda: |-
             if (id(g_mode) != 4) return;
             id(g_attempt) = atoi(x.c_str());
-    - topic: autodarts/checkout_training/events/attempt_end
+    - topic: breakfast/checkout_training/events/attempt_end
       then:
         - lambda: |-
             if (id(g_mode) != 4) return;
             if (x.find("\"success\": true") != std::string::npos) id(matrix_last_hit_ms) = millis();
             else id(matrix_last_miss_ms) = millis();
-    - topic: autodarts/checkout_training/events/finished
+    - topic: breakfast/checkout_training/events/finished
       then:
         - lambda: |-
             if (id(g_mode) != 4) return;
@@ -747,21 +747,21 @@ mqtt:
             id(matrix_last_win_ms) = millis();
             id(led_effect_start_ms) = (int)millis();
             {
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Win Celebrate");
               call.perform();
             }
-    - topic: autodarts/target_battle/target
+    - topic: breakfast/target_battle/target
       then:
         - lambda: |-
             if (id(g_mode) != 5) return;
             id(g_target) = atoi(x.c_str());
-    - topic: autodarts/target_battle/round
+    - topic: breakfast/target_battle/round
       then:
         - lambda: |-
             if (id(g_mode) != 5) return;
             id(g_round) = atoi(x.c_str());
-    - topic: autodarts/target_battle/events/game_won
+    - topic: breakfast/target_battle/events/game_won
       then:
         - lambda: |-
             if (id(g_mode) != 5) return;
@@ -769,51 +769,51 @@ mqtt:
             id(matrix_last_win_ms) = millis();
             id(led_effect_start_ms) = (int)millis();
             {
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Win Celebrate");
               call.perform();
             }
-    - topic: autodarts/killer/current_number
+    - topic: breakfast/killer/current_number
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             id(g_target) = x.empty() ? 0 : atoi(x.c_str());
-    - topic: autodarts/killer/current_lives
+    - topic: breakfast/killer/current_lives
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             id(g_lives) = atoi(x.c_str());
-    - topic: autodarts/killer/current_killer
+    - topic: breakfast/killer/current_killer
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             id(g_killer) = (x == "true");
-    - topic: autodarts/killer/alive
+    - topic: breakfast/killer/alive
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             id(g_alive) = atoi(x.c_str());
-    - topic: autodarts/killer/events/killer
+    - topic: breakfast/killer/events/killer
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             id(matrix_last_hit_ms) = millis();
-    - topic: autodarts/killer/events/hit
+    - topic: breakfast/killer/events/hit
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             id(matrix_last_hit_ms) = millis();
-    - topic: autodarts/killer/events/own_goal
+    - topic: breakfast/killer/events/own_goal
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             id(matrix_last_miss_ms) = millis();
-    - topic: autodarts/killer/events/out
+    - topic: breakfast/killer/events/out
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
             id(matrix_last_miss_ms) = millis();
-    - topic: autodarts/killer/events/game_won
+    - topic: breakfast/killer/events/game_won
       then:
         - lambda: |-
             if (id(g_mode) != 6) return;
@@ -821,7 +821,7 @@ mqtt:
             id(matrix_last_win_ms) = millis();
             id(led_effect_start_ms) = (int)millis();
             {
-              auto call = id(autodarts_strip).turn_on();
+              auto call = id(breakfast_strip).turn_on();
               call.set_effect("Win Celebrate");
               call.perform();
             }
@@ -834,56 +834,56 @@ spi:
 
 sensor:
   - platform: homeassistant
-    id: ad_turn_score
-    entity_id: sensor.autodarts_turn_score
+    id: bf_turn_score
+    entity_id: sensor.breakfast_turn_score
     internal: true
 
   - platform: homeassistant
-    id: ad_remaining
-    entity_id: sensor.autodarts_remaining
+    id: bf_remaining
+    entity_id: sensor.breakfast_remaining
 
   - platform: homeassistant
-    id: ad_throw_1_points
-    entity_id: sensor.autodarts_throw_1_points
+    id: bf_throw_1_points
+    entity_id: sensor.breakfast_throw_1_points
 
   - platform: homeassistant
-    id: ad_throw_2_points
-    entity_id: sensor.autodarts_throw_2_points
+    id: bf_throw_2_points
+    entity_id: sensor.breakfast_throw_2_points
 
   - platform: homeassistant
-    id: ad_throw_3_points
-    entity_id: sensor.autodarts_throw_3_points
+    id: bf_throw_3_points
+    entity_id: sensor.breakfast_throw_3_points
 
   - platform: homeassistant
-    id: ad_last_dart_number
-    entity_id: sensor.autodarts_last_dart_number
+    id: bf_last_dart_number
+    entity_id: sensor.breakfast_last_dart_number
 
 text_sensor:
   # Board status from a separate HA entity (tux integration). Kept as additional
   # takeout source alongside the direct MQTT board_status event.
   - platform: homeassistant
-    id: ad_status
+    id: bf_status
     entity_id: sensor.ad_tux_status
     on_value:
       then:
         - lambda: |-
-            std::string s = id(ad_status).state.c_str();
+            std::string s = id(bf_status).state.c_str();
             for (char &c : s) c = tolower((unsigned char)c);
             if (s == "takeout" || s == "takeout finished") {
               id(matrix_last_takeout_ms) = millis();
             }
         - logger.log:
-            format: "ad_status = %s"
-            args: ["id(ad_status).state.c_str()"]
+            format: "bf_status = %s"
+            args: ["id(bf_status).state.c_str()"]
 
 binary_sensor:
   - platform: homeassistant
-    id: ad_match_started
-    entity_id: binary_sensor.autodarts_match_started_binary
+    id: bf_match_started
+    entity_id: binary_sensor.breakfast_match_started_binary
 
   - platform: homeassistant
-    id: ad_turn_active
-    entity_id: binary_sensor.autodarts_turn_active
+    id: bf_turn_active
+    entity_id: binary_sensor.breakfast_turn_active
 
 # ─── Animation globals ────────────────────────────────────────────────────────
 
@@ -1128,7 +1128,7 @@ globals:
 display:
   # 8x8 LED matrix — animations driven by MQTT dart events
   - platform: max7219digit
-    id: autodarts_matrix
+    id: breakfast_matrix
     cs_pin: GPIO5
     num_chips: 1
     intensity: 5
@@ -1325,12 +1325,12 @@ display:
         return;
       }
 
-      bool match_on = id(ad_match_started).has_state() && id(ad_match_started).state;
+      bool match_on = id(bf_match_started).has_state() && id(bf_match_started).state;
       if (!match_on) {
         return;
       }
 
-      int remaining = id(ad_remaining).has_state() ? (int) id(ad_remaining).state : 999;
+      int remaining = id(bf_remaining).has_state() ? (int) id(bf_remaining).state : 999;
 
       // ── Animation priority (highest first) ────────────────────────────────
 
@@ -1427,7 +1427,7 @@ display:
         return;
       }
 
-      bool match_on = id(ad_match_started).has_state() && id(ad_match_started).state;
+      bool match_on = id(bf_match_started).has_state() && id(bf_match_started).state;
 
       if (!match_on) {
         char seg[5];
@@ -1443,15 +1443,15 @@ display:
         return;
       }
 
-      int dart_no = id(ad_last_dart_number).has_state() ? (int) id(ad_last_dart_number).state : 0;
-      bool turn_active = id(ad_turn_active).has_state() && id(ad_turn_active).state;
+      int dart_no = id(bf_last_dart_number).has_state() ? (int) id(bf_last_dart_number).state : 0;
+      bool turn_active = id(bf_turn_active).has_state() && id(bf_turn_active).state;
 
       if (!turn_active || dart_no < 1) {
         it.print("   -");
         return;
       }
 
-      int p1 = id(ad_throw_1_points).has_state() ? (int) id(ad_throw_1_points).state : 0;
+      int p1 = id(bf_throw_1_points).has_state() ? (int) id(bf_throw_1_points).state : 0;
       char buf[5];
       snprintf(buf, sizeof(buf), "%4d", p1);
       it.print(buf);
@@ -1487,7 +1487,7 @@ display:
         return;
       }
 
-      bool match_on = id(ad_match_started).has_state() && id(ad_match_started).state;
+      bool match_on = id(bf_match_started).has_state() && id(bf_match_started).state;
 
       if (!match_on) {
         char seg[5];
@@ -1503,15 +1503,15 @@ display:
         return;
       }
 
-      int dart_no = id(ad_last_dart_number).has_state() ? (int) id(ad_last_dart_number).state : 0;
-      bool turn_active = id(ad_turn_active).has_state() && id(ad_turn_active).state;
+      int dart_no = id(bf_last_dart_number).has_state() ? (int) id(bf_last_dart_number).state : 0;
+      bool turn_active = id(bf_turn_active).has_state() && id(bf_turn_active).state;
 
       if (!turn_active || dart_no < 2) {
         it.print("   -");
         return;
       }
 
-      int p2 = id(ad_throw_2_points).has_state() ? (int) id(ad_throw_2_points).state : 0;
+      int p2 = id(bf_throw_2_points).has_state() ? (int) id(bf_throw_2_points).state : 0;
       char buf[5];
       snprintf(buf, sizeof(buf), "%4d", p2);
       it.print(buf);
@@ -1547,7 +1547,7 @@ display:
         return;
       }
 
-      bool match_on = id(ad_match_started).has_state() && id(ad_match_started).state;
+      bool match_on = id(bf_match_started).has_state() && id(bf_match_started).state;
 
       if (!match_on) {
         char seg[5];
@@ -1563,15 +1563,15 @@ display:
         return;
       }
 
-      int dart_no = id(ad_last_dart_number).has_state() ? (int) id(ad_last_dart_number).state : 0;
-      bool turn_active = id(ad_turn_active).has_state() && id(ad_turn_active).state;
+      int dart_no = id(bf_last_dart_number).has_state() ? (int) id(bf_last_dart_number).state : 0;
+      bool turn_active = id(bf_turn_active).has_state() && id(bf_turn_active).state;
 
       if (!turn_active || dart_no < 3) {
         it.print("   -");
         return;
       }
 
-      int p3 = id(ad_throw_3_points).has_state() ? (int) id(ad_throw_3_points).state : 0;
+      int p3 = id(bf_throw_3_points).has_state() ? (int) id(bf_throw_3_points).state : 0;
       char buf[5];
       snprintf(buf, sizeof(buf), "%4d", p3);
       it.print(buf);
@@ -1653,7 +1653,7 @@ display:
         return;
       }
 
-      bool match_on = id(ad_match_started).has_state() && id(ad_match_started).state;
+      bool match_on = id(bf_match_started).has_state() && id(bf_match_started).state;
 
       if (!match_on) {
         char right[4];
@@ -1677,13 +1677,13 @@ display:
 
       int remaining = 0;
       int turn_score = 0;
-      bool turn_active = id(ad_turn_active).has_state() && id(ad_turn_active).state;
+      bool turn_active = id(bf_turn_active).has_state() && id(bf_turn_active).state;
 
-      if (id(ad_remaining).has_state()) {
-        remaining = (int) id(ad_remaining).state;
+      if (id(bf_remaining).has_state()) {
+        remaining = (int) id(bf_remaining).state;
       }
-      if (id(ad_turn_score).has_state()) {
-        turn_score = (int) id(ad_turn_score).state;
+      if (id(bf_turn_score).has_state()) {
+        turn_score = (int) id(bf_turn_score).state;
       }
 
       if (remaining < 0) remaining = 0;
@@ -1724,8 +1724,8 @@ display:
 
 light:
   - platform: esp32_rmt_led_strip
-    id: autodarts_strip
-    name: "Autodarts LED Strip"
+    id: breakfast_strip
+    name: "Breakfast LED Strip"
     pin: GPIO0
     chipset: SK6812
     num_leds: 5

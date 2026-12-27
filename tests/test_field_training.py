@@ -9,7 +9,7 @@ OUTER_BULL = {"segment": {"name": "25", "number": 25, "multiplier": 1}, "coords"
 
 
 def new_game(field=20, darts=6, db=None, player="ana"):
-    game = FieldTrainingGame(player, FakeMqttClient(), "autodarts", field, darts=darts, stats_db=db)
+    game = FieldTrainingGame(player, FakeMqttClient(), "breakfast", field, darts=darts, stats_db=db)
     game.announce_start()
     return game
 
@@ -21,21 +21,21 @@ def db(tmp_path):
 
 def test_a_run_has_standard_lengths():
     assert standard_darts(20) == 100 and standard_darts(25) == 50
-    game = FieldTrainingGame("ana", FakeMqttClient(), "autodarts", 5)
+    game = FieldTrainingGame("ana", FakeMqttClient(), "breakfast", 5)
     assert game.darts == 100
-    assert FieldTrainingGame("ana", FakeMqttClient(), "autodarts", 25).darts == 50
+    assert FieldTrainingGame("ana", FakeMqttClient(), "breakfast", 25).darts == 50
 
 
 @pytest.mark.parametrize("kw", [{"field": 0}, {"field": 21}, {"field": 20, "darts": 0},
                                 {"field": 20, "darts": 1000}])
 def test_a_setup_that_cannot_be_played_is_refused(kw):
     with pytest.raises(ValueError):
-        FieldTrainingGame("ana", FakeMqttClient(), "autodarts", **kw)
+        FieldTrainingGame("ana", FakeMqttClient(), "breakfast", **kw)
 
 
 def test_a_player_is_needed():
     with pytest.raises(ValueError):
-        FieldTrainingGame("  ", FakeMqttClient(), "autodarts", 20)
+        FieldTrainingGame("  ", FakeMqttClient(), "breakfast", 20)
 
 
 def test_a_number_scores_its_multiplier():
@@ -218,16 +218,16 @@ def test_a_full_run_is_a_match_of_the_player(db):
 
 def test_the_controller_starts_a_run_and_reads_the_mqtt_command(db):
     pub = FakeMqttPub()
-    ctrl = FieldTrainingController(pub, "autodarts", stats_db=db)
+    ctrl = FieldTrainingController(pub, "breakfast", stats_db=db)
     ctrl.start("ana", 20, darts=6)
     assert ctrl.active and ctrl.game.field == 20
     ctrl.stop()
     assert not ctrl.active
-    pub.subscribed["autodarts/field_training/command"](
+    pub.subscribed["breakfast/field_training/command"](
         '{"action": "start", "player": "bo", "field": 25}')
     assert ctrl.game.player == "bo" and ctrl.game.darts == 50
     assert ctrl.finish_early() is False
-    pub.subscribed["autodarts/field_training/command"]('{"action": "correct_turn", "total": 3}')
+    pub.subscribed["breakfast/field_training/command"]('{"action": "correct_turn", "total": 3}')
 
 
 def test_next_ends_a_turn_without_a_dart_as_misses():
@@ -245,4 +245,4 @@ def test_next_in_the_last_turn_takes_only_the_darts_that_are_left():
 
 def test_the_number_of_darts_is_published_for_the_display():
     game = new_game(darts=6)
-    assert game.client.last("autodarts/field_training/darts") == "6"
+    assert game.client.last("breakfast/field_training/darts") == "6"

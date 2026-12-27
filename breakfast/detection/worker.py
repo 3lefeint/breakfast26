@@ -1,5 +1,5 @@
-"""The detection process. Reads the cameras, follows the board and sends state messages (the shape of the board manager's
-`state` messages) through a queue to Breakfast. It also serves a small diagnostics page (live pictures with the board model,
+"""The detection process. Reads the cameras, follows the board and sends state messages (`state_message`)
+through a queue to Breakfast. It also serves a small diagnostics page (live pictures with the board model,
 the last events, buttons for the baseline and the automatic calibration) and keeps the pictures of every event for later analysis.
 
 Two board models: `model` is the calibration, for the pictures as the cameras give them; `detect` is the one the darts are looked for

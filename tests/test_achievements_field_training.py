@@ -23,7 +23,7 @@ def _ids(db, player="ana"):
 
 def run(db, field, darts, pattern, player="ana"):
     """A run in which every turn throws `pattern`; a last turn takes what is left."""
-    game = FieldTrainingGame(player, FakeMqttClient(), "autodarts", field, darts=darts, stats_db=db)
+    game = FieldTrainingGame(player, FakeMqttClient(), "breakfast", field, darts=darts, stats_db=db)
     game.announce_start()
     while game.state == "playing":
         play(game, *pattern)
@@ -59,7 +59,7 @@ class TestBullDrill:
 
     def test_a_run_that_is_only_practice_does_not_count(self, db, engine):
         bull_run(db, (BULL, BULL, BULL), darts=9)
-        game = FieldTrainingGame("ana", FakeMqttClient(), "autodarts", 25, darts=50, stats_db=db)
+        game = FieldTrainingGame("ana", FakeMqttClient(), "breakfast", 25, darts=50, stats_db=db)
         play(game, BULL, BULL, BULL)
         game.finish_early()
         assert "bull_drill" not in _ids(db)
@@ -96,7 +96,7 @@ class TestTripleThreat:
         assert "triple_threat" not in _ids(db)
 
     def test_a_dart_corrected_by_tapping_counts_with_its_field(self, db, engine):
-        game = FieldTrainingGame("ana", FakeMqttClient(), "autodarts", 19, darts=3, stats_db=db)
+        game = FieldTrainingGame("ana", FakeMqttClient(), "breakfast", 19, darts=3, stats_db=db)
         game.on_board_state(3, [hit(19, 3), hit(19, 3), MISS])
         game.correct_current_dart(2, "T19")
         game.on_board_state(0, [])

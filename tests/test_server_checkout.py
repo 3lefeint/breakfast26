@@ -13,9 +13,9 @@ from tests.test_target_battle import FakeMqttPub
 @pytest.fixture
 def client(tmp_path):
     db = StatsDB(str(tmp_path / "s.db"))
-    co = CheckoutTrainingController(FakeMqttPub(), "autodarts", stats_db=db, on_change=server.push)
-    elim = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
-    bb = BlackBeltController(FakeMqttPub(), "autodarts", stats_db=db)
+    co = CheckoutTrainingController(FakeMqttPub(), "breakfast", stats_db=db, on_change=server.push)
+    elim = EliminationController(FakeMqttPub(), "breakfast", stats_db=db)
+    bb = BlackBeltController(FakeMqttPub(), "breakfast", stats_db=db)
     server.wire(None, elim, stats_tracker=StatsTracker(db), co_ctrl=co, bb_ctrl=bb)
     yield TestClient(server.app), co, elim, bb, db
     server.wire(None, None)

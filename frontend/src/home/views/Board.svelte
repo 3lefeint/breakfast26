@@ -1,8 +1,7 @@
 <script>
   import { t } from '../../lib/i18n.js';
-  // The board page: what the own dart detection sees. Live pictures of the cameras with the board model drawn in, the state of the
-  // board, the last events, and the buttons for a new empty-board picture and the automatic calibration. Without the own detection
-  // (the board manager of Autodarts is the source) there is nothing to show here.
+  // The board page: what the dart detection sees. Live pictures of the cameras with the board model drawn in, the state of the
+  // board, the last events, and the buttons for a new empty-board picture and the automatic calibration.
   import { onMount } from 'svelte';
   import { apiJson } from '../../lib/api.js';
   import { confirmDialog, alertDialog } from '../../lib/confirm.js';
@@ -78,7 +77,7 @@
 {#if !status}
   <div class="section muted">{t('Waiting for the camera images…')}</div>
 {:else if !status.enabled}
-  <div class="section muted">{t('The dart detection is off. Switch it on with [cameras] enabled = true in config.toml.')}</div>
+  <div class="section muted">{t('The page of the dart detection is switched off ([cameras] diag_port = 0 in config.toml).')}</div>
 {:else if !status.reachable}
   <div class="section warn">{(NOT_RUNNING[status.status] ?? (() => t('The dart detection is not reachable.')))()}</div>
 {:else if status.setup}

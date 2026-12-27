@@ -37,12 +37,12 @@ class TestPrepare:
         frozen.prepare()
         assert os.environ["PATH"].startswith(str(install / "_internal" / "ffmpeg") + os.pathsep)
 
-    def test_the_first_config_has_no_account_so_only_the_web_ui_starts(self, install):
+    def test_the_first_config_starts_with_the_defaults(self, install):
         import tomllib
         frozen.prepare()
         with open(install / "data" / "config.toml", "rb") as f:
             cfg = tomllib.load(f)
-        assert cfg["direct"] == {"email": "", "password": "", "board_id": ""}
+        assert cfg == {"mode": "direct", "web": {"port": 8080}, "audio": {"dir": "sounds"}}
 
 
 def test_configured_port(tmp_path):

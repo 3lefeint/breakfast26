@@ -75,7 +75,7 @@ class FakeMqttPub:
 
 
 def make_controller(on_change=None):
-    return EliminationController(FakeMqttPub(), "autodarts", on_change=on_change)
+    return EliminationController(FakeMqttPub(), "breakfast", on_change=on_change)
 
 
 def test_game_is_assigned_before_on_change_fires():
@@ -98,7 +98,7 @@ class TestWithoutMqtt:
     all — MqttPublisher's no-op stand-in, not a hand-rolled test fake."""
 
     def test_full_game_runs_against_null_mqtt_publisher(self):
-        ctrl = EliminationController(NullMqttPublisher(), "autodarts")
+        ctrl = EliminationController(NullMqttPublisher(), "breakfast")
 
         ctrl.start(["alice", "bob"], 1)
         assert ctrl.active
@@ -113,7 +113,7 @@ class TestWithoutMqtt:
         assert ctrl.game.winner == "alice"
 
     def test_stop_does_not_raise(self):
-        ctrl = EliminationController(NullMqttPublisher(), "autodarts")
+        ctrl = EliminationController(NullMqttPublisher(), "breakfast")
         ctrl.start(["alice", "bob"], 3)
         ctrl.stop()
         assert ctrl.game is None
@@ -138,7 +138,7 @@ def test_announce_start_delays_opening_calls_past_the_redirect_window(monkeypatc
     monkeypatch.setattr(elimination.threading, "Timer", FakeTimer)
     audio = FakeAudio()
 
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts", audio=audio)
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast", audio=audio)
     game.announce_start()
 
     assert audio.played == [], "opening calls must not fire synchronously"
@@ -153,7 +153,7 @@ def test_announce_start_delays_opening_calls_past_the_redirect_window(monkeypatc
 def test_elimination_order_tracked_and_win_recorded():
     db = StatsDB(":memory:")
     game = EliminationGame(
-        ["alice", "bob", "carol"], 1, FakeMqttClient(), "autodarts",
+        ["alice", "bob", "carol"], 1, FakeMqttClient(), "breakfast",
         stats_db=db,
     )
 
@@ -176,7 +176,7 @@ def test_elimination_order_tracked_and_win_recorded():
 def test_on_board_state_pushes_immediately_per_dart():
     calls = []
     game = EliminationGame(
-        ["alice", "bob"], 3, FakeMqttClient(), "autodarts",
+        ["alice", "bob"], 3, FakeMqttClient(), "breakfast",
         on_change=lambda: calls.append(1),
     )
 
@@ -188,7 +188,7 @@ def test_on_board_state_pushes_immediately_per_dart():
 
 
 def test_current_darts_reset_once_darts_are_pulled():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     t20 = {"segment": {"number": 20, "multiplier": 3}}
     game.on_board_state(1, [t20])
@@ -204,7 +204,7 @@ def test_current_darts_reset_once_darts_are_pulled():
 
 
 def test_snapshot_turn_order_rotates_current_first_and_hides_eliminated():
-    game = EliminationGame(["alice", "bob", "carol"], 1, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob", "carol"], 1, FakeMqttClient(), "breakfast")
 
     game._apply_turn(game.current_player, 10, silent=True)  # alice passes (freipass)
     game._apply_turn(game.current_player, 5, silent=True)   # bob fails -> eliminated
@@ -221,7 +221,7 @@ def test_snapshot_turn_order_rotates_current_first_and_hides_eliminated():
 
 
 def test_snapshot_eliminated_lists_first_out_first():
-    game = EliminationGame(["alice", "bob", "carol", "dave", "eve"], 1, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob", "carol", "dave", "eve"], 1, FakeMqttClient(), "breakfast")
 
     game._apply_turn(game.current_player, 10, silent=True)  # alice passes (freipass)
     game._apply_turn(game.current_player, 5, silent=True)   # bob fails -> out
@@ -234,7 +234,7 @@ def test_snapshot_eliminated_lists_first_out_first():
 
 
 def test_snapshot_eliminated_empty_at_start():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
     assert game.snapshot()["eliminated"] == []
 
 
@@ -250,7 +250,7 @@ def testparse_field():
 def test_correct_current_dart_affects_final_score():
     # A correction must change what actually gets scored at
     # turn-end, not just the display list.
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(1, [_throw(20, 3)])                    # D1 = T20 = 60
     game.on_board_state(2, [_throw(20, 3), _throw(20, 3)])     # D2 = T20 = 60
@@ -266,7 +266,7 @@ def test_correct_current_dart_survives_next_board_event():
     # Core complication: on_board_state() rebuilds _current_darts
     # from scratch on every board event — a correction must be re-asserted
     # on top, or the next dart landing silently reverts it.
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(1, [_throw(20, 3)])  # D1 = T20 = 60
     game.correct_current_dart(0, "S1")       # correct D1 to S1 = 1
@@ -279,7 +279,7 @@ def test_correct_current_dart_survives_next_board_event():
 
 
 def test_a_dart_the_board_missed_can_be_entered_by_hand():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(1, [_throw(20, 3)])        # D1 = T20, the next dart is not detected
     game.correct_current_dart(1, "S5")             # D2 entered by hand
@@ -291,7 +291,7 @@ def test_a_dart_the_board_missed_can_be_entered_by_hand():
 
 
 def test_the_darts_of_the_turn_before_do_not_come_back_when_a_dart_is_corrected():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(3, [_throw(20, 1)] * 3)    # alice: 20, 20, 20
     game.on_board_state(0, [])                     # pulled, bob is up
@@ -305,7 +305,7 @@ def test_the_darts_of_the_turn_before_do_not_come_back_when_a_dart_is_corrected(
 
 
 def test_next_ends_a_turn_without_a_detected_dart_as_misses():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     assert game.next_turn() is True
     assert game.current_player == "bob"
@@ -313,7 +313,7 @@ def test_next_ends_a_turn_without_a_detected_dart_as_misses():
 
 
 def test_next_ends_a_turn_with_darts_entered_by_hand():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.correct_current_dart(0, "T20")
     game.correct_current_dart(1, "S5")
@@ -323,7 +323,7 @@ def test_next_ends_a_turn_with_darts_entered_by_hand():
 
 
 def test_next_while_darts_are_still_on_the_board_ignores_the_board_until_they_are_pulled():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(2, [_throw(20, 1), _throw(20, 1)])
     game.next_turn()
@@ -336,7 +336,7 @@ def test_next_while_darts_are_still_on_the_board_ignores_the_board_until_they_ar
 
 
 def test_next_does_nothing_when_the_game_is_not_playing():
-    game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast")
     game._apply_turn(game.current_player, 10, silent=True)
     game._apply_turn(game.current_player, 0, silent=True)
     assert game.state == "finished"
@@ -344,7 +344,7 @@ def test_next_does_nothing_when_the_game_is_not_playing():
 
 
 def test_a_dart_entered_by_hand_is_not_replaced_by_the_next_detected_dart():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(1, [_throw(20, 3)])
     game.correct_current_dart(1, "S5")             # entered by hand
@@ -358,7 +358,7 @@ def test_a_dart_entered_by_hand_is_not_replaced_by_the_next_detected_dart():
 
 
 def test_darts_before_an_entered_dart_become_misses():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(1, [_throw(20, 3)])
     game.correct_current_dart(2, "D10")            # D2 empty: a miss
@@ -366,7 +366,7 @@ def test_darts_before_an_entered_dart_become_misses():
 
 
 def test_a_dart_entered_by_hand_can_be_corrected_again():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(1, [_throw(20, 3)])
     game.correct_current_dart(1, "S5")
@@ -377,7 +377,7 @@ def test_a_dart_entered_by_hand_can_be_corrected_again():
 
 
 def test_nothing_changes_for_the_board_events_without_a_dart_entered_by_hand():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(1, [_throw(20, 3)])
     game.on_board_state(2, [_throw(20, 3), _throw(5, 1)])
@@ -386,7 +386,7 @@ def test_nothing_changes_for_the_board_events_without_a_dart_entered_by_hand():
 
 
 def test_correct_current_dart_noop_when_not_playing():
-    game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast")
     game._apply_turn(game.current_player, 10, silent=True)  # alice passes (freipass)
     game._apply_turn(game.current_player, 0, silent=True)   # bob fails -> alice wins
 
@@ -396,7 +396,7 @@ def test_correct_current_dart_noop_when_not_playing():
 
 
 def test_dart_overrides_reset_between_turns():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(1, [_throw(20, 3)])
     game.correct_current_dart(0, "S1")  # correct alice's D1
@@ -414,7 +414,7 @@ class TestAudioOrderCR007:
 
     def test_preview_plays_life_lost_without_the_name_when_not_fatal(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast", audio=audio)
         game.freipass = False
         game.target = 100
         game._current_darts = [10, 10, 10]  # score 30, fails, still has lives left
@@ -425,7 +425,7 @@ class TestAudioOrderCR007:
 
     def test_preview_announces_name_then_eliminated_when_match_continues(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob", "carol"], 1, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob", "carol"], 1, FakeMqttClient(), "breakfast", audio=audio)
         game.freipass = False
         game.target = 100
         game._current_darts = [0, 0, 0]  # score 0, only life -> eliminated, 3 active -> not match over
@@ -438,7 +438,7 @@ class TestAudioOrderCR007:
 
     def test_preview_finishes_match_immediately_skipping_eliminated_cue(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast", audio=audio)
         game.freipass = False
         game.target = 100
         game._current_darts = [0, 0, 0]  # score 0, only life -> eliminated, 2 active -> match over
@@ -454,7 +454,7 @@ class TestAudioOrderCR007:
 
     def test_nice_threshold_is_double_the_target(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast", audio=audio)
         game.freipass = False
         game.target = 40
         game._current_darts = [30, 30, 20]  # score 80 == 2x target
@@ -467,7 +467,7 @@ class TestAudioOrderCR007:
         # Regresses the old >=100 rule: 110 would have triggered "nice" before,
         # but is below 2x this turn's target (120) under the new rule.
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast", audio=audio)
         game.freipass = False
         game.target = 60
         game._current_darts = [40, 40, 30]  # score 110, passes but < 2x target
@@ -478,7 +478,7 @@ class TestAudioOrderCR007:
 
     def test_apply_turn_fallback_plays_life_lost_without_the_name(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob", "carol"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob", "carol"], 3, FakeMqttClient(), "breakfast", audio=audio)
 
         game._apply_turn(game.current_player, 0)  # alice fails, still has lives left
 
@@ -486,7 +486,7 @@ class TestAudioOrderCR007:
 
     def test_apply_turn_fallback_announces_name_before_eliminated_when_not_match_over(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob", "carol"], 1, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob", "carol"], 1, FakeMqttClient(), "breakfast", audio=audio)
 
         game._apply_turn(game.current_player, 0)  # alice fails, only life, 3 active -> not match over
 
@@ -494,7 +494,7 @@ class TestAudioOrderCR007:
 
     def test_apply_turn_fallback_skips_eliminated_and_announces_winner_when_match_ends(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast", audio=audio)
 
         game._apply_turn(game.current_player, 0)  # alice fails, only life, 2 active -> bob wins
 
@@ -507,7 +507,7 @@ class TestAudioOrderCR007:
         # Full end-to-end path through on_board_state()/_publish_turn_preview(),
         # not just direct _apply_turn() calls.
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast", audio=audio)
 
         game.on_board_state(3, [_throw(20, 3)] * 3)  # alice: 180, passes via freipass
         game.on_board_state(0, [])                    # darts pulled -> advances to bob
@@ -529,7 +529,7 @@ class TestAudioOrderCR007:
 
     def test_next_player_announces_filler_target_and_target_plus_one_when_no_freipass(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob", "carol"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob", "carol"], 3, FakeMqttClient(), "breakfast", audio=audio)
         game.freipass = False
 
         game._apply_turn("alice", 50)  # passes, sets target=50, advances to bob (no freipass)
@@ -540,7 +540,7 @@ class TestAudioOrderCR007:
 
     def test_next_player_gets_freipass_instead_of_filler_target(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob", "carol"], 1, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob", "carol"], 1, FakeMqttClient(), "breakfast", audio=audio)
 
         game._apply_turn(game.current_player, 0)  # alice fails, only life -> eliminated, bob inherits freipass
 
@@ -552,7 +552,7 @@ class TestAudioOrderCR007:
         # turn — so a passing turn's score (already announced by the
         # preview) got announced a second time once darts were pulled.
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast", audio=audio)
         game.freipass = False
         game.target = 40
 
@@ -568,11 +568,11 @@ class TestUndo:
     walk back further, including reopening an already-finished match."""
 
     def test_returns_false_when_nothing_to_undo(self):
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
         assert game.undo() is False
 
     def test_reverts_a_normal_turn(self):
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
         game.on_board_state(3, [_throw(20, 3)] * 3)  # alice: 180, passes via freipass
         game.on_board_state(0, [])                    # pull -> target=180, advances to bob
 
@@ -585,7 +585,7 @@ class TestUndo:
         assert game.current_player == "alice"
 
     def test_is_repeatable_across_multiple_turns(self):
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
         game.on_board_state(3, [_throw(20, 1)] * 3)  # alice: 60, passes via freipass -> target=60
         game.on_board_state(0, [])
         game.on_board_state(3, [_throw(1, 1)] * 3)   # bob: 3, fails (3 <= 60) -> life_lost
@@ -610,7 +610,7 @@ class TestUndo:
         assert game.undo() is False  # nothing left
 
     def test_takes_back_the_last_dart_of_the_turn_in_progress(self):
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
         game.on_board_state(2, [_throw(20, 1), _throw(5, 1)])
         assert game.undo() is True
         assert game.snapshot()["current_darts"] == [20] and game.current_player == "alice"
@@ -622,7 +622,7 @@ class TestUndo:
 
     def test_the_third_dart_announces_its_outcome_again_after_it_was_taken_back(self):
         client = FakeMqttClient()
-        game = EliminationGame(["alice", "bob"], 3, client, "autodarts")
+        game = EliminationGame(["alice", "bob"], 3, client, "breakfast")
         game.on_board_state(3, [_throw(20, 1)] * 3)
         game.on_board_state(0, [])                                # alice 60, bob is up
         game.on_board_state(3, [_throw(1, 1)] * 3)                # bob fails: life lost, announced at the third dart
@@ -635,7 +635,7 @@ class TestUndo:
         assert game._preview_fired
 
     def test_a_turn_taken_back_goes_on_without_its_last_dart(self):
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
         game.on_board_state(3, [_throw(20, 1), _throw(10, 1), _throw(5, 1)])
         game.on_board_state(0, [])
         assert game.undo() is True
@@ -646,7 +646,7 @@ class TestUndo:
         assert game.current_player == "bob" and game.target == 31
 
     def test_a_dart_that_ended_the_match_taken_back_opens_the_match_again(self):
-        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast")
         game.on_board_state(3, [_throw(20, 1)] * 3)
         game.on_board_state(0, [])
         game.on_board_state(3, [_throw(1, 1)] * 3)                # bob loses his last life: alice wins
@@ -656,7 +656,7 @@ class TestUndo:
         assert game.snapshot()["current_darts"] == [1, 1]
 
     def test_a_bots_turn_is_taken_back_as_a_whole(self):
-        game = EliminationGame(["alice", "bot"], 3, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["alice", "bot"], 3, FakeMqttClient(), "breakfast")
         game.bot_players = {"bot"}
         game.on_board_state(3, [_throw(20, 1)] * 3)
         game.on_board_state(0, [])
@@ -667,7 +667,7 @@ class TestUndo:
 
     def test_is_silent(self):
         audio = FakeAudio()
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast", audio=audio)
         game.on_board_state(3, [_throw(20, 1)] * 3)
         game.on_board_state(0, [])
         audio.played = []
@@ -678,7 +678,7 @@ class TestUndo:
 
     def test_removes_the_recorded_elimination_turn(self):
         db = StatsDB(":memory:")
-        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts", stats_db=db)
+        game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast", stats_db=db)
         game.on_board_state(3, [_throw(20, 1)] * 3)
         game.on_board_state(0, [])
 
@@ -698,7 +698,7 @@ class TestUndo:
 
     def test_reopens_a_match_finished_via_the_instant_preview_path(self):
         db = StatsDB(":memory:")
-        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts", stats_db=db)
+        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast", stats_db=db)
         game.on_board_state(3, [_throw(20, 3)] * 3)  # alice: 180, passes via freipass
         game.on_board_state(0, [])                    # advances to bob
         game.on_board_state(3, [_throw(1, 1)] * 3)    # bob: 3, fails, only life -> instant match-over
@@ -737,7 +737,7 @@ class TestUndo:
 
     def test_reopens_a_match_finished_via_the_apply_turn_fallback_path(self):
         db = StatsDB(":memory:")
-        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts", stats_db=db)
+        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast", stats_db=db)
         game.on_board_state(3, [_throw(20, 3)] * 3)  # alice: 180, passes via freipass
         game.on_board_state(0, [])                    # advances to bob
 
@@ -781,7 +781,7 @@ class TestUnknownPlayerFallback:
 
     def test_match_start_falls_back_for_unrecorded_name(self):
         audio = FakeAudio(missing={"ghost"})
-        game = EliminationGame(["ghost", "bob"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["ghost", "bob"], 3, FakeMqttClient(), "breakfast", audio=audio)
 
         game._play_start_calls()
 
@@ -789,7 +789,7 @@ class TestUnknownPlayerFallback:
 
     def test_next_player_falls_back_for_unrecorded_name(self):
         audio = FakeAudio(missing={"ghost"})
-        game = EliminationGame(["alice", "ghost"], 3, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "ghost"], 3, FakeMqttClient(), "breakfast", audio=audio)
         game.freipass = False
 
         game._apply_turn("alice", 50)  # passes, advances to ghost (no freipass)
@@ -798,7 +798,7 @@ class TestUnknownPlayerFallback:
 
     def test_winner_announcement_falls_back_for_unrecorded_name(self):
         audio = FakeAudio(missing={"ghost"})
-        game = EliminationGame(["alice", "ghost"], 1, FakeMqttClient(), "autodarts", audio=audio)
+        game = EliminationGame(["alice", "ghost"], 1, FakeMqttClient(), "breakfast", audio=audio)
 
         game._apply_turn(game.current_player, 0)  # alice fails, only life -> ghost wins
 
@@ -817,7 +817,7 @@ class TestRecordedTurnDetails:
 
     def _game(self, lives=3):
         db = StatsDB(":memory:")
-        return db, EliminationGame(["alice", "bob"], lives, FakeMqttClient(), "autodarts", stats_db=db)
+        return db, EliminationGame(["alice", "bob"], lives, FakeMqttClient(), "breakfast", stats_db=db)
 
     def test_a_passing_freipass_turn_and_a_failing_turn(self):
         db, game = self._game()
@@ -841,7 +841,7 @@ class TestRecordedTurnDetails:
 
     def test_a_turn_after_an_elimination_is_a_freipass(self):
         db = StatsDB(":memory:")
-        game = EliminationGame(["a", "b", "c"], 1, FakeMqttClient(), "autodarts", stats_db=db)
+        game = EliminationGame(["a", "b", "c"], 1, FakeMqttClient(), "breakfast", stats_db=db)
         game.on_board_state(3, [_throw(20, 3)] * 3)    # a: 180, freipass
         game.on_board_state(0, [])
         game.on_board_state(3, [_throw(1, 1)] * 3)     # b: 3 against 180, only life gone
@@ -863,7 +863,7 @@ class TestRecordedTurnDetails:
         assert (row["score"], row["passed"]) == (12, 1)
 
     def test_without_a_stats_db_nothing_is_recorded_and_nothing_breaks(self):
-        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["alice", "bob"], 1, FakeMqttClient(), "breakfast")
         game.on_board_state(3, [_throw(20, 3)] * 3)
         game.on_board_state(0, [])
         game.on_board_state(3, [_throw(1, 1)] * 3)
@@ -875,7 +875,7 @@ class TestCorrectLastDart:
     """A dart of the last turn can be corrected, also when that turn ended the match (#43)."""
 
     def _game(self, **kw):
-        game = EliminationGame(["ben", "anna"], 1, FakeMqttClient(), "autodarts", **kw)
+        game = EliminationGame(["ben", "anna"], 1, FakeMqttClient(), "breakfast", **kw)
         game.on_board_state(1, [_throw(13, 3)])      # ben: 39 via the freipass
         game.on_board_state(0, [])
         return game
@@ -932,7 +932,7 @@ class TestCorrectLastDart:
     def test_the_replay_makes_no_calls_and_no_events(self):
         audio = FakeAudio()
         client = FakeMqttClient()
-        game = EliminationGame(["ben", "anna"], 1, client, "autodarts", audio=audio)
+        game = EliminationGame(["ben", "anna"], 1, client, "breakfast", audio=audio)
         game.on_board_state(1, [_throw(13, 3)])
         game.on_board_state(0, [])
         self._misread_third_dart(game)
@@ -968,7 +968,7 @@ class TestCorrectLastDart:
         assert game._current_darts == [60]
 
     def test_a_turn_that_ended_normally_can_be_corrected_before_the_next_one_begins(self):
-        game = EliminationGame(["ben", "anna", "carl"], 3, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["ben", "anna", "carl"], 3, FakeMqttClient(), "breakfast")
         game.on_board_state(3, [_throw(20, 1)] * 3)                              # ben: 60
         game.on_board_state(0, [])
         game.on_board_state(3, [_throw(20, 1), _throw(20, 1), _throw(1, 1)])     # anna: 41, a life lost
@@ -980,7 +980,7 @@ class TestCorrectLastDart:
         assert game.lives["anna"] == 3 and game.target == 100 and game.current_player == "carl"
 
     def test_nothing_to_correct_before_a_turn_or_once_the_next_one_has_begun(self):
-        game = EliminationGame(["ben", "anna", "carl"], 3, FakeMqttClient(), "autodarts")
+        game = EliminationGame(["ben", "anna", "carl"], 3, FakeMqttClient(), "breakfast")
         assert game.correct_last_dart(0, "S20") is False
         game.on_board_state(1, [_throw(20, 1)])
         game.on_board_state(0, [])
@@ -1005,7 +1005,7 @@ class TestCorrectLastDart:
 
 
 def test_a_dart_entered_by_hand_never_makes_a_fourth_dart():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.correct_current_dart(0, "S4")             # tapped before the board saw a dart
     game.on_board_state(3, [_throw(20, 1), _throw(19, 1), _throw(18, 1)])
@@ -1016,7 +1016,7 @@ def test_a_dart_entered_by_hand_never_makes_a_fourth_dart():
 
 
 def test_a_dart_entered_by_hand_still_fits_when_the_turn_has_room():
-    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "autodarts")
+    game = EliminationGame(["alice", "bob"], 3, FakeMqttClient(), "breakfast")
 
     game.on_board_state(2, [_throw(20, 1), _throw(19, 1)])
     game.correct_current_dart(2, "S5")             # the third one, not seen by the board

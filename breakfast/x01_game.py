@@ -10,10 +10,9 @@ Before the first leg the order is decided by a bull-off (everybody throws one da
 first, the others follow by distance, players tied throw again) or by lot. The first thrower of the following legs
 moves one place on in that order.
 
-The game does not write to the statistics itself. It tells the rest of the program what happens in the same events
-an Autodarts match produces (`match-started`, `dartN-thrown`, `busted`, `game-won`, `match-won`, `darts-pulled`,
-`game-started`), through `emit`, so the screens, the caller, the MQTT output and the statistics treat a match played
-here like any other X01 match. Going back (undo, a corrected dart) is told with `x01-resync`.
+The game does not write to the statistics itself. It tells the rest of the program what happens as events
+(`match-started`, `dartN-thrown`, `busted`, `game-won`, `match-won`, `darts-pulled`,
+`game-started`), through `emit`, so the screens, the caller, the MQTT output and the statistics need not know the game itself. Going back (undo, a corrected dart) is told with `x01-resync`.
 
 The turn in progress is worked out afresh from its darts whenever one lands or is corrected, starting from the
 state at the start of the turn.
@@ -98,7 +97,7 @@ class X01Game(TurnGame):
                  audio=None, on_change=None, stats_db=None, rng=None, match_id=None, start_delay=None,
                  tournament_id=None, on_end=None, max_rounds=None, bots=None, keep_order=False, online=None,
                  local_players=None):
-        """*emit*: where the events of the match go (the same function the events of an Autodarts match go to).
+        """*emit*: where the events of the match go (the function that tells the rest of the program).
         *stats_db* only says that statistics are kept, so that undo takes a stored turn out again.
         *tournament_id*: the tournament this match belongs to, stored with the match. *on_end*: called with the
         winner when the match is won, and with None when an undo or a correction opens it again.

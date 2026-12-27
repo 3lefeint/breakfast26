@@ -26,8 +26,8 @@ def client(tmp_path):
         tracker.process(data)
 
     x01 = X01Controller(emit, stats_db=db, on_change=server.push)
-    elim = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
-    killer = KillerController(FakeMqttPub(), "autodarts", stats_db=db)
+    elim = EliminationController(FakeMqttPub(), "breakfast", stats_db=db)
+    killer = KillerController(FakeMqttPub(), "breakfast", stats_db=db)
     server.wire(state, elim, stats_tracker=tracker, killer_ctrl=killer, x01_ctrl=x01)
     yield TestClient(server.app), x01, elim, killer, state, db
     server.wire(None, None)
@@ -141,20 +141,6 @@ def test_two_darts_entered_by_hand_and_a_real_one_are_numbered_by_their_place_in
     state.board_darts.update([{"segment": {"name": "T5", "number": 5, "multiplier": 3}, "coords": {"x": 0.1, "y": 0.2}}])
     shown = server._build_payload()["board_view"]
     assert [(d["n"], d["field"]) for d in shown] == [(1, "S20"), (2, "S1"), (3, "T5")]
-
-
-def test_a_match_played_in_autodarts_shows_all_the_darts_of_its_turn(client):
-    c, x01, elim, killer, state, db = client
-    state.board_darts.set_connected(True)
-    state.board_darts.update([{"segment": {"name": "T5", "number": 5, "multiplier": 3}, "coords": {"x": 0.1, "y": 0.2}}])
-    state.cloud_darts = [{"n": 1, "field": "S20", "points": 20, "x": 0.0, "y": 0.5},
-                         {"n": 2, "field": "S1", "points": 1, "x": 0.1, "y": 0.5},
-                         {"n": 3, "field": "T5", "points": 15, "x": 0.1, "y": 0.2}]
-    assert [d["n"] for d in server._build_payload()["board_view"]] == [1, 2, 3]
-    state.cloud_darts = []                                  # the darts were pulled
-    assert server._build_payload()["board_view"] == []
-    state.cloud_darts = None                                # no such match: the board stream decides again
-    assert [d["field"] for d in server._build_payload()["board_view"]] == ["T5"]
 
 
 def test_a_dart_other_than_1_to_3_is_refused(client):

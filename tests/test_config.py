@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import tomli_w
 
-from breakfast.config import load, write, apply_runtime, merge
+from breakfast.config import load, write, apply_runtime, merge, migrate
 
 
 class TestConfigLoad:
@@ -77,44 +77,6 @@ class TestConfigWrite:
         assert "host" not in result.get("mqtt", {})
 
 
-class TestMergeBoardWsUrl:
-    def test_defaults_to_localhost(self):
-        args = SimpleNamespace(mode="direct", board_ws_url=None)
-        merge(args, {})
-        assert args.board_ws_url == "ws://localhost:3180/api/events"
-
-    def test_config_file_value_used(self):
-        args = SimpleNamespace(mode="direct", board_ws_url=None)
-        cfg = {"direct": {"board_ws_url": "ws://autodarts:3180/api/events"}}
-        merge(args, cfg)
-        assert args.board_ws_url == "ws://autodarts:3180/api/events"
-
-    def test_cli_value_wins_over_config_file(self):
-        args = SimpleNamespace(mode="direct", board_ws_url="ws://cli-override:3180/api/events")
-        cfg = {"direct": {"board_ws_url": "ws://autodarts:3180/api/events"}}
-        merge(args, cfg)
-        assert args.board_ws_url == "ws://cli-override:3180/api/events"
-
-
-class TestMergeBoardManagerUrl:
-    def test_defaults_to_none(self):
-        args = SimpleNamespace(mode="direct", board_manager_url=None)
-        merge(args, {})
-        assert args.board_manager_url is None
-
-    def test_config_file_value_used(self):
-        args = SimpleNamespace(mode="direct", board_manager_url=None)
-        cfg = {"direct": {"board_manager_url": "https://dart-machine.example.com/"}}
-        merge(args, cfg)
-        assert args.board_manager_url == "https://dart-machine.example.com/"
-
-    def test_cli_value_wins_over_config_file(self):
-        args = SimpleNamespace(mode="direct", board_manager_url="https://cli-override.example.com/")
-        cfg = {"direct": {"board_manager_url": "https://dart-machine.example.com/"}}
-        merge(args, cfg)
-        assert args.board_manager_url == "https://cli-override.example.com/"
-
-
 class TestApplyRuntime:
     def test_apply_runtime_sets_log_level(self):
         original = logging.root.level
@@ -131,3 +93,45 @@ class TestApplyRuntime:
             # should not raise, just silently ignore
         finally:
             logging.root.setLevel(original)
+
+
+class TestMigrate:
+    OLD = {"mode": "direct",
+           "direct": {"email": "a@example.com", "password": "x", "board_id": "b", "board_ws_url": "ws://h:3180/api/events", "record": "r.jsonl"},
+           "mqtt": {"host": "broker", "base_topic": "autodarts"}, "cameras": {"enabled": False, "ports": ["1.1", "1.2", "1.3"]}}
+
+    def _write(self, tmp_path, cfg):
+        path = tmp_path / "config.toml"
+        path.write_bytes(tomli_w.dumps(cfg).encode())
+        return path
+
+    def test_the_old_settings_go_and_the_rest_stays(self, tmp_path):
+        path = self._write(tmp_path, self.OLD)
+        backup = migrate(path)
+        assert load(path) == {"mode": "direct", "direct": {"record": "r.jsonl"}, "mqtt": {"host": "broker"},
+                              "cameras": {"ports": ["1.1", "1.2", "1.3"]}}
+        assert backup.name == "config.toml.bak" and load(backup) == self.OLD
+
+    def test_it_happens_once_so_a_base_topic_set_later_stays(self, tmp_path):
+        path = self._write(tmp_path, self.OLD)
+        migrate(path)
+        write(path, {"mqtt": {"base_topic": "autodarts"}})
+        assert migrate(path) is None
+        assert load(path)["mqtt"]["base_topic"] == "autodarts"
+
+    def test_a_base_topic_of_ones_own_is_kept(self, tmp_path):
+        path = self._write(tmp_path, {**self.OLD, "mqtt": {"base_topic": "darts/home"}})
+        migrate(path)
+        assert load(path)["mqtt"]["base_topic"] == "darts/home"
+
+    def test_a_file_without_old_settings_is_not_touched(self, tmp_path):
+        path = tmp_path / "config.toml"
+        path.write_text("# mine\n[web]\nport = 8080\n")
+        assert migrate(path) is None
+        assert path.read_text().startswith("# mine") and not (tmp_path / "config.toml.bak").exists()
+        assert migrate(tmp_path / "none.toml") is None
+
+    def test_the_new_default_base_topic(self):
+        args = SimpleNamespace(mode="direct")
+        merge(args, {})
+        assert args.mqtt_base_topic == "breakfast"

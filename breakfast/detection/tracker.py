@@ -99,7 +99,7 @@ class Event:
     kind: str                       # "dart", "takeout", "unclear", "empty", "baseline"
     t: float
     count: int                      # darts on the board after the event
-    throw: dict | None = None       # the dart as the board manager reports it
+    throw: dict | None = None       # the dart as Breakfast stores it
     info: dict = field(default_factory=dict)
     before: dict | None = None      # pictures (camera -> BGR), for the log of events
     after: dict | None = None

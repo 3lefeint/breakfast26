@@ -60,7 +60,7 @@ def relay_url(tmp_path_factory):
 
 def _site(players):
     db = StatsDB(":memory:")
-    ctrl = EliminationController(NullMqttPublisher(), "autodarts", stats_db=db)
+    ctrl = EliminationController(NullMqttPublisher(), "breakfast", stats_db=db)
     return SimpleNamespace(db=db, ctrl=ctrl, session=OnlineSession(ctrl), players=players)
 
 
@@ -335,7 +335,7 @@ def _x01_site(players):
         state.update(data)
         tracker.process(data)
 
-    elim = EliminationController(NullMqttPublisher(), "autodarts", stats_db=db)
+    elim = EliminationController(NullMqttPublisher(), "breakfast", stats_db=db)
     x01 = X01Controller(emit, stats_db=db)
     x01.tracker = tracker
     return SimpleNamespace(db=db, ctrl=x01, session=OnlineSession(elim, x01=x01), players=players)

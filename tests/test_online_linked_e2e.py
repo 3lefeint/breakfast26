@@ -78,7 +78,7 @@ def _location(tmp_path, name, relay_url):
 
 
 def _session():
-    ctrl = EliminationController(NullMqttPublisher(), "autodarts", stats_db=StatsDB(":memory:"))
+    ctrl = EliminationController(NullMqttPublisher(), "breakfast", stats_db=StatsDB(":memory:"))
     return OnlineSession(ctrl)
 
 
