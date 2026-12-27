@@ -11,8 +11,8 @@ from tests.test_target_battle import FakeMqttPub
 @pytest.fixture
 def client(tmp_path):
     db = StatsDB(str(tmp_path / "s.db"))
-    killer = KillerController(FakeMqttPub(), "autodarts", stats_db=db)
-    elim = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
+    killer = KillerController(FakeMqttPub(), "breakfast", stats_db=db)
+    elim = EliminationController(FakeMqttPub(), "breakfast", stats_db=db)
     for ctrl in (killer, elim):
         ctrl.bots._spawn = lambda fn: None          # no bot plays during these tests
     db.upsert_player("ana")

@@ -1,6 +1,3 @@
-from unittest.mock import MagicMock
-
-from breakfast.autodarts_client import AutodartsCloudClient
 from breakfast.dartboard import field_centers
 from breakfast.elimination import EliminationGame
 from breakfast.turn_game import parse_field
@@ -43,7 +40,7 @@ class TestStoredPositions:
                        positions=[_pos(c["x"], c["y"])])
         assert _positions(db)[0]["corrected"] == 1
 
-    def test_a_dart_autodarts_did_not_detect_counts_as_corrected(self):
+    def test_a_dart_that_was_not_detected_counts_as_corrected(self):
         db = self._db()
         db.insert_turn("m1", "alice", 1, 1, 501, 20, False, False, [("S20", 20, 481)],
                        positions=[_pos(0.01, 0.8, entry="manual")])
@@ -144,48 +141,6 @@ class TestTrackerPositions:
         assert row["field"] == "T20" and row["corrected"] == 1
 
 
-class TestClientEmitsPositions:
-    def _run(self, monkeypatch, states):
-        import base64, json
-        payload = base64.urlsafe_b64encode(json.dumps({"sub": "u"}).encode()).rstrip(b"=").decode()
-        login = MagicMock(raise_for_status=lambda: None,
-                          json=lambda: {"access_token": f"h.{payload}.s", "refresh_token": "r", "expires_in": 900})
-        monkeypatch.setattr("breakfast.autodarts_client.requests.post", lambda *a, **kw: login)
-        monkeypatch.setattr("breakfast.autodarts_client.requests.get", lambda *a, **kw: MagicMock(json=lambda: {}))
-        events = []
-        client = AutodartsCloudClient(email="e", password="p", board_id="b", on_event=events.append)
-        for state in states:
-            client._process_x01(state)
-        return events
-
-    @staticmethod
-    def _state(throws, remaining, busted=False):
-        return {"variant": "X01", "players": [{"name": "Alice"}], "player": 0, "gameScores": [remaining],
-                "turns": [{"throws": throws, "points": sum(t["segment"]["number"] * t["segment"]["multiplier"] for t in throws),
-                           "busted": busted}],
-                "settings": {"baseScore": 501}, "winner": -1, "gameWinner": -1}
-
-    @staticmethod
-    def _throw(name, number, multiplier, x, y, entry="detected"):
-        return {"segment": {"name": name, "number": number, "multiplier": multiplier, "bed": "x"},
-                "coords": {"x": x, "y": y}, "entry": entry}
-
-    def test_a_dart_event_carries_the_position(self, monkeypatch):
-        events = self._run(monkeypatch, [self._state([self._throw("T20", 20, 3, 0.01, 0.6)], 441)])
-        game = events[0]["game"]
-        assert game["coords"] == {"x": 0.01, "y": 0.6} and game["entry"] == "detected"
-
-    def test_the_busted_event_carries_the_position_of_the_busting_dart(self, monkeypatch):
-        events = self._run(monkeypatch, [self._state([self._throw("T20", 20, 3, 0.0, 0.61)], 40, busted=True)])
-        game = events[0]["game"]
-        assert game["dartNumber"] == "1" and game["coords"] == {"x": 0.0, "y": 0.61}
-
-    def test_a_throw_without_coords_adds_nothing(self, monkeypatch):
-        throw = {"segment": {"name": "T20", "number": 20, "multiplier": 3, "bed": "x"}}
-        events = self._run(monkeypatch, [self._state([throw], 441)])
-        assert "coords" not in events[0]["game"]
-
-
 def _t(number, multiplier, x, y, name=None):
     seg = {"number": number, "multiplier": multiplier}
     if name:
@@ -196,7 +151,7 @@ def _t(number, multiplier, x, y, name=None):
 class TestEliminationPositions:
     def _game(self, lives=3):
         db = StatsDB(":memory:")
-        return db, EliminationGame(["alice", "bob"], lives, NullMqttPublisher().client, "autodarts", stats_db=db)
+        return db, EliminationGame(["alice", "bob"], lives, NullMqttPublisher().client, "breakfast", stats_db=db)
 
     def test_the_positions_of_a_turn_are_stored_with_it(self):
         db, game = self._game()

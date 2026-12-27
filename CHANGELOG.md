@@ -14,6 +14,12 @@
 - A paired installation offers the voice packs of its account and those shared with it, loads the chosen one, keeps it up to date and plays it without the internet.
 
 ### Changed
+- The dart detection from the board cameras is the source of the darts and always on; it is no longer experimental and has no switch.
+- Settings: the tabs are in a new order, the cameras have their own one, *Board Cameras*; Connections shows Breakfast Cloud first, then MQTT, whose fields appear only while it is enabled.
+- The default MQTT base topic is `breakfast` instead of `autodarts`, also for installations that had the old one set; the ESPHome and Home Assistant files in `ESPHome/` use it.
+- The names, ids and topics in `ESPHome/` say Breakfast: Home Assistant makes the entities anew, the LED display has to be flashed again (`autodarts-led` is now `breakfast-led`).
+- The Reset button of the TV views works with the dart detection.
+- The page of the dart detection takes a free port when 8770 is taken and `[cameras] diag_port` is not set.
 - Settings, Connections: one Breakfast Cloud section instead of Online Elimination, Location Online Settings and Breakfast Cloud; *Connect* registers the board and pairs it with the account in one go.
 - The name of a board and its links to other boards are managed in the portal of Breakfast Cloud; the board shows them.
 - An installation with an account no longer exchanges matches with the installations of the circle; shared scenes, achievement sounds and colors go on.
@@ -28,6 +34,9 @@
 - A voice pack has no names of players any more: a player is called with the spoken name of his account or a sound assigned to him, everybody else with `unknown_player`.
 
 ### Removed
+- The connection to Autodarts: the account and board manager settings, matches played there, its link and its status. The old settings are removed from `config.toml` at the first start, the file as it was is kept as `config.toml.bak`.
+- Start Board and Next Game (TV view, Stream Deck, REST), which only the board manager had.
+- The scripts that switched a board host between the dart detection and Autodarts.
 - Creating and accepting invitation codes, renaming and unlinking in the location settings.
 - The voice pack editor and the recording of voice packs in the settings; packs are made in the portal of Breakfast Cloud. Files that were recorded or generated stay and can still be chosen.
 - The private player names of the voice packs (`voicepack/<pack>.toml` next to `config.toml`) and their exchange in the circle of friends.

@@ -21,5 +21,3 @@ export function formatDateTime(iso) {
   }).replace(', ', ' ');
 }
 
-// The board manager's status when the board stopped (camera standby time): the raw one, or the one made from the event.
-export const isBoardStopped = (status) => status === 'Stopped' || status === 'Board Stopped';

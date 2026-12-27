@@ -12,9 +12,9 @@ from tests.test_target_battle import FakeMqttPub, hit, play
 @pytest.fixture
 def client(tmp_path):
     db = StatsDB(str(tmp_path / "s.db"))
-    ft = FieldTrainingController(FakeMqttPub(), "autodarts", stats_db=db, on_change=server.push)
-    tb = TargetBattleController(FakeMqttPub(), "autodarts", stats_db=db)
-    elim = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
+    ft = FieldTrainingController(FakeMqttPub(), "breakfast", stats_db=db, on_change=server.push)
+    tb = TargetBattleController(FakeMqttPub(), "breakfast", stats_db=db)
+    elim = EliminationController(FakeMqttPub(), "breakfast", stats_db=db)
     server.wire(None, elim, stats_tracker=StatsTracker(db), tb_ctrl=tb, ft_ctrl=ft)
     yield TestClient(server.app), ft, tb, elim
     server.wire(None, None)

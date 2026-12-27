@@ -27,7 +27,7 @@ class EliminationGame(TurnGame):
 
     def __init__(self, players, lives_count, client, base_topic, audio=None, on_change=None,
                  stats_db=None, match_id=None, online=None, local_players=None):
-        # Elimination has no externally-supplied match id like X01's Autodarts
+        # Elimination has no externally-supplied match id like X01's
         # event id, so the base mints its own to give stats.db a matches/turns key
         # (an online match gets the one the relay assigned).
         super().__init__(client, base_topic, audio=audio, on_change=on_change,

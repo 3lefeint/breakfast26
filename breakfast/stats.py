@@ -326,7 +326,7 @@ _FIELD_CENTERS = field_centers()
 
 
 def _is_corrected(field, x, y, entry) -> bool:
-    """A dart sits on the exact center of its field, or Autodarts says it was not
+    """A dart sits on the exact center of its field, or its entry says it was not
     detected, when it was set by a correction — its position is not where the dart landed.
     A dart tapped on the board (`placed`) has its position, to within the tap."""
     if entry not in (None, "", "detected", "placed"):
@@ -3916,7 +3916,7 @@ def _is_double_rem(rem) -> bool:
 
 def _checkout_exprs(p: str = "") -> tuple:
     """SQL expressions for checkout darts and checkout hits of a `turns` row, `p` being
-    a table alias prefix such as "t.". Like Autodarts, a checkout is counted per dart
+    a table alias prefix such as "t.". A checkout is counted per dart
     thrown at a score a double can finish, not per turn that started in checkout range.
     The remaining before each dart is remaining_before, dart1_rem and dart2_rem; a hit
     is the finishing dart of a turn that checked out."""
@@ -4093,8 +4093,8 @@ class StatsTracker:
             self._flush_turn()
 
         elif ev == "game-won":
-            # autodarts_client.py's _emit_dart_thrown() already emits the
-            # checkout dart itself before game-won/match-won, so self._buf
+            # the checkout dart itself is already emitted
+            # before game-won/match-won, so self._buf
             # is complete by this point — but the matching darts-pulled
             # that would normally trigger _flush_turn() only fires on the
             # *next* board-state poll, racing against a following

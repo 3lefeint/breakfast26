@@ -13,9 +13,9 @@ from tests.test_target_battle import FakeMqttPub
 
 def build(path):
     db = StatsDB(str(path))
-    killer = KillerController(FakeMqttPub(), "autodarts", stats_db=db, on_change=server.push)
-    elim = EliminationController(FakeMqttPub(), "autodarts", stats_db=db, on_change=server.push)
-    tb = TargetBattleController(FakeMqttPub(), "autodarts", stats_db=db)
+    killer = KillerController(FakeMqttPub(), "breakfast", stats_db=db, on_change=server.push)
+    elim = EliminationController(FakeMqttPub(), "breakfast", stats_db=db, on_change=server.push)
+    tb = TargetBattleController(FakeMqttPub(), "breakfast", stats_db=db)
     x01 = X01Controller(lambda event: None, stats_db=db, on_change=server.push)
     offers = ResumeOffers(db, {"X01": x01, "Elimination": elim, "Killer": killer})
     server.wire(None, elim, stats_tracker=StatsTracker(db), tb_ctrl=tb, killer_ctrl=killer, x01_ctrl=x01,

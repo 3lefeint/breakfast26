@@ -119,9 +119,8 @@ def _add_mqtt_args(parser):
 
 
 def _cameras_cfg(cfg):
-    """The `[cameras]` section when the dart detection of Breakfast is switched on, else None (the board manager is used)."""
-    section = cfg.get("cameras") or {}
-    return dict(section) if section.get("enabled") else None
+    """The `[cameras]` section, the settings of the dart detection."""
+    return dict(cfg.get("cameras") or {})
 
 
 def main():
@@ -141,6 +140,7 @@ def main():
     pre_args, _ = pre.parse_known_args()
 
     cfg_path = pre_args.config or "config.toml"
+    migrated = cfg_mod.migrate(cfg_path)
     cfg = cfg_mod.load(cfg_path)
 
     # ── Step 2: inject mode from config if not given on CLI ──────────────────
@@ -152,7 +152,7 @@ def main():
 
     # ── Step 3: full argument parse ──────────────────────────────────────────
     parser = argparse.ArgumentParser(
-        description="Breakfast — bridge Autodarts game events to MQTT and Web UI",
+        description="Breakfast — darts scoreboard, games and voice caller with its own dart detection",
     )
     parser.add_argument(
         "--config", default=None, metavar="FILE",
@@ -179,11 +179,8 @@ def main():
     # direct
     direct = sub.add_parser(
         "direct",
-        help="Connect directly to Autodarts cloud (no darts-caller required)",
+        help="Run Breakfast with the darts from the board cameras",
     )
-    direct.add_argument("--email",         default=None, help="Autodarts account email")
-    direct.add_argument("--password",      default=None, help="Autodarts account password")
-    direct.add_argument("--board-id",      default=None, help="Autodarts board ID")
     direct.add_argument("--record",        default=None)
     direct.add_argument("--audio-dir",     default=None, metavar="DIR")
     direct.add_argument("--audio-profile", default=None, metavar="NAME",
@@ -192,15 +189,6 @@ def main():
                         help="Disable voice calls (audio stays available for elimination); "
                              "fine-tuning via [caller] in config.toml")
     direct.add_argument("--web-port",      type=int, default=None, metavar="PORT")
-    direct.add_argument("--board-ws-url",  default=None, metavar="URL",
-                        help="Local Autodarts board WebSocket URL "
-                             "(default: ws://localhost:3180/api/events; "
-                             "override e.g. ws://host.docker.internal:3180/api/events "
-                             "or ws://autodarts:3180/api/events when containerized)")
-    direct.add_argument("--board-manager-url", default=None, metavar="URL",
-                        help="Override the Web UI's board-manager link "
-                             "(default: auto-resolved from the Autodarts cloud API; "
-                             "set this for a home-lab reverse-proxy domain)")
     _add_mqtt_args(direct)
 
     # replay
@@ -225,6 +213,8 @@ def main():
     # ── Step 5: configure logging ────────────────────────────────────────────
     _setup_logging(args.log_level, getattr(args, "log_file", None))
     _log_startup_banner()
+    if migrated:
+        log.info("Settings that no longer exist were removed from %s, the file as it was is %s", cfg_path, migrated)
     telemetry.start(cfg_path)
 
     # [caller] section is passed through as a dict; --no-caller overrides
@@ -240,15 +230,7 @@ def main():
 
     # ── Step 6: dispatch ─────────────────────────────────────────────────────
     if args.mode == "direct":
-        missing = [flag for flag, val in (("--email", args.email), ("--password", args.password),
-                                          ("--board-id", args.board_id)) if not val]
-        if missing:
-            log.warning("Autodarts account incomplete (%s missing): only the web UI starts. "
-                        "Enter it under Settings → Autodarts Source and restart.", ", ".join(missing))
         run_direct(
-            email=args.email,
-            password=args.password,
-            board_id=args.board_id,
             record_file=args.record,
             mqtt_enabled=mqtt_enabled,
             mqtt_host=args.mqtt_host,
@@ -264,8 +246,6 @@ def main():
             stats_timezone=args.stats_timezone,
             log_events=args.log_events,
             config_path=cfg_path,
-            board_ws_url=args.board_ws_url,
-            board_manager_url=args.board_manager_url,
             cameras_cfg=_cameras_cfg(cfg),
         )
     elif args.mode == "replay":

@@ -27,7 +27,7 @@ def client(tmp_path):
 
     x01 = X01Controller(emit, stats_db=db, on_change=server.push)
     tour = TournamentController(x01, stats_db=db, on_change=server.push, next_delay=0)
-    elim = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
+    elim = EliminationController(FakeMqttPub(), "breakfast", stats_db=db)
     server.wire(state, elim, stats_tracker=tracker, x01_ctrl=x01, tournament_ctrl=tour)
     yield TestClient(server.app), x01, tour, elim, db
     server.wire(None, None)

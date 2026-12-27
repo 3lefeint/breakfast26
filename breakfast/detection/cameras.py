@@ -71,7 +71,7 @@ class DeviceCamera:
         while not self._stop.is_set():
             cap = self._open()
             if not cap.isOpened():
-                reason = "in use" if devices.present(self.path) else "not found"     # a camera held by the board manager is there
+                reason = "in use" if devices.present(self.path) else "not found"     # a camera held by another program is there
                 if self.error != reason:                    # one line when it starts, not one per try
                     log.warning("camera %s: cannot open (%s), trying again every %.0f s", self.path, reason, RETRY_S)
                 self.error = reason

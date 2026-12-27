@@ -1,9 +1,12 @@
 """Load, merge, and persist configuration for Breakfast."""
 
 import logging
+import shutil
 import tomllib
 import tomli_w
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 _DEFAULT_PATH = Path("config.toml")
 
@@ -25,6 +28,32 @@ def load(path: str | Path | None = None) -> dict:
         return {}
     with open(p, "rb") as f:
         return tomllib.load(f)
+
+
+# Settings of the connection to Autodarts and the switch of the dart detection, both gone.
+_GONE = {"direct": ("email", "password", "board_id", "board_ws_url", "board_manager_url"), "cameras": ("enabled",)}
+_OLD_BASE_TOPIC = "autodarts"
+
+
+def migrate(path: str | Path | None = None) -> Path | None:
+    """Remove settings that no longer exist from the file, once: a file without them is left alone. The MQTT base topic of that time
+    goes with them, so the new default applies. The file as it was is kept next to it; its path is returned, None without a change."""
+    p = Path(path) if path else _DEFAULT_PATH
+    cfg = load(p)
+    updates = {section: {key: None for key in keys if key in cfg.get(section, {})} for section, keys in _GONE.items()}
+    updates = {section: keys for section, keys in updates.items() if keys}
+    if not updates:
+        return None
+    if cfg.get("mqtt", {}).get("base_topic") == _OLD_BASE_TOPIC:
+        updates["mqtt"] = {"base_topic": None}
+    backup = p.with_name(p.name + ".bak")
+    try:
+        shutil.copy2(p, backup)
+        write(p, updates)
+    except OSError as e:                 # a read-only file: the old keys do no harm
+        log.warning("The old settings could not be removed from %s: %s", p, e)
+        return None
+    return backup
 
 
 def merge(args, cfg: dict) -> None:
@@ -50,13 +79,6 @@ def merge(args, cfg: dict) -> None:
                 if v is not None:
                     setattr(args, attr, v)
                     return
-
-    # direct mode
-    _fill("email",         mode_cfg.get("email"))
-    _fill("password",      mode_cfg.get("password"))
-    _fill("board_id",      mode_cfg.get("board_id"))
-    _fill("board_ws_url",  mode_cfg.get("board_ws_url"))
-    _fill("board_manager_url", mode_cfg.get("board_manager_url"))
 
     # shared
     _fill("record",        record.get("file"), mode_cfg.get("record"))
@@ -138,7 +160,7 @@ def _apply_defaults(args) -> None:
     if getattr(args, "mqtt_port", None) is None:
         args.mqtt_port = 1883
     if getattr(args, "mqtt_base_topic", None) is None:
-        args.mqtt_base_topic = "autodarts"
+        args.mqtt_base_topic = "breakfast"
     if getattr(args, "speed", None) is None:
         args.speed = 1.0
     if getattr(args, "stats_db", None) is None:
@@ -149,5 +171,3 @@ def _apply_defaults(args) -> None:
         args.log_level = "INFO"
     if getattr(args, "log_events", None) is None:
         args.log_events = False
-    if getattr(args, "board_ws_url", None) is None:
-        args.board_ws_url = "ws://localhost:3180/api/events"

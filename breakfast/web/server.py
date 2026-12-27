@@ -87,7 +87,6 @@ _cloud_scenes = None
 _cloud_matches = None
 _cloud_names = None
 _cloud_packs = None
-_cloud_client = None
 _stats_tracker = None
 _stats_db = None
 _mqtt_pub = None
@@ -112,10 +111,9 @@ def read_build_info(path: Path = _BUILD_INFO_PATH) -> dict:
 _build_info: dict = read_build_info()
 _audio_engine = None
 _scene_engine = None
-_board_manager_url: str | None = None
 _streamdeck = None
 _web_port = 8080
-_detection_port: int | None = None      # port of the diagnostics server of the own dart detection (worker process), None when it is off
+_detection_port: int | None = None      # port of the diagnostics server of the dart detection (worker process), None when it is off
 _voicepack_status = {"running": False, "done": 0, "skipped": 0, "total": 0, "error": None}
 _dev_demo = None
 _elim_beat_hint = False   # `[web] elimination_beat_hint`, kept here because every push sends it
@@ -128,12 +126,12 @@ _audio_clients: set[WebSocket] = set()
 
 
 def wire(game_state, elim_ctrl,
-         cloud_client=None, stats_tracker=None, mqtt_pub=None, config_path=None,
-         audio_engine=None, board_manager_url: str | None = None, dev_demo=None,
+         stats_tracker=None, mqtt_pub=None, config_path=None,
+         audio_engine=None, dev_demo=None,
          tb_ctrl=None, killer_ctrl=None, ft_ctrl=None, bb_ctrl=None, co_ctrl=None, x01_ctrl=None, tournament_ctrl=None,
          wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None):
-    global _detection_port, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _cloud_client, _stats_tracker, \
-            _stats_db, _mqtt_pub, _config_path, _audio_engine, _board_manager_url, \
+    global _detection_port, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _stats_tracker, \
+            _stats_db, _mqtt_pub, _config_path, _audio_engine, \
             _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _cloud_matches, _cloud_names, _cloud_packs, _elim_beat_hint, _streamdeck
     _detection_port = detection_port
     _scene_engine = scene_engine
@@ -152,7 +150,6 @@ def wire(game_state, elim_ctrl,
     if x01_ctrl:
         x01_ctrl.tracker = stats_tracker
     _locations = locations_mod.Locations(config_path) if config_path else None
-    _cloud_client = cloud_client
     _stats_tracker = stats_tracker
     _stats_db = stats_tracker._db if stats_tracker else None
     _mqtt_pub = mqtt_pub
@@ -185,7 +182,6 @@ def wire(game_state, elim_ctrl,
         _stats_db.on_match_closed = _match_closed
         _stats_db.on_match_deleted = _circle.match_deleted
     _audio_engine = audio_engine
-    _board_manager_url = board_manager_url
     if _streamdeck:
         _streamdeck.stop()
     _streamdeck = None
@@ -277,7 +273,6 @@ def _build_payload() -> dict:
             [n for n in known_players if not _audio_engine.has_name_audio(n.lower())]
             if _audio_engine else []
         ),
-        "has_cloud_control": _cloud_client is not None,
         "session_stats": session_stats,
         "voicepack_generation": _voicepack_status,
         "cloud_pack": _cloud_packs.progress() if _cloud_packs else None,
@@ -308,8 +303,6 @@ def _running_game():
 def _board_view_darts():
     """The darts to draw on the board of a game view: those the board reports (none without a board
     connection) plus those of the turn in progress that were entered by hand."""
-    if _game_state and _game_state.cloud_darts is not None:         # a match played in Autodarts: its darts are all there is
-        return list(_game_state.cloud_darts)
     darts = (_game_state.board_darts.snapshot() if _game_state else None) or []
     for ctrl in (_x01_ctrl, _elim_ctrl, _tb_ctrl, _killer_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl):
         game = ctrl.game if ctrl else None
@@ -627,48 +620,16 @@ async def get_health():
         "mqtt": {
             "connected": _mqtt_pub.connected if _mqtt_pub else None,
         },
-        "autodarts": {
-            "connected": _cloud_client.connected if _cloud_client else None,
-            "match_active": _cloud_client._match_active if _cloud_client else None,
-            **(_cloud_client.match_status() if _cloud_client else {}),
-        },
         "stats_db": {
             "enabled": _stats_db is not None,
         },
     }
 
 
-@app.get("/api/board-address")
-async def get_board_address():
-    """Local Autodarts board manager URL, for a jump-off link in the UI.
-
-    An explicit `[direct] board_manager_url` override always wins (e.g. a
-    home-lab reverse-proxy domain); otherwise resolved from the Autodarts
-    cloud API via the connected client — no DNS/cert needed, works
-    unmodified at a clubhouse with neither.
-    """
-    if _board_manager_url:
-        return {"address": _board_manager_url}
-    if not _cloud_client:
-        return {"address": None}
-    address = await asyncio.to_thread(_cloud_client._get_board_address)
-    return {"address": address}
-
-
 # ── REST: board / match control ───────────────────────────────────────────────
 
 def _run_in_thread(fn):
     threading.Thread(target=fn, daemon=True).start()
-
-
-_CONTROLS = {
-    # action: (what the log says, method of the cloud client, board manager call when board_manager_url is set)
-    "undo": ("Undo", "undo_throw", None),
-    "next_player": ("Next player", "next_player", None),
-    "next_game": ("Next game", "next_game", None),
-    "reset_board": ("Reset board", "reset_board", ("POST", "/api/reset", "reset")),
-    "start_board": ("Start board", "start_board", ("PUT", "/api/start", "start")),
-}
 
 
 def _local_game():
@@ -729,7 +690,7 @@ def _correct_dart(action: str) -> dict:
 
 
 def _detection_note(what: str) -> dict:
-    """`bouncer` or `mark` for the own dart detection: a dart that bounced off takes its place in the turn as a miss, a mark says that
+    """`bouncer` or `mark` for the dart detection: a dart that bounced off takes its place in the turn as a miss, a mark says that
     something was off at this moment."""
     if not _detection_port:
         return {"error": "dart detection is off"}
@@ -784,9 +745,11 @@ def _run_local_with(handler, body, what):
 
 
 def run_control(action: str) -> dict:
-    """Run a board control by name: the routes below and the Stream Deck keys both come here. A game that Breakfast
-    runs itself takes undo, next player and cancel; otherwise they go to the board's match."""
-    if action == "reset_board" and _detection_port:        # the own detection is the board: a reset means a new empty-board picture
+    """Run a board control by name: the routes below and the Stream Deck keys both come here. Undo, next player and cancel
+    go to the game in play."""
+    if action == "reset_board":                            # a new empty-board picture
+        if not _detection_port:
+            return {"error": "dart detection is off"}
         code, _, _ = _detection_call("POST", "/api/reset")
         return {"ok": True} if code == 200 else {"error": "dart detection not reachable"}
     if action == "fun_mode":
@@ -804,28 +767,7 @@ def run_control(action: str) -> dict:
         if handlers:
             _run_in_thread(_run_local(handlers[_LOCAL_CONTROLS[action]], action))
             return {"ok": True}
-    if action not in _CONTROLS:
-        return {"error": "no game in play"}
-    what, method, direct = _CONTROLS[action]
-    log.debug("%s requested", what)
-    if direct and _board_manager_url:
-        _run_in_thread(_board_manager_call(*direct))
-        return {"ok": True}
-    if not _cloud_client:
-        return {"error": "cloud control not available"}
-    _run_in_thread(getattr(_cloud_client, method))
-    return {"ok": True}
-
-
-def _board_manager_call(method: str, path: str, what: str):
-    """Send one command straight to the board manager at the configured `[direct] board_manager_url`."""
-    def run():
-        try:
-            requests.request(method, f"{_board_manager_url.rstrip('/')}{path}", timeout=5)
-            log.info("Board %s sent", what)
-        except Exception as e:
-            log.error("Board %s failed: %s", what, e)
-    return run
+    return {"error": "no game in play"}
 
 
 @app.post("/api/control/undo")
@@ -838,13 +780,8 @@ async def control_next_player():
     return run_control("next_player")
 
 
-@app.post("/api/control/next-game")
-async def control_next_game():
-    return run_control("next_game")
-
-
 def _detection_call(method, path, timeout=10, data=None):
-    """Ask the worker of the own dart detection (its diagnostics server on this machine). Returns (status, body, content type)."""
+    """Ask the worker of the dart detection (its diagnostics server on this machine). Returns (status, body, content type)."""
     import urllib.error
     import urllib.request
     req = urllib.request.Request(f"http://127.0.0.1:{_detection_port}{path}", method=method,
@@ -862,7 +799,7 @@ def _detection_call(method, path, timeout=10, data=None):
 
 @app.get("/api/detection/status")
 async def detection_status():
-    """What the worker of the own dart detection reports: cameras, board state, the last events, notes. {enabled: false} without it."""
+    """What the worker of the dart detection reports: cameras, board state, the last events, notes. {enabled: false} without it."""
     if not _detection_port:
         return {"enabled": False}
     code, body, _ = await asyncio.to_thread(_detection_call, "GET", "/status.json")
@@ -1161,22 +1098,6 @@ async def control_reset_board():
     return run_control("reset_board")
 
 
-@app.post("/api/control/start-board")
-async def control_start_board():
-    return run_control("start_board")
-
-
-@app.post("/api/control/force-clear-match")
-async def control_force_clear_match():
-    """Manually unblock Elimination/freeplay when a match on the Autodarts
-    side was abandoned (no finish/delete event ever arrives)."""
-    log.info("Force-clear-match requested via UI")
-    if not _cloud_client:
-        return {"error": "cloud control not available"}
-    _run_in_thread(_cloud_client.force_clear_match)
-    return {"ok": True}
-
-
 @app.post("/api/resume/{key}")
 async def resume_match(key: str):
     """Play on a match that was in play before the restart."""
@@ -1210,29 +1131,6 @@ def _end_now():
     from breakfast import source_direct
     source_direct.stop_detection()
     os._exit(0)
-
-
-class CorrectThrowBody(BaseModel):
-    dart: int   # 1, 2, or 3
-    field: str  # e.g. "T20", "D16", "25", "0"
-    x: float | None = None   # where on the board the dart was pressed (unit = outer edge of the double ring, y up)
-    y: float | None = None
-
-    @property
-    def point(self):
-        return {"x": self.x, "y": self.y} if self.x is not None and self.y is not None else None
-
-
-@app.post("/api/control/correct-throw")
-async def control_correct_throw(body: CorrectThrowBody):
-    log.debug("Correct-throw requested: dart=%s field=%s", body.dart, body.field)
-    if not _cloud_client:
-        return {"error": "cloud control not available"}
-    if body.dart not in (1, 2, 3):
-        return {"error": "dart must be 1, 2, or 3"}
-    _run_in_thread(lambda: _cloud_client.correct_throw(body.dart, body.field, body.point))
-    _move_board_dart(body.dart - 1, body.field, body.point)
-    return {"ok": True}
 
 
 # ── REST: elimination ─────────────────────────────────────────────────────────
@@ -3018,19 +2916,18 @@ async def get_config():
     log  = raw.get("logging", {})
     stats = raw.get("stats", {})
     web  = raw.get("web", {})
-    direct = raw.get("direct", {})
     audio = raw.get("audio", {})
     caller = raw.get("caller", {})
     record = raw.get("record", {})
     return {
         "mode": raw.get("mode"),
         "mqtt": _mask({
-            "enabled":    mqtt.get("enabled", True),
+            "enabled":    mqtt.get("enabled", bool(mqtt.get("host"))),
             "host":       mqtt.get("host"),
             "port":       mqtt.get("port", 1883),
             "username":   mqtt.get("username"),
             "password":   mqtt.get("password"),
-            "base_topic": mqtt.get("base_topic", "autodarts"),
+            "base_topic": mqtt.get("base_topic", "breakfast"),
         }, _SECRET_KEYS),
         "logging": {
             "level":  log.get("level", "INFO"),
@@ -3053,13 +2950,6 @@ async def get_config():
             "elimination_beat_hint": web.get("elimination_beat_hint") is True,
             **{key: _look_number(web, key) for key in _LOOK_NUMBERS},
         },
-        "direct": _mask({
-            "email":         direct.get("email"),
-            "password":      direct.get("password"),
-            "board_id":      direct.get("board_id"),
-            "board_ws_url":  direct.get("board_ws_url", "ws://localhost:3180/api/events"),
-            "board_manager_url": direct.get("board_manager_url"),
-        }, _SECRET_KEYS),
         "audio": {
             "dir":     audio.get("dir"),
             "profile": audio.get("profile"),
@@ -3086,8 +2976,7 @@ async def get_config():
             "enabled": raw.get("telemetry", {}).get("enabled") is True,
             "url": raw.get("telemetry", {}).get("url"),
         },
-        "cameras": {"enabled": raw.get("cameras", {}).get("enabled") is True,
-                    "ports": raw.get("cameras", {}).get("ports") if camera_devices.valid_ports(raw.get("cameras", {}).get("ports")) else None,
+        "cameras": {"ports": raw.get("cameras", {}).get("ports") if camera_devices.valid_ports(raw.get("cameras", {}).get("ports")) else None,
                     "resolutions": [camera_devices.size_key(s) for s in camera_devices.sizes(raw.get("cameras", {}))],
                     "detect_full": camera_devices.detect_full(raw.get("cameras", {}))},
         "updates": {"check": raw.get("updates", {}).get("check") is not False,
@@ -3160,9 +3049,6 @@ async def patch_config(body: dict):
     stored_cams = current.get("cameras", {})
     camera_changes = {k: v for k, v in updates.get("cameras", {}).items()
                       if k in ("ports", "resolutions", "detect_full") and stored_cams.get(k) != v}
-
-    if "cameras.enabled" in changed_non_runtime and _running_game():
-        return {"saved": False, "error": "The dart detection cannot be switched while a match is running"}
 
     if "aurora_palette" in updates.get("web", {}) and "theme" in current.get("web", {}):
         updates["web"]["theme"] = None   # the palette replaces the theme of an older config
@@ -3658,7 +3544,7 @@ _API_GROUPS = [
     ("Locations", "This installation as a location at the relay: identity, links, and its account at Breakfast Cloud.", ("/api/locations", "/api/cloud")),
     ("Online", "Online matches through the relay.", ("/api/online",)),
     ("Control and state", "The state of the game and the board, control actions and the settings in `config.toml`.",
-     ("/api/control", "/api/state", "/api/health", "/api/config", "/api/board-address", "/api/web-port", "/api/delete-guard")),
+     ("/api/control", "/api/state", "/api/health", "/api/config", "/api/web-port", "/api/delete-guard")),
     ("Stream Deck", "The keys of a Stream Deck at the board: layout, pictures, previews.", ("/api/streamdeck",)),
     ("Dart detection", "The dart detection from the board cameras: status, board model, settings, labels, frames.", ("/api/detection",)),
     ("Admin", "The admin area, the dev tools, usage reports and updates.", ("/api/admin", "/api/dev", "/api/telemetry", "/api/updates")),

@@ -1,66 +1,66 @@
 binary_sensor:
-- name: "Autodarts Miss"
-  unique_id: "af3415cf-2ada-41ad-a316-c0c362a633ad"
-  state_topic: "autodarts/current/last_is_miss"
+- name: "Breakfast Miss"
+  unique_id: breakfast_miss
+  state_topic: "breakfast/current/last_is_miss"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Bust"
-  unique_id: "8bc879b0-106f-4c13-ae00-dd9d45fd2fe3"
-  state_topic: "autodarts/current/is_bust"
+- name: "Breakfast Bust"
+  unique_id: breakfast_bust
+  state_topic: "breakfast/current/is_bust"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Match Started Binary"
-  unique_id: "1d3b373b-2198-4c52-a3a4-d00f6c23f6ad"
-  state_topic: "autodarts/match/started"
+- name: "Breakfast Match Started Binary"
+  unique_id: breakfast_match_started_binary
+  state_topic: "breakfast/match/started"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Turn Active"
-  unique_id: "46b2a5d4-8f0e-4f5f-8e5f-80b5e4c7262a"
-  state_topic: "autodarts/current/turn_active"
+- name: "Breakfast Turn Active"
+  unique_id: breakfast_turn_active
+  state_topic: "breakfast/current/turn_active"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Elimination Active"
-  unique_id: autodarts_elimination_active
-  state_topic: "autodarts/elimination/active"
+- name: "Breakfast Elimination Active"
+  unique_id: breakfast_elimination_active
+  state_topic: "breakfast/elimination/active"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Target Battle Active"
-  unique_id: autodarts_target_battle_active
-  state_topic: "autodarts/target_battle/active"
+- name: "Breakfast Target Battle Active"
+  unique_id: breakfast_target_battle_active
+  state_topic: "breakfast/target_battle/active"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Field Training Active"
-  unique_id: autodarts_field_training_active
-  state_topic: "autodarts/field_training/active"
+- name: "Breakfast Field Training Active"
+  unique_id: breakfast_field_training_active
+  state_topic: "breakfast/field_training/active"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Black Belt Active"
-  unique_id: autodarts_black_belt_active
-  state_topic: "autodarts/black_belt/active"
+- name: "Breakfast Black Belt Active"
+  unique_id: breakfast_black_belt_active
+  state_topic: "breakfast/black_belt/active"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Warm-up Active"
-  unique_id: autodarts_warm_up_active
-  state_topic: "autodarts/warm_up/active"
+- name: "Breakfast Warm-up Active"
+  unique_id: breakfast_warm_up_active
+  state_topic: "breakfast/warm_up/active"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Killer Active"
-  unique_id: autodarts_killer_active
-  state_topic: "autodarts/killer/active"
+- name: "Breakfast Killer Active"
+  unique_id: breakfast_killer_active
+  state_topic: "breakfast/killer/active"
   payload_on: "true"
   payload_off: "false"
 
-- name: "Autodarts Checkout Training Active"
-  unique_id: autodarts_checkout_training_active
-  state_topic: "autodarts/checkout_training/active"
+- name: "Breakfast Checkout Training Active"
+  unique_id: breakfast_checkout_training_active
+  state_topic: "breakfast/checkout_training/active"
   payload_on: "true"
   payload_off: "false"

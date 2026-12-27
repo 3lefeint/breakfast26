@@ -51,8 +51,12 @@ class TestCleanKeys:
                         {"key": 2, "action": "undo", "label": "Undo", "color": "#000000", "hold": 0, "image": "", "show": ""}]
 
     def test_the_last_entry_for_a_key_wins(self):
-        keys = sd.clean_keys([{"key": 1, "action": "undo"}, {"key": 1, "action": "next_game"}])
-        assert [k["action"] for k in keys] == ["next_game"]
+        keys = sd.clean_keys([{"key": 1, "action": "undo"}, {"key": 1, "action": "cancel_game"}])
+        assert [k["action"] for k in keys] == ["cancel_game"]
+
+    def test_a_saved_key_with_an_action_that_is_gone_is_left_empty(self):
+        keys = sd.clean_keys([{"key": 0, "action": "start_board"}, {"key": 1, "action": "next_game"}, {"key": 2, "action": "undo"}])
+        assert [k["key"] for k in keys] == [2]
 
     @pytest.mark.parametrize("bad", [
         "x", [1], [{"key": -1, "action": "undo"}], [{"key": "0", "action": "undo"}], [{"key": True, "action": "undo"}],
@@ -138,26 +142,6 @@ class TestService:
         service.load_default()
         assert service.keys() == default and service.snapshot()["default_layout"] is False
 
-    def test_a_reset_key_with_its_icon_shows_the_start_icon_while_the_board_is_stopped(self, service):
-        service.update(enabled=True, keys=[{"key": 0, "action": "reset_board", "image": "icon_reset_board.png"}])
-        assert service._effective(service.keys()[0])["image"] == "icon_reset_board.png"
-        service.on_board_status("Stopped")
-        assert service._effective(service.keys()[0])["image"] == "icon_start_board.png"
-        service.on_board_status("Throw")
-        assert service._effective(service.keys()[0])["image"] == "icon_reset_board.png"
-
-    def test_a_reset_key_becomes_a_start_key_while_the_board_is_stopped(self, service):
-        service.update(enabled=True, keys=[{"key": 0, "action": "reset_board", "image": "symbol:reset"}])
-        with service._lock:
-            service._connect()
-        service.on_board_status("Stopped")
-        service.deck.callback(service.deck, 0, True)
-        assert service.calls == ["start_board"]
-        assert service._effective(service.keys()[0])["label"] == "Start Board"
-        service.on_board_status("Throw")
-        service.deck.callback(service.deck, 0, True)
-        assert service.calls == ["start_board", "reset_board"]
-
     def test_pressing_a_key_runs_its_action_and_release_does_nothing(self, service):
         service.update(enabled=True, keys=[{"key": 3, "action": "next_player"}])
         with service._lock:
@@ -234,11 +218,11 @@ class TestService:
         assert "error" not in snap          # the page takes an `error` of the answer for a failed request
 
     def test_snapshot_of_an_unplugged_setup_shows_the_default_grid_and_the_layout(self, service):
-        service.update(keys=[{"key": 1, "action": "start_board"}])
+        service.update(keys=[{"key": 1, "action": "reset_board"}])
         service.on_board_status("Throw")
         snap = service.snapshot()
         assert (snap["rows"], snap["cols"]) == (sd.DEFAULT_ROWS, sd.DEFAULT_COLS)
-        assert snap["keys"] == [{"key": 1, "action": "start_board", "label": "Start Board", "color": "#000000", "hold": 0, "image": "", "show": "", "shown": "#000000", "value": None}]
+        assert snap["keys"] == [{"key": 1, "action": "reset_board", "label": "Reset Board", "color": "#000000", "hold": 0, "image": "", "show": "", "shown": "#000000", "value": None}]
 
     def test_update_refuses_bad_values_and_writes_nothing(self, service):
         with pytest.raises(ValueError):
@@ -719,27 +703,12 @@ class TestRoutes:
 class TestRunControl:
     def test_every_stream_deck_action_is_a_control(self):
         from breakfast.web import server
-        assert set(sd.ACTIONS) == set(server._CONTROLS) | set(server._LOCAL_CONTROLS) | {"fun_mode", "detect_bouncer", "detect_mark", "random_sound"}
+        assert set(sd.ACTIONS) == set(server._LOCAL_CONTROLS) | {"reset_board", "fun_mode", "detect_bouncer", "detect_mark", "random_sound"}
 
-    def test_the_cloud_client_runs_the_action(self, monkeypatch):
-        from breakfast.web import server
-
-        class Client:
-            def __init__(self): self.calls = []
-            def undo_throw(self): self.calls.append("undo_throw")
-        client = Client()
-        server.wire(None, None, cloud_client=client)
-        monkeypatch.setattr(server, "_run_in_thread", lambda fn: fn())
-        try:
-            assert server.run_control("undo") == {"ok": True}
-        finally:
-            server.wire(None, None)
-        assert client.calls == ["undo_throw"]
-
-    def test_without_a_client_or_url_the_answer_is_an_error(self):
+    def test_without_a_game_the_answer_is_an_error(self):
         from breakfast.web import server
         server.wire(None, None)
-        assert server.run_control("next_game") == {"error": "cloud control not available"}
+        assert server.run_control("next_player") == {"error": "no game in play"}
 
 
 class TestLocalGameControls:
@@ -899,8 +868,8 @@ class TestFolders:
             service._connect()
 
     def test_pages_and_folders_are_cleaned(self):
-        keys = sd.clean_keys([{"key": 0, "action": "undo", "page": 2}, {"key": 0, "action": "next_game"}])
-        assert [(k.get("page", 0), k["action"]) for k in keys] == [(0, "next_game"), (2, "undo")]
+        keys = sd.clean_keys([{"key": 0, "action": "undo", "page": 2}, {"key": 0, "action": "cancel_game"}])
+        assert [(k.get("page", 0), k["action"]) for k in keys] == [(0, "cancel_game"), (2, "undo")]
         with pytest.raises(ValueError):
             sd.clean_keys([{"key": 0, "action": "undo", "page": 10}])
         with pytest.raises(ValueError):

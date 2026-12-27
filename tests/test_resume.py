@@ -25,8 +25,8 @@ class Site:
         self.state = GameState()
         self.tracker = StatsTracker(self.db)
         self.x01 = X01Controller(self.emit, stats_db=self.db)
-        self.elim = EliminationController(NullMqttPublisher(), "autodarts", stats_db=self.db)
-        self.killer = KillerController(NullMqttPublisher(), "autodarts", stats_db=self.db)
+        self.elim = EliminationController(NullMqttPublisher(), "breakfast", stats_db=self.db)
+        self.killer = KillerController(NullMqttPublisher(), "breakfast", stats_db=self.db)
         self.tournament = TournamentController(self.x01, stats_db=self.db)
         self.offers = ResumeOffers(self.db, {"X01": self.x01, "Elimination": self.elim, "Killer": self.killer},
                                    tournament=self.tournament, board_darts=self.state.board_darts)

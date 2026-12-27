@@ -86,58 +86,24 @@ class TestWebPort:
         assert calls == [("/port", {"port": 9000})]
 
 
-class TestStartBoard:
-    def test_the_cloud_client_starts_the_board(self, monkeypatch):
-        from breakfast import autodarts_client
-
+class TestResetBoard:
+    def test_it_goes_to_the_dart_detection(self, monkeypatch):
         calls = []
-        client = object.__new__(autodarts_client.AutodartsCloudClient)
-        monkeypatch.setattr(client, "_get_board_address", lambda: "http://10.0.0.5:3180", raising=False)
-        monkeypatch.setattr(autodarts_client.requests, "put", lambda url, timeout: calls.append(url))
-        client.start_board()
-        assert calls == ["http://10.0.0.5:3180/api/start"]
+        server.wire(None, None, detection_port=8770)
+        monkeypatch.setattr(server, "_detection_call", lambda method, path, *a, **kw: calls.append((method, path)) or (200, b"", ""))
+        assert asyncio.run(server.control_reset_board()) == {"ok": True}
+        assert calls == [("POST", "/api/reset")]
 
-    def test_the_route_needs_cloud_control(self):
+    def test_without_the_page_of_the_detection_it_says_so(self):
         server.wire(None, None)
-        assert asyncio.run(server.control_start_board()) == {"error": "cloud control not available"}
+        assert asyncio.run(server.control_reset_board()) == {"error": "dart detection is off"}
 
 
-class TestBoardCommandsViaUrl:
-    """With `[direct] board_manager_url` set, reset and start go straight to the board manager, without a cloud client."""
-
-    def _call(self, monkeypatch, route):
-        calls = []
-        server.wire(None, None, board_manager_url="http://board.local:3180/")
-        monkeypatch.setattr(server, "_run_in_thread", lambda fn: fn())
-        monkeypatch.setattr(server.requests, "request", lambda method, url, timeout: calls.append((method, url)))
-        assert asyncio.run(route()) == {"ok": True}
-        return calls
-
-    def test_reset_posts_to_the_board_manager(self, monkeypatch):
-        assert self._call(monkeypatch, server.control_reset_board) == [("POST", "http://board.local:3180/api/reset")]
-
-    def test_start_puts_to_the_board_manager(self, monkeypatch):
-        assert self._call(monkeypatch, server.control_start_board) == [("PUT", "http://board.local:3180/api/start")]
-
-
-class TestDartDetectionSwitch:
-    def test_the_switch_is_shown_off_by_default(self, configure):
+class TestMqttSwitch:
+    def test_it_is_off_until_a_host_is_set(self, configure):
         configure()
-        assert asyncio.run(server.get_config())["cameras"]["enabled"] is False
+        assert asyncio.run(server.get_config())["mqtt"]["enabled"] is False
 
-    def test_it_is_saved_and_needs_a_restart(self, configure):
-        configure()
-        assert patch({"cameras": {"enabled": True}}) == {"saved": True, "restart_required": ["cameras.enabled"]}
-        assert asyncio.run(server.get_config())["cameras"]["enabled"] is True
-
-    def test_it_is_refused_while_a_match_runs(self, configure, monkeypatch):
-        configure()
-        monkeypatch.setattr(server, "_running_game", lambda: {"mode": "Killer", "resumable": True})
-        res = patch({"cameras": {"enabled": True}})
-        assert res["saved"] is False and "match is running" in res["error"]
-        assert asyncio.run(server.get_config())["cameras"]["enabled"] is False
-
-    def test_an_unchanged_value_is_not_refused(self, configure, monkeypatch):
-        configure({"cameras": {"enabled": True}})
-        monkeypatch.setattr(server, "_running_game", lambda: {"mode": "X01", "resumable": True})
-        assert patch({"cameras": {"enabled": True}})["saved"] is True
+    def test_a_host_without_the_switch_counts_as_on(self, configure):
+        configure({"mqtt": {"host": "broker"}})
+        assert asyncio.run(server.get_config())["mqtt"]["enabled"] is True

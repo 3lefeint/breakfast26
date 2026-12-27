@@ -13,7 +13,7 @@ NUMBERS = {"ana": 20, "bo": 5, "cy": 12}
 def new_game(players=("ana", "bo"), db=None, **kw):
     client = FakeMqttClient()
     kw.setdefault("numbers", {p: NUMBERS[p] for p in players})
-    game = KillerGame(list(players), client, "autodarts", stats_db=db, **kw)
+    game = KillerGame(list(players), client, "breakfast", stats_db=db, **kw)
     game.announce_start()
     return game, client
 
@@ -36,11 +36,11 @@ class TestSetup:
     ])
     def test_a_setup_that_cannot_be_played_is_refused(self, players, numbers):
         with pytest.raises(ValueError):
-            KillerGame(players, FakeMqttClient(), "autodarts", numbers=numbers)
+            KillerGame(players, FakeMqttClient(), "breakfast", numbers=numbers)
 
     def test_every_player_gets_a_different_number_from_1_to_20(self):
         players = [f"p{i}" for i in range(20)]
-        game = KillerGame(players, FakeMqttClient(), "autodarts", rng=random.Random(1))
+        game = KillerGame(players, FakeMqttClient(), "breakfast", rng=random.Random(1))
         assert sorted(game.numbers.values()) == list(range(1, 21))
 
     def test_everybody_starts_with_three_lives_and_nobody_is_a_killer(self):
@@ -619,39 +619,39 @@ class TestStats:
 class TestMqtt:
     def test_the_state_is_published(self):
         game, client = new_game(("ana", "bo", "cy"))
-        state = json.loads(client.last("autodarts/killer/state"))
+        state = json.loads(client.last("breakfast/killer/state"))
         assert state["players"]["ana"] == {"number": 20, "lives": 3, "killer": False}
-        assert client.last("autodarts/killer/active") == "true"
+        assert client.last("breakfast/killer/active") == "true"
 
     def test_the_player_up_is_published_for_the_display(self):
         game, client = new_game(("ana", "bo", "cy"))
-        assert [client.last(f"autodarts/killer/{t}") for t in ("current_number", "current_lives", "current_killer", "alive")] \
+        assert [client.last(f"breakfast/killer/{t}") for t in ("current_number", "current_lives", "current_killer", "alive")] \
             == ["20", "3", "false", "3"]
         play(game, hit(20, 2))                      # ana becomes a killer, bo is up next
-        assert [client.last(f"autodarts/killer/{t}") for t in ("current_number", "current_killer")] == ["5", "false"]
+        assert [client.last(f"breakfast/killer/{t}") for t in ("current_number", "current_killer")] == ["5", "false"]
         play(game, hit(20, 1))                      # bo throws away, cy is up
         play(game, MISS)                            # ana is up again, a killer
-        assert client.last("autodarts/killer/current_number") == "20"
-        assert client.last("autodarts/killer/current_killer") == "true"
+        assert client.last("breakfast/killer/current_number") == "20"
+        assert client.last("breakfast/killer/current_killer") == "true"
 
     def test_the_controller_starts_a_game_from_a_command(self):
         pub = FakeMqttPub()
-        ctrl = KillerController(pub, "autodarts")
-        pub.subscribed["autodarts/killer/command"](json.dumps(
+        ctrl = KillerController(pub, "breakfast")
+        pub.subscribed["breakfast/killer/command"](json.dumps(
             {"action": "start", "players": ["ana", "bo"], "own_goal": True, "singles": True}))
         assert ctrl.active and ctrl.game.own_goal and ctrl.game.singles
-        pub.subscribed["autodarts/killer/command"](json.dumps({"action": "stop"}))
+        pub.subscribed["breakfast/killer/command"](json.dumps({"action": "stop"}))
         assert not ctrl.active and ctrl.game is None
 
     def test_a_start_with_one_player_is_refused(self):
         pub = FakeMqttPub()
-        ctrl = KillerController(pub, "autodarts")
-        pub.subscribed["autodarts/killer/command"](json.dumps({"action": "start", "players": ["ana"]}))
+        ctrl = KillerController(pub, "breakfast")
+        pub.subscribed["breakfast/killer/command"](json.dumps({"action": "start", "players": ["ana"]}))
         assert not ctrl.active
 
     def test_the_controller_hands_the_board_to_the_game(self):
         pub = FakeMqttPub()
-        ctrl = KillerController(pub, "autodarts")
+        ctrl = KillerController(pub, "breakfast")
         ctrl.start(["ana", "bo"], bull_off=False, throw_numbers=False)
         number = ctrl.game.numbers["ana"]
         ctrl.on_board_state(1, [hit(number, 2)])
@@ -677,7 +677,7 @@ class TestColors:
         db = StatsDB(":memory:")
         db.upsert_player("ana")
         db.set_player_color("ana", "#ff0000")
-        ctrl = KillerController(FakeMqttPub(), "autodarts", stats_db=db)
+        ctrl = KillerController(FakeMqttPub(), "breakfast", stats_db=db)
         ctrl.start(["ana", "bo", "cy"])
         players = ctrl.game.snapshot()["players"]
         assert players[0]["color"] == "#ff0000"
@@ -837,7 +837,7 @@ def pre_game(players=("ana", "bo", "cy"), db=None, **kw):
     client = FakeMqttClient()
     kw.setdefault("bull_off", True)
     kw.setdefault("throw_numbers", True)
-    game = KillerGame(list(players), client, "autodarts", stats_db=db, **kw)
+    game = KillerGame(list(players), client, "breakfast", stats_db=db, **kw)
     game.announce_start()
     return game, client
 
@@ -1201,14 +1201,14 @@ class TestBullOffCalls:
 
 class TestBeforeTheGameController:
     def test_a_started_game_begins_with_the_bull_off(self):
-        ctrl = KillerController(FakeMqttPub(), "autodarts")
+        ctrl = KillerController(FakeMqttPub(), "breakfast")
         ctrl.start(["ana", "bo"])
         assert ctrl.game.phase == "bull_off" and ctrl.game.throw_numbers is True
 
     def test_the_command_can_switch_both_off(self):
         pub = FakeMqttPub()
-        ctrl = KillerController(pub, "autodarts")
-        pub.subscribed["autodarts/killer/command"](json.dumps(
+        ctrl = KillerController(pub, "breakfast")
+        pub.subscribed["breakfast/killer/command"](json.dumps(
             {"action": "start", "players": ["ana", "bo"], "bull_off": False, "throw_numbers": False}))
         assert ctrl.game.phase == "playing"
 

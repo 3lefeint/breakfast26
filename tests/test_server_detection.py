@@ -82,7 +82,7 @@ def worker_port():
 
 def wire(port):
     state = GameState()
-    server.wire(state, EliminationController(FakeMqttPub(), "autodarts"), detection_port=port)
+    server.wire(state, EliminationController(FakeMqttPub(), "breakfast"), detection_port=port)
     return state
 
 
@@ -338,7 +338,7 @@ def camera_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "_camera_formats", {})
     config = tmp_path / "config.toml"
     config.write_text("")
-    server.wire(GameState(), EliminationController(FakeMqttPub(), "autodarts"), config_path=str(config))
+    server.wire(GameState(), EliminationController(FakeMqttPub(), "breakfast"), config_path=str(config))
     yield TestClient(server.app), config
     server.wire(None, None)
 
@@ -445,6 +445,6 @@ def test_a_camera_picture_comes_from_the_device_and_only_for_cameras_that_are_th
 def test_a_camera_the_running_detection_has_is_shown_from_its_picture(camera_folder, worker_port):
     c, _ = camera_folder
     c.patch("/api/config", json={"cameras": {"ports": ["1.1.3", "1.1.1", "1.1.5"]}})
-    server.wire(GameState(), EliminationController(FakeMqttPub(), "autodarts"), detection_port=worker_port, config_path=str(camera_folder[1]))
+    server.wire(GameState(), EliminationController(FakeMqttPub(), "breakfast"), detection_port=worker_port, config_path=str(camera_folder[1]))
     r = c.get("/api/detection/cameras/frame/1.1.1")
     assert r.status_code == 200 and ("GET", "/frame/1.jpg?raw=1") in CALLS

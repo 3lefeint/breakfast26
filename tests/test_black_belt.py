@@ -18,7 +18,7 @@ def d(n):
 
 
 def new_game(db=None, backwards=False):
-    game = BlackBeltGame("ana", FakeMqttClient(), "autodarts", backwards=backwards, stats_db=db)
+    game = BlackBeltGame("ana", FakeMqttClient(), "breakfast", backwards=backwards, stats_db=db)
     game.announce_start()
     return game
 
@@ -196,12 +196,12 @@ class TestGame:
 
     def test_a_player_is_needed(self):
         with pytest.raises(ValueError):
-            BlackBeltGame(" ", FakeMqttClient(), "autodarts")
+            BlackBeltGame(" ", FakeMqttClient(), "breakfast")
 
     def test_the_controller_reads_the_mqtt_command(self, db):
         pub = FakeMqttPub()
-        ctrl = BlackBeltController(pub, "autodarts", stats_db=db)
-        pub.subscribed["autodarts/black_belt/command"]('{"action": "start", "player": "bo", "backwards": true}')
+        ctrl = BlackBeltController(pub, "breakfast", stats_db=db)
+        pub.subscribed["breakfast/black_belt/command"]('{"action": "start", "player": "bo", "backwards": true}')
         assert ctrl.active and ctrl.game.player == "bo" and ctrl.game.backwards is True
         assert ctrl.finish_early() is False
         ctrl.stop()
@@ -260,9 +260,9 @@ class TestStats:
 @pytest.fixture
 def client(tmp_path):
     db = StatsDB(str(tmp_path / "s.db"))
-    bb = BlackBeltController(FakeMqttPub(), "autodarts", stats_db=db, on_change=server.push)
-    ft = FieldTrainingController(FakeMqttPub(), "autodarts", stats_db=db)
-    elim = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
+    bb = BlackBeltController(FakeMqttPub(), "breakfast", stats_db=db, on_change=server.push)
+    ft = FieldTrainingController(FakeMqttPub(), "breakfast", stats_db=db)
+    elim = EliminationController(FakeMqttPub(), "breakfast", stats_db=db)
     server.wire(None, elim, stats_tracker=StatsTracker(db), ft_ctrl=ft, bb_ctrl=bb)
     yield TestClient(server.app), bb, ft, elim
     server.wire(None, None)

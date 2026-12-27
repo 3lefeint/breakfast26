@@ -74,7 +74,7 @@ class TestEasyOnes:
         from breakfast.killer import KillerGame
         from tests.test_target_battle import FakeMqttClient
         AchievementEngine(db).attach()
-        game = KillerGame(["ana", "bo"], FakeMqttClient(), "autodarts", stats_db=db, throw_numbers=True)
+        game = KillerGame(["ana", "bo"], FakeMqttClient(), "breakfast", stats_db=db, throw_numbers=True)
         game.announce_start()
         play(game, hit(20, 2))                       # ana's number, with a double
         play(game, hit(5, 1))

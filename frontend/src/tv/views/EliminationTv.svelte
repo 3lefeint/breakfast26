@@ -7,7 +7,7 @@
   // plain DartsRow, so they're inlined here rather than reusing that
   // component. Reuses TargetDisplay/FreipassBadge/WinBadge/LivesDisplay
   // from Step 2/5 for the parts that are visually identical.
-  import { shownName, isBoardStopped } from '../../lib/util.js';
+  import { shownName } from '../../lib/util.js';
   import { api } from '../../lib/api.js';
   import { flip } from 'svelte/animate';
   import WinBadge from '../../lib/components/WinBadge.svelte';
@@ -81,13 +81,6 @@
     await api('POST', '/api/control/reset-board');
   }
 
-  // The board stopped (camera standby): Start brings it back, until then there is nothing to reset.
-  let boardStopped = $derived(isBoardStopped($gameState.game?.board_status));
-
-  async function startBoard() {
-    await api('POST', '/api/control/start-board');
-  }
-
   // Own dart detection: say that a dart bounced off (it takes its place in the turn as a miss) or that something was off just now.
   let detectionOn = $derived(!!$gameState.detection?.enabled);
   async function detectNote(what) {
@@ -132,11 +125,7 @@
     {#if detectionOn}
       <button class="btn-end-game" onclick={() => detectNote('bouncer')}>{t('Bouncer')}</button>
     {/if}
-    {#if boardStopped}
-      <button class="btn-end-game start" disabled={!$gameState.has_cloud_control} onclick={startBoard}><Icon name="board" size={20} />{t('Start')}</button>
-    {:else}
-      <button class="btn-end-game danger" disabled={!$gameState.has_cloud_control} onclick={resetBoard}><Icon name="board" size={20} />{t('Reset')}</button>
-    {/if}
+    <button class="btn-end-game danger" disabled={!$gameState.detection?.enabled} onclick={resetBoard}><Icon name="board" size={20} />{t('Reset')}</button>
   </div>
   {/snippet}
 
@@ -224,7 +213,6 @@
     background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .btn-end-game:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
   .btn-end-game.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
-  .btn-end-game.start { border-color: var(--green); color: var(--green); }
   /* The rows share the height of the card, up to a limit, and sit in the middle of it: a few players
      get big rows, many players fill it. */
   /* Absolutely placed, so the list never makes the card taller: it fills what the player card and the

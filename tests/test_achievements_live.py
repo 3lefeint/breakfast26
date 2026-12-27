@@ -219,7 +219,7 @@ class TestOpenTurnX01:
 def _elimination_game(db):
     from breakfast.elimination import EliminationGame
     from tests.test_target_battle import FakeMqttClient
-    game = EliminationGame(["ana", "bo"], 3, FakeMqttClient(), "autodarts", stats_db=db)
+    game = EliminationGame(["ana", "bo"], 3, FakeMqttClient(), "breakfast", stats_db=db)
     game.announce_start()
     return game
 

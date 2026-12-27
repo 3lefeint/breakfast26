@@ -25,7 +25,7 @@ def test_the_names_of_an_mqtt_command_are_normalised():
 
 
 def test_a_start_command_over_mqtt_starts_with_the_lower_case_name(db):
-    ctrl = FieldTrainingController(FakeMqttPub(), "autodarts", stats_db=db)
+    ctrl = FieldTrainingController(FakeMqttPub(), "breakfast", stats_db=db)
     ctrl._handle_command(json.dumps({"action": "start", "player": "Ana", "field": 20, "darts": 6}))
     assert ctrl.game.player == "ana"
 
@@ -33,7 +33,7 @@ def test_a_start_command_over_mqtt_starts_with_the_lower_case_name(db):
 @pytest.fixture
 def client(tmp_path):
     db = StatsDB(str(tmp_path / "s.db"))
-    ft = FieldTrainingController(FakeMqttPub(), "autodarts", stats_db=db)
+    ft = FieldTrainingController(FakeMqttPub(), "breakfast", stats_db=db)
     server.wire(None, None, stats_tracker=StatsTracker(db), ft_ctrl=ft)
     yield TestClient(server.app), db, ft
     server.wire(None, None)

@@ -19,6 +19,17 @@ import websocket
 
 log = logging.getLogger(__name__)
 
+
+class _LibraryGoodbye(logging.Filter):
+    """websocket-client logs `<error> - goodbye` at error level on every failed connect, whatever on_error does. The
+    callers log a failure themselves, once per outage."""
+
+    def filter(self, record):
+        return not record.getMessage().endswith(" - goodbye")
+
+
+logging.getLogger("websocket").addFilter(_LibraryGoodbye())
+
 PROTOCOL_VERSION = 4
 NAME_LENGTH = 24
 MAX_LIVES = 10
@@ -263,7 +274,7 @@ def validate_server_frame(m):
 # ── throws on the wire ────────────────────────────────────────────────────────────────
 
 def throw_to_wire(throw):
-    """An Autodarts throw ({segment, coords, entry}) as the relay's {number, multiplier, ...}."""
+    """A throw ({segment, coords, entry}) as the relay's {number, multiplier, ...}."""
     seg = throw.get("segment") or {}
     wire = {"number": int(seg.get("number") or 0), "multiplier": int(seg.get("multiplier") or 0)}
     if seg.get("name"):

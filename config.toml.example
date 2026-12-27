@@ -4,29 +4,8 @@
 #       or: python main.py direct     (mode forced via CLI)
 # CLI arguments always override values in this file.
 
-# Active mode: "direct" (email/password + cloud WebSocket)
+# Active mode
 mode = "direct"
-
-# ── Direct mode ───────────────────────────────────────────────────────────────
-[direct]
-email     = "user@example.com"
-password  = "your-password"
-board_id  = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-
-# Local Autodarts board WebSocket (used by elimination mode / freeplay only).
-# Default assumes Autodarts runs on the same host as Breakfast.
-# Override when running Breakfast in a container:
-#   - Autodarts as a sibling container in the same docker-compose.yml:
-#       board_ws_url = "ws://autodarts:3180/api/events"
-#   - Autodarts native on the host, Breakfast containerized (e.g. Windows):
-#       board_ws_url = "ws://host.docker.internal:3180/api/events"
-# board_ws_url = "ws://localhost:3180/api/events"
-
-# Board manager link shown in the Web UI header. Default: auto-resolved
-# from the Autodarts cloud API (plain http://<board-ip>:3180, works with
-# no DNS/certificate — e.g. at a clubhouse). Override for a nicer
-# home-lab domain:
-# board_manager_url = "https://dart-machine.example.com/"
 
 # ── MQTT / Home Assistant / LED output ───────────────────────────────────────
 # Fully optional — Elimination, the scoreboard, and the voice caller all work
@@ -38,7 +17,7 @@ host       = "192.168.1.10"
 port       = 1883
 username   = "mqtt"
 password   = "mqtt"
-base_topic = "autodarts"
+base_topic = "breakfast"
 
 # ── Web UI ────────────────────────────────────────────────────────────────────
 [web]
@@ -94,7 +73,7 @@ events = false    # true: log each game event (dart-thrown etc.) at INFO level
 
 # ── Optional features ─────────────────────────────────────────────────────────
 # [audio]
-# dir = "/home/user/autodarts-sounds"
+# dir = "/home/user/sounds"
 # Optional voice-pack profile: sounds are looked up in <dir>/profiles/<profile>/
 # first, your own files in <dir> cover any key the profile doesn't have.
 # Chosen in the settings (Audio & Voice, Caller); a pack from Breakfast Cloud is "cloud-" and its id.
@@ -127,7 +106,7 @@ events = false    # true: log each game event (dart-thrown etc.) at INFO level
 # brightness = 60           # 0-100
 # keys = [
 #     { key = 0, action = "reset_board", label = "Reset Board", color = "status", hold = 0.8 },   # hold = seconds to hold, 0 runs on the press
-#     { key = 1, action = "start_board", label = "Start Board", color = "status", hold = 0, image = "symbol:start" },   # image: symbol:<name> or a file of the streamdeck folder
+#     { key = 1, action = "undo", label = "Undo", color = "#1faa59", hold = 0, image = "symbol:undo" },   # image: symbol:<name> or a file of the streamdeck folder
 #     { key = 2, action = "", label = "Score", color = "#1faa59", show = "remaining" },   # a display key: player, remaining, lives, darts, round
 # ]
 # Custom actions a key can run besides the built-in ones (kind "route": a path under /api/ of Breakfast, kind "url": any
@@ -154,17 +133,16 @@ events = false    # true: log each game event (dart-thrown etc.) at INFO level
 # Settings → Audio & Voice → Achievements.
 # ton_up = ["fanfare.mp3", "drumroll.mp3"]
 
-# ── Own dart detection (replaces the board manager of Autodarts) ─────────────
-# With enabled = true the darts are read from the USB cameras by Breakfast itself. Stop Autodarts first: it holds the cameras.
+# ── Dart detection ───────────────────────────────────────────────────────────
+# Breakfast reads the darts from three USB cameras; no other program may hold them. The cameras are chosen under Settings, Board Cameras.
 # The board model (calib_model.json) is made on the Board page of Breakfast when there is none: empty the board, search it, click on the 20 in each picture.
 # [cameras]
-# enabled = false
 # dir = "detection"            # folder (under the data folder) with calib_model.json and the pictures of the events
 # ports = ["1.1.1", "1.1.2", "1.1.3"]    # the three cameras by USB port, in the order of the board (set on the Settings page; Linux board host with the udev rule of tools/detection_host)
 # devices = ["/dev/cam0", "/dev/cam1", "/dev/cam2"]    # the capture nodes of the three cameras when there are no ports (default: the names older compose files give them in the container)
 # resolutions = ["800x600", "800x600", "800x600"]    # picture size of every camera, in the order of the board (set on the Settings page; one the camera gives in MJPG at 30 fps)
 # detect_full = false          # look for the darts in the whole picture instead of the one made 800 pixels wide (finer, more computing power)
-# diag_port = 8770             # diagnostics page: live pictures, last events, calibration (0 = off)
+# diag_port = 8770             # diagnostics page: live pictures, last events, calibration (0 = off; default: 8770, a free port when that is taken)
 # keep_sessions = 10           # sessions of event pictures kept (the oldest are removed at the start) ...
 # events_max_gb = 2.0          # ... and the most they may take together
 # [cameras.tracker]            # tracker settings; the Board page can change some of them while it runs (these are the start values)

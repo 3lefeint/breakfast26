@@ -47,7 +47,7 @@ class TestPublishFreeplay:
     def _published(self, throws):
         pub = MqttPublisher.__new__(MqttPublisher)
         pub.client = MagicMock()
-        pub.base_topic = "autodarts"
+        pub.base_topic = "breakfast"
         pub.publish_freeplay(len(throws), throws)
         return {c.args[0].split("freeplay/")[-1]: c.args[1]
                 for c in pub.client.publish.call_args_list if "/freeplay/" in c.args[0]}

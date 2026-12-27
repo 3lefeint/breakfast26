@@ -3,13 +3,12 @@
   import { navigate } from '../../lib/router.js';
   import { t } from '../../lib/i18n.js';
   // Ports #active X01 display of the former tv.html and migrates the
-  // Scoreboard-tab controls of index.html here (Undo/Next Player/Next Leg/Reset Board,
-  // throw-correction row, abandoned-match warning + force-clear) — the
+  // Scoreboard-tab controls of index.html here (Undo/Next Player/Reset Board,
+  // throw-correction row) — the
   // Scoreboard tab itself goes away entirely per the decided
   // navigation redesign; the TV view is now the only place X01 controls live.
-  import { shownName, isBoardStopped } from '../../lib/util.js';
+  import { shownName } from '../../lib/util.js';
   import { api } from '../../lib/api.js';
-  import { health } from '../../lib/stores/health.js';
   import { abortTournament } from '../../lib/tournament.js';
   import { remoteTurn, ruleChips } from '../../lib/x01.js';
   import OnlineBanner from '../../lib/components/OnlineBanner.svelte';
@@ -21,20 +20,14 @@
   import DartCorrectModal from './DartCorrectModal.svelte';
   import LiveLayout from '../components/LiveLayout.svelte';
 
-  const ABANDONED_MATCH_THRESHOLD_S = 900;
-
-  // `own`: the snapshot of a match played in Breakfast. Its controls go to /api/x01/*, not to the
-  // Autodarts match, and there is no next leg or board reset (the legs follow from the darts).
-  let { game = {}, sessionStats = {}, hasCloudControl = false, boardDarts = [], own = null, tournament = null, online = null } = $props();
+  // `own`: the snapshot of the match. Without one the view shows the simulated leg of the Dev tab, which has no controls.
+  let { game = {}, sessionStats = {}, boardDarts = [], own = null, tournament = null, online = null } = $props();
   let ownMatch = $derived(!!(own && own.active && own.phase === 'playing'));
   // Online: the darts and the Next button of a player at another site are theirs.
   let theirs = $derived(ownMatch && remoteTurn(own));
-  let canControl = $derived(ownMatch || hasCloudControl);
   let inTournament = $derived(!!(tournament && tournament.active && tournament.current));
 
   let cur = $derived(game.current || {});
-  // The board stopped (camera standby): Start brings it back, until then there is nothing to reset.
-  let boardStopped = $derived(isBoardStopped(game.board_status));
   let isX01 = $derived(game.game_mode && (game.game_mode.includes('01') || game.game_mode === 'Random Checkout'));
   // The backend decides what to show: the standard route when the darts left in the turn can finish it, or the
   // bogey badge for a score no three darts can finish. A match played in Breakfast knows its rules (Double In).
@@ -73,7 +66,7 @@
 
   let selectedDartNum = $state(1);
   let boardOpen = $state(false);
-  let canCorrect = $derived(canControl && game.match_started && !theirs);
+  let canCorrect = $derived(ownMatch && game.match_started && !theirs);
 
   function openCorrect(n) {
     if (!canCorrect) return;      // an empty box enters a dart the board did not see
@@ -81,9 +74,8 @@
     boardOpen = true;
   }
 
-  const OWN_ACTIONS = { undo: 'undo', 'next-player': 'next' };
   async function ctrl(action) {
-    await api('POST', ownMatch && OWN_ACTIONS[action] ? `/api/x01/${OWN_ACTIONS[action]}` : `/api/control/${action}`);
+    await api('POST', action);
   }
   async function cancelMatch() {
     if (inTournament) {
@@ -94,42 +86,21 @@
     await api('POST', '/api/x01/stop');
     navigate('home');
   }
-  // Own dart detection: say that a dart bounced off (it takes its place in the turn as a miss).
+  // Say that a dart bounced off (it takes its place in the turn as a miss).
   let detectionOn = $derived(!!$gameState.detection?.enabled);
   async function detectNote(what) {
     await api('POST', `/api/detection/${what}`, {});
   }
-  async function forceClearMatch() {
-    if (!await confirmDialog(t('Clear the current match locally? Only do this if it looks stuck/abandoned — this does not touch the match on the Autodarts side.'))) return;
-    await api('POST', '/api/control/force-clear-match');
-  }
-
   function dartBoxClass(raw, pts, isBust) {
     return [raw != null && pts === 0 ? 'miss' : '', isBust ? 'bust' : ''].filter(Boolean).join(' ');
   }
 
-  let correctEndpoint = $derived(ownMatch ? '/api/x01/correct-dart' : '/api/control/correct-throw');
-
-  let showAbandonedWarning = $derived(
-    !ownMatch && $health.matchActive && $health.secondsSinceActivity != null && $health.secondsSinceActivity > ABANDONED_MATCH_THRESHOLD_S
-  );
-  let abandonedText = $derived.by(() => {
-    if (!showAbandonedWarning) return '';
-    const mins = Math.round($health.secondsSinceActivity / 60);
-    return t('Match open for {mins} min with no activity — looks abandoned on the Autodarts side.', { mins });
-  });
 </script>
 
 <LiveLayout cancelLabel={ownMatch ? (inTournament ? t('Abort tournament') : t('✕ Cancel')) : null} onCancel={cancelMatch}>
   {#snippet head()}
     {#if online}<OnlineBanner {online} currentPlayer={own?.current_player} />{/if}
     <BotPausedBanner paused={ownMatch && own.bot_paused} game="x01" />
-    {#if showAbandonedWarning}
-      <div class="abandoned-warning">
-        <span>{abandonedText}</span>
-        <button class="btn-ctrl danger" onclick={forceClearMatch}>{t('⚠ Force clear match')}</button>
-      </div>
-    {/if}
   {/snippet}
 
   {#snippet card()}
@@ -169,19 +140,12 @@
         <div class="rest-col">{cur.remaining ?? '—'}</div>
       </div>
       <div class="control-bar">
-        <button class="btn-ctrl" disabled={!canControl || !game.match_started} onclick={() => ctrl('undo')}>{t('↩ Undo')}</button>
-        <button class="btn-ctrl" disabled={!canControl || !game.match_started || theirs} onclick={() => ctrl('next-player')}>{t('⏭ Next')}</button>
-        {#if !ownMatch}
-          <button class="btn-ctrl" disabled={!hasCloudControl || !game.match_started} onclick={() => ctrl('next-game')}>{t('▶▶ Next Leg')}</button>
-        {/if}
+        <button class="btn-ctrl" disabled={!ownMatch || !game.match_started} onclick={() => ctrl('/api/x01/undo')}>{t('↩ Undo')}</button>
+        <button class="btn-ctrl" disabled={!ownMatch || !game.match_started || theirs} onclick={() => ctrl('/api/x01/next')}>{t('⏭ Next')}</button>
         {#if ownMatch && detectionOn}
           <button class="btn-ctrl" onclick={() => detectNote('bouncer')}>{t('Bouncer')}</button>
         {/if}
-        {#if boardStopped}
-          <button class="btn-ctrl start" disabled={!hasCloudControl} onclick={() => ctrl('start-board')}><Icon name="board" size={20} />{t('Start')}</button>
-        {:else}
-          <button class="btn-ctrl danger" disabled={!hasCloudControl} onclick={() => ctrl('reset-board')}><Icon name="board" size={20} />{t('Reset')}</button>
-        {/if}
+        <button class="btn-ctrl danger" disabled={!detectionOn} onclick={() => ctrl('/api/control/reset-board')}><Icon name="board" size={20} />{t('Reset')}</button>
       </div>
   {/snippet}
 
@@ -215,7 +179,7 @@
 </LiveLayout>
 
 {#if boardOpen}
-  <DartCorrectModal dartIndex={selectedDartNum - 1} darts={boardDarts} endpoint={correctEndpoint} onClose={() => (boardOpen = false)} />
+  <DartCorrectModal dartIndex={selectedDartNum - 1} darts={boardDarts} endpoint="/api/x01/correct-dart" onClose={() => (boardOpen = false)} />
 {/if}
 
 <style>
@@ -297,13 +261,5 @@
   .btn-ctrl:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
   .btn-ctrl:disabled { opacity: 0.35; cursor: default; transform: none; }
   .btn-ctrl.danger:hover { border-color: var(--red); color: var(--red); }
-  .btn-ctrl.start { border-color: var(--green); color: var(--green); }
-  .abandoned-warning {
-    display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
-    background: rgba(248, 113, 113, 0.1); border: 1px solid var(--red);
-    border-radius: 16px; padding: 0.75rem 1rem; margin: 0;
-    color: var(--red); font-size: 0.85rem;
-  }
-  .abandoned-warning .btn-ctrl { flex: none; min-width: 0; }
 
 </style>

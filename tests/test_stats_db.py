@@ -1087,7 +1087,7 @@ class TestCheckoutByMatch:
 
 class TestCheckoutIsCountedPerDart:
     """A checkout dart is a dart thrown at a score a double can finish (even up to 40, or 50),
-    the way Autodarts counts its checkout %. Ten turns of a real 501 leg ending on D7."""
+    counted per dart. Ten turns of a real 501 leg ending on D7."""
 
     def _play(self, db):
         _open(db)

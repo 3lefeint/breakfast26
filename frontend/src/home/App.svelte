@@ -36,22 +36,14 @@
   import Admin from './views/Admin.svelte';
   import Board from './views/Board.svelte';
 
-  let boardAddress = $state(null);
-
-  onMount(async () => {
+  onMount(() => {
     connect();
     startHealthPolling();
-    try {
-      const r = await fetch('/api/board-address').then((res) => res.json());
-      if (r.address) boardAddress = r.address;
-    } catch (_) {
-      // no board manager configured: the Board entry stays disabled
-    }
   });
 
   // The board stream is connected while the board sends its darts (null otherwise).
   let boardConnected = $derived($gameState.board_darts != null);
-  // The state of the own dart detection's cameras for the top bar (null while it is off).
+  // The state of the board cameras for the top bar (null before the first state arrived).
   let cameras = $derived($gameState.detection?.enabled ? ($gameState.detection.ok ? ($gameState.detection.status === 'blocked' ? 'blocked' : ($gameState.detection.drift === 'warn' ? 'warn' : 'ok')) : 'bad') : null);
 
   let connLabel = $derived(
@@ -196,7 +188,7 @@
 <ConfirmDialog />
 
 {#if $route === 'tv'}
-  <TvApp {boardConnected} mqttOk={$health.mqttOk} autodartsOk={$health.autodartsOk} {cameras} wsConnected={$wsStatus === 'connected'} {connLabel} />
+  <TvApp {boardConnected} mqttOk={$health.mqttOk} {cameras} wsConnected={$wsStatus === 'connected'} {connLabel} />
 {:else}
   <Aurora />
 
@@ -205,9 +197,9 @@
   {/if}
 
   <div class="shell">
-    <TopBar {boardConnected} mqttOk={$health.mqttOk} autodartsOk={$health.autodartsOk} {cameras} wsConnected={$wsStatus === 'connected'} {connLabel}
+    <TopBar {boardConnected} mqttOk={$health.mqttOk} {cameras} wsConnected={$wsStatus === 'connected'} {connLabel}
             updateAvailable={!!$gameState.update?.available} />
-    <Sidebar route={$route} {boardAddress} ownDetection={!!$gameState.detection?.enabled} version={$health.version} build={$health.build} {onVersionTap} />
+    <Sidebar route={$route} version={$health.version} build={$health.build} {onVersionTap} />
 
     <main>
         <div class="page">

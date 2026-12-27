@@ -1,7 +1,7 @@
 <script>
   import { openTv } from '../../lib/router.js';
   import { t } from '../../lib/i18n.js';
-  // The bar above the pages of the Home app: the connections (board, MQTT, Autodarts, and the live
+  // The bar above the pages of the Home app: the connections (board, MQTT, the cameras, and the live
   // connection to this app while it is down), a button that opens the TV view and a shortcut to
   // Settings. It spans the whole width, the brand sits at its left. The TV view uses the same bar
   // (`tv`): without the button that opens it, with the title of the running game in the middle, a
@@ -9,7 +9,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import logo from '../../lib/assets/logo.png';
 
-  let { boardConnected = false, mqttOk = null, autodartsOk = false, cameras = null, wsConnected = true, connLabel = '', tv = false, title = '', glowColor = null, updateAvailable = false, right: rightSlot, titleExtra } = $props();
+  let { boardConnected = false, mqttOk = null, cameras = null, wsConnected = true, connLabel = '', tv = false, title = '', glowColor = null, updateAvailable = false, right: rightSlot, titleExtra } = $props();
 </script>
 
 <header class="topbar" class:glow-green={glowColor === 'green'} class:glow-yellow={glowColor === 'yellow'} class:glow-red={glowColor === 'red'}>
@@ -29,8 +29,6 @@
       {/if}
       {#if cameras}
         <span class="status" title={cameras === 'blocked' ? t('Board blocked') : t('Cameras')}><span class="dot" class:ok={cameras === 'ok'} class:warn={cameras === 'warn' || cameras === 'blocked'}></span><span class="label">{cameras === 'blocked' ? t('Board blocked') : t('Cameras')}</span></span>
-      {:else}
-        <span class="status" title={t('Autodarts')}><span class="dot" class:ok={autodartsOk}></span><span class="label">{t('Autodarts')}</span></span>
       {/if}
     </span>
     {@render rightSlot?.()}

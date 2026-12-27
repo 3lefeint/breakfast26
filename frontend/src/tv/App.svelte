@@ -65,7 +65,7 @@
     lastPhase = phase;
   });
 
-  let { boardConnected = false, mqttOk = null, autodartsOk = false, cameras = null, wsConnected = true, connLabel = '' } = $props();
+  let { boardConnected = false, mqttOk = null, cameras = null, wsConnected = true, connLabel = '' } = $props();
 
   let game = $derived($gameState.game || {});
   let sessionStats = $derived($gameState.session_stats || {});
@@ -132,30 +132,13 @@
   // right now. Red: a real problem. Grey: no status yet, or one we don't
   // recognize — never guess green for something we don't know.
   const BOARD_STATUS_COLOR = {
-    // Autodarts' own raw status vocabulary — forwarded unmodified by the
-    // backend (breakfast/board_status.py), this is what actually arrives
-    // for most events now.
     'Throw': 'green',
-    'Stopped': 'red',
     'Takeout': 'yellow',
-    'Takeout in progress': 'yellow',
-    // Fallback event-name-based strings, used only for events that don't
-    // carry Autodarts' own status field.
-    'Board Started': 'green',
-    'Takeout Finished': 'green',
-    'Calibration Finished': 'green',
-    'Manual reset': 'green',
-    'Takeout Started': 'yellow',
-    'Calibration Started': 'yellow',
-    'Board Starting': 'yellow',
-    'Board Stopped': 'red',
-    'Board Stopping': 'red',
-    'Board Disconnected': 'red',
   };
   let boardStatusColor = $derived(BOARD_STATUS_COLOR[game.board_status] || 'grey');
   // 'grey' (no status yet, or an unrecognized one) keeps the header's
   // default subtle accent glow instead of claiming a color we're not
-  // actually sure of. Own dart detection: a blocked board (something in the way) glows yellow.
+  // actually sure of. A blocked board (something in the way) glows yellow.
   let headerGlow = $derived(cameras === 'blocked' ? 'yellow' : boardStatusColor === 'grey' ? null : boardStatusColor);
 </script>
 
@@ -169,7 +152,7 @@
 
 <CameraMovedPopup />
 
-<TopBar tv {boardConnected} {mqttOk} {autodartsOk} {cameras} {wsConnected} {connLabel} title={matchMeta} glowColor={headerGlow}>
+<TopBar tv {boardConnected} {mqttOk} {cameras} {wsConnected} {connLabel} title={matchMeta} glowColor={headerGlow}>
   {#snippet titleExtra()}
     {#if view === 'tb-live' && !$targetBattle.tiebreak}
       <span class="dots" aria-hidden="true">
@@ -197,7 +180,7 @@
   {/if}
 {:else if view === 'x01'}
   <div id="activeLive">
-    <X01View {game} {sessionStats} hasCloudControl={!!$gameState.has_cloud_control} boardDarts={$gameState.board_view ?? []} own={$x01Own} tournament={$tournament} online={$online} />
+    <X01View {game} {sessionStats} boardDarts={$gameState.board_view ?? []} own={$x01Own} tournament={$tournament} online={$online} />
   </div>
 {:else if view === 'tournament'}
   <div id="activeTournament"><div class="fill">

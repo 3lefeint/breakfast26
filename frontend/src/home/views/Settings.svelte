@@ -2,8 +2,8 @@
   import CameraSettings from './CameraSettings.svelte';
   import { confirmDialog, alertDialog } from '../../lib/confirm.js';
   import { t } from '../../lib/i18n.js';
-  // The settings page: config form (logging/mqtt/stats/web/direct/audio/caller), the look, the voice pack, updates and the Restart button. Grouped into tabs (Appearance, Audio & Voice with
-  // its sub-tabs, Connections, System, Dev); the address is #settings/<tab>[/<sub-tab>]. Save stays below the
+  // The settings page: config form (logging/mqtt/stats/web/cameras/audio/caller), the look, the voice pack, updates and the Restart button. Grouped into tabs (Board Cameras, Connections, Appearance, Audio & Voice with
+  // its sub-tabs, Stream Deck, System, Dev); the address is #settings/<tab>[/<sub-tab>]. Save stays below the
   // tab content and saves the whole config regardless of which tab is showing.
   import { onMount, tick } from 'svelte';
   import { route, navigate, openTv } from '../../lib/router.js';
@@ -29,13 +29,12 @@
   const MASK = '●●●●●';
   const emptyCfg = () => ({
     logging: { level: 'INFO', events: false, file: '' },
-    mqtt: { enabled: true, host: '', port: '', username: '', password: '', base_topic: '' },
+    mqtt: { enabled: false, host: '', port: '', username: '', password: '', base_topic: '' },
     stats: { db: '', timezone: '' },
     web: { port: '', accent_color: '', language: 'en', aurora_animation: true,
            aurora_base: '', aurora_1: '', aurora_2: '', aurora_3: '',
            aurora_palette: '', aurora_streaks: true, aurora_speed: 100, aurora_intensity: 100, aurora_blur: 100,
            aurora_pause_idle: 0, glass_strength: 100, bar_opacity: 92 },
-    direct: { email: '', password: '', board_id: '', board_ws_url: '', board_manager_url: '' },
     audio: { dir: '' },
     caller: {
       enabled: true, per_dart: true, turn_total: true, checkout_limit: 1,
@@ -44,7 +43,7 @@
     record: { file: '' },
     online: { relay_url: '' },
     telemetry: { enabled: false, url: '' },
-    cameras: { enabled: false, ports: null },
+    cameras: { ports: null, resolutions: null, detect_full: false },
     updates: { check: true, auto_install: false },
     // Read-only — not part of the editable form/save flow, set directly in
     // config.toml. Only gates whether the Dev tab below is shown at all.
@@ -52,9 +51,10 @@
   });
 
   const TABS = [
+    { id: 'cameras', label: t('Board Cameras') },
+    { id: 'connections', label: t('Connections') },
     { id: 'appearance', label: t('Appearance') },
     { id: 'audio', label: t('Audio & Voice') },
-    { id: 'connections', label: t('Connections') },
     { id: 'streamdeck', label: t('Stream Deck') },
     { id: 'system', label: t('System') },
   ];
@@ -72,6 +72,7 @@
   const openAudioTab = (id) => navigate('settings/audio/' + id);
 
   let cfg = $state(emptyCfg());
+  let configLoaded = $state(false);   // the camera fields take their start values from the config, so they wait for it
   // Snapshot of what was actually loaded from config.toml, so save() can
   // tell "field is empty because it was never set" apart from "field was
   // cleared just now" — only the latter should send an explicit null to
@@ -126,6 +127,7 @@
       }
       cfg = fresh;
       loadedCfg = JSON.parse(JSON.stringify(fresh));
+      configLoaded = true;
       reportFollowsRelay = !fresh.telemetry.url || fresh.telemetry.url === fresh.online.relay_url;
       if (!reportFollowsRelay) cfg.telemetry.url = fresh.telemetry.url;
       if (!cfg.stats.timezone) {
@@ -212,11 +214,6 @@
     addIfChanged('mqtt', 'base_topic', cfg.mqtt.base_topic);
     addIfChanged('stats', 'db', cfg.stats.db);
     addIfChanged('stats', 'timezone', cfg.stats.timezone);
-    addIfChanged('direct', 'email', cfg.direct.email);
-    addIfChanged('direct', 'password', cfg.direct.password);
-    addIfChanged('direct', 'board_id', cfg.direct.board_id);
-    addIfChanged('direct', 'board_ws_url', cfg.direct.board_ws_url);
-    addIfChanged('direct', 'board_manager_url', cfg.direct.board_manager_url);
     addIfChanged('audio', 'dir', cfg.audio.dir);
     addIfChanged('web', 'accent_color', cfg.web.accent_color);
     for (const { key } of AURORA_COLORS) addIfChanged('web', key, cfg.web[key]);
@@ -242,7 +239,6 @@
     addIfDiffers('logging', 'events', cfg.logging.events);
     addIfDiffers('mqtt', 'enabled', cfg.mqtt.enabled);
     addIfDiffers('telemetry', 'enabled', cfg.telemetry.enabled);
-    addIfDiffers('cameras', 'enabled', cfg.cameras.enabled);
     if (cfg.cameras.ports && JSON.stringify(cfg.cameras.ports) !== JSON.stringify(loadedCfg.cameras?.ports)) (updates.cameras ??= {}).ports = cfg.cameras.ports;
     if (cfg.cameras.resolutions && JSON.stringify(cfg.cameras.resolutions) !== JSON.stringify(loadedCfg.cameras?.resolutions)) (updates.cameras ??= {}).resolutions = cfg.cameras.resolutions;
     addIfDiffers('cameras', 'detect_full', cfg.cameras.detect_full);
@@ -283,14 +279,11 @@
     'mqtt.enabled': t('MQTT enabled'), 'mqtt.host': t('MQTT host'), 'mqtt.port': t('MQTT port'),
     'mqtt.username': t('MQTT username'), 'mqtt.password': t('MQTT password'), 'mqtt.base_topic': t('MQTT base topic'),
     'stats.db': t('Database file'), 'stats.timezone': t('Time zone'),
-    'direct.email': t('Email'), 'direct.password': t('Board data source password'), 'direct.board_id': t('Board ID'),
-    'direct.board_ws_url': t('Board WebSocket URL'), 'direct.board_manager_url': t('Board manager URL'),
     'audio.dir': t('Sounds directory'),
     'caller.enabled': t('Caller enabled'), 'caller.per_dart': t('Call every dart'),
     'caller.turn_total': t('Call turn total'), 'caller.checkout_limit': t('Repeat same Checkout limit'),
     'caller.announce_change': t('Call player change'), 'caller.call_player': t('Call player names'),
     'caller.ambient_volume': t('Ambient volume (0 = off)'), 'caller.call_misses': t('Call a Miss'), 'caller.fun': t('Fun mode'),
-    'cameras.enabled': t('Dart detection (experimental)'),
     'record.file': t('Recording file'), 'web.port': t('Web UI port'),
   };
   const labelOf = (key) => KEY_LABELS[key] ?? key;
@@ -655,32 +648,26 @@
       </div>
     {/if}
   {:else if activeTab === 'connections'}
-    <div class="settings-section">
-      <div class="settings-section-title">{t('Board data source')} <span class="badge restart">{t('needs a restart')}</span></div>
-      <div class="settings-row"><label for="sDirEmail">{t('Email')}</label><input type="text" id="sDirEmail" bind:value={cfg.direct.email}></div>
-      <div class="settings-row"><label for="sDirPass">{t('Password')}</label><input type="password" id="sDirPass" bind:value={cfg.direct.password}></div>
-      <div class="settings-row"><label for="sDirBoard">{t('Board ID')}</label><input type="text" id="sDirBoard" bind:value={cfg.direct.board_id}></div>
-      <div class="settings-row"><label for="sDirBoardWs">{t('Board WebSocket URL')}</label><input type="text" id="sDirBoardWs" placeholder={t('ws://localhost:3180/api/events')} bind:value={cfg.direct.board_ws_url}></div>
-      <div class="settings-row"><label for="sDirBoardMgr">{t('Board manager URL')}</label><input type="text" id="sDirBoardMgr" placeholder={t('(auto-resolved from Autodarts cloud)')} bind:value={cfg.direct.board_manager_url}></div>
-      <Toggle bind:checked={cfg.cameras.enabled} label={t('Dart detection (experimental)')} wide />
-      <p class="note">{t('Reads the darts from the board cameras instead of the board manager. The cameras must not be in use by the board manager. Cannot be switched while a match is running.')}</p>
-      {#if cfg.cameras.enabled}<CameraSettings bind:ports={cfg.cameras.ports} bind:resolutions={cfg.cameras.resolutions} bind:detectFull={cfg.cameras.detect_full} />{/if}
-    </div>
+    <CloudSection bind:address={cfg.online.relay_url} bind:paired onmoved={serverMoved} />
+    <!-- the exchange of matches between the boards ends with the account -->
+    {#if paired === false}<CircleSection />{/if}
 
     <div class="settings-section">
       <div class="settings-section-title">{t('MQTT')} <span class="badge restart">{t('needs a restart')}</span></div>
       <p class="note">{t('Optional - feeds Home Assistant / ESPHome / LED displays.')}</p>
-      <div class="settings-row"><label for="sMqttEnabled">{t('Enabled')}</label><input type="checkbox" id="sMqttEnabled" bind:checked={cfg.mqtt.enabled}></div>
-      <div class="settings-row"><label for="sMqttHost">{t('Host')}</label><input type="text" id="sMqttHost" placeholder="e.g. 192.168.1.100" bind:value={cfg.mqtt.host}></div>
-      <div class="settings-row"><label for="sMqttPort">{t('Port')}</label><input type="number" id="sMqttPort" min="1" max="65535" placeholder="1883" bind:value={cfg.mqtt.port}></div>
-      <div class="settings-row"><label for="sMqttUser">{t('Username')}</label><input type="text" id="sMqttUser" bind:value={cfg.mqtt.username}></div>
-      <div class="settings-row"><label for="sMqttPass">{t('Password')}</label><input type="password" id="sMqttPass" bind:value={cfg.mqtt.password}></div>
-      <div class="settings-row"><label for="sMqttTopic">{t('Base topic')}</label><input type="text" id="sMqttTopic" placeholder={t('autodarts')} bind:value={cfg.mqtt.base_topic}></div>
+      <Toggle bind:checked={cfg.mqtt.enabled} label={t('Enabled')} wide />
+      {#if cfg.mqtt.enabled}
+        <div class="settings-row"><label for="sMqttHost">{t('Host')}</label><input type="text" id="sMqttHost" placeholder="e.g. 192.168.1.100" bind:value={cfg.mqtt.host}></div>
+        <div class="settings-row"><label for="sMqttPort">{t('Port')}</label><input type="number" id="sMqttPort" min="1" max="65535" placeholder="1883" bind:value={cfg.mqtt.port}></div>
+        <div class="settings-row"><label for="sMqttUser">{t('Username')}</label><input type="text" id="sMqttUser" bind:value={cfg.mqtt.username}></div>
+        <div class="settings-row"><label for="sMqttPass">{t('Password')}</label><input type="password" id="sMqttPass" bind:value={cfg.mqtt.password}></div>
+        <div class="settings-row"><label for="sMqttTopic">{t('Base topic')}</label><input type="text" id="sMqttTopic" placeholder="breakfast" bind:value={cfg.mqtt.base_topic}></div>
+      {/if}
     </div>
-
-    <CloudSection bind:address={cfg.online.relay_url} bind:paired onmoved={serverMoved} />
-    <!-- the exchange of matches between the boards ends with the account -->
-    {#if paired === false}<CircleSection />{/if}
+  {:else if activeTab === 'cameras'}
+    <div class="settings-section">
+      {#if configLoaded}<CameraSettings bind:ports={cfg.cameras.ports} bind:resolutions={cfg.cameras.resolutions} bind:detectFull={cfg.cameras.detect_full} />{/if}
+    </div>
   {:else if activeTab === 'system'}
     <div class="settings-section" id="updates-panel">
       <div class="settings-section-title">{t('Updates')}</div>

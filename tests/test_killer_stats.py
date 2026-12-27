@@ -10,7 +10,7 @@ NUMBERS = {"ana": 20, "bo": 5, "cy": 12, "dan": 3}
 
 
 def new_game(db, players=("ana", "bo", "cy"), **kw):
-    game = KillerGame(list(players), FakeMqttClient(), "autodarts", stats_db=db,
+    game = KillerGame(list(players), FakeMqttClient(), "breakfast", stats_db=db,
                       numbers={p: NUMBERS[p] for p in players}, **kw)
     game.announce_start()
     return game
@@ -126,7 +126,7 @@ class TestOverview:
         assert db.killer_overview()["summary"]["games"] == 0
 
     def test_a_double_thrown_for_the_number_counts_as_the_first_turn(self, db):
-        game = KillerGame(["ana", "bo"], FakeMqttClient(), "autodarts", stats_db=db, throw_numbers=True)
+        game = KillerGame(["ana", "bo"], FakeMqttClient(), "breakfast", stats_db=db, throw_numbers=True)
         game.announce_start()
         play(game, hit(20, 2))                      # ana's number is 20 and she is a killer at once
         play(game, hit(5, 1))

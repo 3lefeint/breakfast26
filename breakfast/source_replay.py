@@ -11,7 +11,7 @@ log = logging.getLogger(__name__)
 
 
 def run_replay(file, speed, mqtt_enabled=True, mqtt_host=None, mqtt_port=1883,
-               mqtt_username=None, mqtt_password=None, mqtt_base_topic="autodarts",
+               mqtt_username=None, mqtt_password=None, mqtt_base_topic="breakfast",
                audio_dir=None, audio_profile=None, caller_cfg=None,
                web_port=None, wait_audio=False, config_path=None, log_events=False):
     from breakfast.web import server as web

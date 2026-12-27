@@ -31,14 +31,8 @@ CHILD_ENV = "BREAKFAST_CHILD"
 CRASH_DELAY_S = 5
 
 _FIRST_RUN_CONFIG = """\
-# Breakfast configuration. Enter your Autodarts account under
-# Settings → Autodarts Source in the web UI, then use Restart.
+# Breakfast configuration. Everything can be changed under Settings in the web UI.
 mode = "direct"
-
-[direct]
-email = ""
-password = ""
-board_id = ""
 
 [web]
 port = 8080

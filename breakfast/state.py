@@ -33,10 +33,9 @@ def _safe_player_name(raw):
 
 class GameState:
     def __init__(self):
-        # Lives outside reset(): it follows the local board stream, not the match.
+        # Lives outside reset(): it follows the dart detection, not the match.
         self.board_darts = BoardDarts()
-        self.cloud_darts = None     # the darts of the turn of a match played in Autodarts, with their positions; None without one
-        self.detection = None       # status of the own dart detection (None while the board manager is the source)
+        self.detection = None       # status of the dart detection (None in a replay)
         self.reset()
 
     def reset(self):

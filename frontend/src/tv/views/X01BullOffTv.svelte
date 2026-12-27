@@ -129,7 +129,6 @@
   .rules { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .rule-chip { font-size: clamp(0.65rem, 1vw, 1rem); color: var(--muted); border: 1px solid var(--glass-border); border-radius: 999px; padding: 0.1em 0.7em; }
 
-
   .list-scroll { display: flex; flex-direction: column; gap: 1.2vw; }
   .k-list { list-style: none; padding: 0; margin: 0; }
   .k-list li {

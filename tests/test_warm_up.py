@@ -39,7 +39,7 @@ def triple(n):
 
 
 def new_game(db=None):
-    game = WarmUpGame("ana", FakeMqttClient(), "autodarts", stats_db=db)
+    game = WarmUpGame("ana", FakeMqttClient(), "breakfast", stats_db=db)
     game.announce_start()
     return game
 
@@ -192,7 +192,7 @@ class TestPickedStations:
         assert p.done and sum(p.per_step) == 40
 
     def test_the_snapshot_lists_only_the_picked_stations(self):
-        game = WarmUpGame("ana", FakeMqttClient(), "autodarts", kinds=["triple", "big"])
+        game = WarmUpGame("ana", FakeMqttClient(), "breakfast", kinds=["triple", "big"])
         game.announce_start()
         s = game.snapshot()
         assert s["kinds"] == ["big", "triple"] and s["all"] is False and len(s["steps"]) == 40
@@ -200,7 +200,7 @@ class TestPickedStations:
         assert s["setup"] == {"player": "ana", "stations": ["big", "triple"]}
 
     def test_a_run_over_the_picked_stations_finishes_with_its_own_totals(self, db):
-        game = WarmUpGame("ana", FakeMqttClient(), "autodarts", kinds=["big", "triple"], stats_db=db)
+        game = WarmUpGame("ana", FakeMqttClient(), "breakfast", kinds=["big", "triple"], stats_db=db)
         game.announce_start()
         darts = [big(n) for n in range(1, 21)] + [triple(n) for n in range(1, 21)]
         for i in range(0, 40, 3):
@@ -314,12 +314,12 @@ class TestGame:
 
     def test_a_player_is_needed(self):
         with pytest.raises(ValueError):
-            WarmUpGame(" ", FakeMqttClient(), "autodarts")
+            WarmUpGame(" ", FakeMqttClient(), "breakfast")
 
     def test_the_controller_reads_the_mqtt_command(self, db):
         pub = FakeMqttPub()
-        ctrl = WarmUpController(pub, "autodarts", stats_db=db)
-        pub.subscribed["autodarts/warm_up/command"]('{"action": "start", "player": "bo", "stations": ["double", "eye"]}')
+        ctrl = WarmUpController(pub, "breakfast", stats_db=db)
+        pub.subscribed["breakfast/warm_up/command"]('{"action": "start", "player": "bo", "stations": ["double", "eye"]}')
         assert ctrl.active and ctrl.game.player == "bo" and ctrl.game.kinds == ["double", "eye"]
         assert ctrl.finish_early() is False
         ctrl.stop()
@@ -364,7 +364,7 @@ class TestStats:
 
     def test_runs_over_different_stations_are_never_mixed(self, db):
         self.full_run(db)
-        game = WarmUpGame("ana", FakeMqttClient(), "autodarts", kinds=["eye"], stats_db=db)
+        game = WarmUpGame("ana", FakeMqttClient(), "breakfast", kinds=["eye"], stats_db=db)
         game.announce_start()
         play(game, MISS, MISS, EYE)                                            # three darts for the bull's eye
         (player,) = db.warm_up_overview()["players"]
@@ -407,10 +407,10 @@ class TestStats:
 @pytest.fixture
 def client(tmp_path):
     db = StatsDB(str(tmp_path / "s.db"))
-    wu = WarmUpController(FakeMqttPub(), "autodarts", stats_db=db, on_change=server.push)
-    bb = BlackBeltController(FakeMqttPub(), "autodarts", stats_db=db)
-    ft = FieldTrainingController(FakeMqttPub(), "autodarts", stats_db=db)
-    elim = EliminationController(FakeMqttPub(), "autodarts", stats_db=db)
+    wu = WarmUpController(FakeMqttPub(), "breakfast", stats_db=db, on_change=server.push)
+    bb = BlackBeltController(FakeMqttPub(), "breakfast", stats_db=db)
+    ft = FieldTrainingController(FakeMqttPub(), "breakfast", stats_db=db)
+    elim = EliminationController(FakeMqttPub(), "breakfast", stats_db=db)
     server.wire(None, elim, stats_tracker=StatsTracker(db), ft_ctrl=ft, bb_ctrl=bb, wu_ctrl=wu)
     yield TestClient(server.app), wu, bb, ft, elim
     server.wire(None, None)
@@ -494,5 +494,5 @@ def test_a_database_from_before_the_stations_gets_the_column_and_counts_its_runs
     db = StatsDB(path)
     (mode,) = db.warm_up_overview()["players"][0]["modes"]
     assert mode["kinds"] == list(KINDS) and mode["runs"][0]["darts"] == 1
-    game = WarmUpGame("ana", FakeMqttClient(), "autodarts", kinds=["big"], stats_db=db)       # a new run stores its kinds
+    game = WarmUpGame("ana", FakeMqttClient(), "breakfast", kinds=["big"], stats_db=db)       # a new run stores its kinds
     assert db._conn.execute("SELECT kinds FROM warm_up_games WHERE match_id = ?", (game.match_id,)).fetchone()[0] == "big"

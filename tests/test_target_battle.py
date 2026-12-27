@@ -51,7 +51,7 @@ def new_game(players=("ana", "bo"), db=None, **kw):
     client = FakeMqttClient()
     kw.setdefault("rounds", 2)
     kw.setdefault("targets", [20] * kw["rounds"])
-    game = TargetBattleGame(list(players), client, "autodarts", stats_db=db, **kw)
+    game = TargetBattleGame(list(players), client, "breakfast", stats_db=db, **kw)
     game.announce_start()
     return game
 
@@ -74,7 +74,7 @@ class TestSetup:
     def test_a_setup_that_cannot_be_played_is_refused(self, kwargs):
         players = kwargs.pop("players")
         with pytest.raises(ValueError):
-            TargetBattleGame(players, FakeMqttClient(), "autodarts", **kwargs)
+            TargetBattleGame(players, FakeMqttClient(), "breakfast", **kwargs)
 
     def test_one_player_is_enough(self):
         assert new_game(players=("ana",)).current_player == "ana"
@@ -257,9 +257,9 @@ class TestDartsOnTheBoard:
     def test_the_live_turn_is_published_over_mqtt(self):
         game = new_game()
         game.on_board_state(2, [hit(20, 3), MISS])
-        assert game.client.last("autodarts/target_battle/current/dart1") == "3"
-        assert game.client.last("autodarts/target_battle/current/dart2") == "0"
-        assert game.client.last("autodarts/target_battle/current/total") == "3"
+        assert game.client.last("breakfast/target_battle/current/dart1") == "3"
+        assert game.client.last("breakfast/target_battle/current/dart2") == "0"
+        assert game.client.last("breakfast/target_battle/current/total") == "3"
 
 
 class TestUndoAndCorrection:
@@ -458,7 +458,7 @@ class TestStoredGame:
 class TestMqtt:
     def test_the_state_is_published_and_follows_the_game(self):
         game = new_game(players=("ana", "bo"), rounds=2, targets=[5, 12])
-        topic = "autodarts/target_battle"
+        topic = "breakfast/target_battle"
         assert game.client.last(f"{topic}/active") == "true"
         assert (game.client.last(f"{topic}/round"), game.client.last(f"{topic}/rounds")) == ("1", "2")
         assert game.client.last(f"{topic}/target") == "5"
@@ -477,11 +477,11 @@ class TestMqtt:
     def test_the_game_is_over_when_the_state_says_so(self):
         game = new_game(players=("ana",), rounds=1, targets=[20])
         play(game, MISS)
-        assert game.client.last("autodarts/target_battle/active") == "false"
+        assert game.client.last("breakfast/target_battle/active") == "false"
 
     def test_every_state_change_reaches_the_screens(self):
         changes = []
-        game = TargetBattleGame(["ana"], FakeMqttClient(), "autodarts", rounds=1, targets=[20],
+        game = TargetBattleGame(["ana"], FakeMqttClient(), "breakfast", rounds=1, targets=[20],
                                 on_change=lambda: changes.append(1))
         game.announce_start()
         before = len(changes)
@@ -492,7 +492,7 @@ class TestMqtt:
 class TestController:
     def _controller(self, db=None):
         pub = FakeMqttPub()
-        return TargetBattleController(pub, "autodarts", stats_db=db), pub
+        return TargetBattleController(pub, "breakfast", stats_db=db), pub
 
     def test_a_started_game_is_active_and_gets_the_board_state(self):
         ctrl, _ = self._controller()
@@ -505,7 +505,7 @@ class TestController:
     def test_the_game_is_assigned_before_the_screens_are_told(self):
         pub = FakeMqttPub()
         seen = []
-        ctrl = TargetBattleController(pub, "autodarts", on_change=lambda: seen.append(ctrl.game is not None))
+        ctrl = TargetBattleController(pub, "breakfast", on_change=lambda: seen.append(ctrl.game is not None))
         ctrl.start(["ana"], rounds=1, targets=[20])
         assert seen and all(seen)
 
@@ -514,8 +514,8 @@ class TestController:
         ctrl.start(["ana"], rounds=1, targets=[20])
         ctrl.stop()
         assert ctrl.game is None and ctrl.active is False
-        assert pub.client.last("autodarts/target_battle/state") == ""
-        assert pub.client.last("autodarts/target_battle/active") == "false"
+        assert pub.client.last("breakfast/target_battle/state") == ""
+        assert pub.client.last("breakfast/target_battle/active") == "false"
 
     def test_a_setup_that_cannot_be_played_is_refused(self):
         ctrl, _ = self._controller()
@@ -525,7 +525,7 @@ class TestController:
 
     def test_mqtt_commands_start_correct_undo_and_stop(self):
         ctrl, pub = self._controller()
-        handler = pub.subscribed["autodarts/target_battle/command"]
+        handler = pub.subscribed["breakfast/target_battle/command"]
         handler(json.dumps({"action": "start", "players": ["ana", "bo"], "rounds": 2,
                             "targets": [20, 20], "scoring": "triples", "tiebreak": True}))
         assert ctrl.active and ctrl.game.scoring == "triples" and ctrl.game.tiebreak_enabled
@@ -539,7 +539,7 @@ class TestController:
 
     def test_a_start_command_that_cannot_be_played_is_ignored(self):
         ctrl, pub = self._controller()
-        handler = pub.subscribed["autodarts/target_battle/command"]
+        handler = pub.subscribed["breakfast/target_battle/command"]
         handler(json.dumps({"action": "start", "players": [], "rounds": 1}))
         handler(json.dumps({"action": "start", "players": ["ana"], "rounds": "many"}))
         handler("not json")
@@ -548,11 +548,11 @@ class TestController:
     def test_players_can_be_added_and_hidden_over_mqtt(self):
         db = StatsDB(":memory:")
         ctrl, pub = self._controller(db)
-        handler = pub.subscribed["autodarts/target_battle/command"]
+        handler = pub.subscribed["breakfast/target_battle/command"]
         handler(json.dumps({"action": "add_player", "name": "ana"}))
-        assert json.loads(pub.client.last("autodarts/target_battle/known_players")) == ["ana"]
+        assert json.loads(pub.client.last("breakfast/target_battle/known_players")) == ["ana"]
         handler(json.dumps({"action": "remove_player", "name": "ana"}))
-        assert json.loads(pub.client.last("autodarts/target_battle/known_players")) == []
+        assert json.loads(pub.client.last("breakfast/target_battle/known_players")) == []
 
 
 class TestAchievements:
@@ -618,7 +618,7 @@ class TestColorsAndWheel:
         db = StatsDB(":memory:")
         db.upsert_player("ana")
         db.set_player_color("ana", "#123456")
-        ctrl = TargetBattleController(FakeMqttPub(), "autodarts", stats_db=db)
+        ctrl = TargetBattleController(FakeMqttPub(), "breakfast", stats_db=db)
         ctrl.start(["ana", "bo"], rounds=1, targets=[20])
         players = {p["name"]: p for p in ctrl.game.snapshot()["players"]}
         assert players["ana"]["color"] == "#123456"

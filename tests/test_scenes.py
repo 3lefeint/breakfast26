@@ -1215,7 +1215,7 @@ class TestElimination:
     def play(self, replace):
         audio = FakeAudio(files={"boom.mp3"})
         scene_engine = engine_with(graph(trigger("elim.life_lost"), sound(replace=replace), edges=[("t", "s")]), audio)
-        game = EliminationGame(["anna", "ben"], 3, FakeMqtt(), "autodarts", audio=audio)
+        game = EliminationGame(["anna", "ben"], 3, FakeMqtt(), "breakfast", audio=audio)
         game.scenes = scene_engine
         game._apply_turn("anna", 50, silent=True)         # the first turn passes with anything
         audio.calls.clear()
@@ -1234,14 +1234,14 @@ class TestElimination:
 
     def test_no_scene_no_change(self):
         audio = FakeAudio()
-        game = EliminationGame(["anna", "ben"], 3, FakeMqtt(), "autodarts", audio=audio)
+        game = EliminationGame(["anna", "ben"], 3, FakeMqtt(), "breakfast", audio=audio)
         game._apply_turn("anna", 50, silent=True)
         game.on_board_state(3, [throw(1, 1)] * 3)
         assert "life_lost" in audio.calls and not audio.played
 
     def test_a_replayed_turn_fires_no_scene(self):
         audio = FakeAudio()
-        game = EliminationGame(["anna", "ben"], 3, FakeMqtt(), "autodarts", audio=audio)
+        game = EliminationGame(["anna", "ben"], 3, FakeMqtt(), "breakfast", audio=audio)
         game.scenes = engine_with(graph(trigger("elim.turn_start"), sound(), edges=[("t", "s")]), audio)
         game._apply_turn("anna", 50, silent=True)
         assert audio.played == []

@@ -56,7 +56,7 @@ puts the match into `paused` until it rejoins or the host decides. A `finished` 
 | `leave` | | leaves for good |
 
 A **throw** is `{"number": 20, "multiplier": 3, "name": "T20"}` (`number` 0 to 20 or 25) plus optionally `x`, `y`
-(Autodarts coordinates) and `entry`. `seq` counts the finished turns, starting at 1; a `dart`
+(unit: the outer edge of the double ring, y up) and `entry`. `seq` counts the finished turns, starting at 1; a `dart`
 carries the `seq` of the turn it belongs to.
 
 `turn.next_player` is the player up next as the sender's rules computed it (`null` when the

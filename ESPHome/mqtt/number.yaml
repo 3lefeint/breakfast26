@@ -1,9 +1,9 @@
 number:
-- name: "Autodarts Notebook Screen Brightness"
-  unique_id: "autodarts_notebook_screen_brightness"
+- name: "Breakfast Notebook Screen Brightness"
+  unique_id: "breakfast_notebook_screen_brightness"
   icon: mdi:brightness-6
-  command_topic: "autodarts/notebook/screen/brightness/set"
-  state_topic: "autodarts/notebook/screen/brightness/state"
+  command_topic: "breakfast/notebook/screen/brightness/set"
+  state_topic: "breakfast/notebook/screen/brightness/state"
   command_template: "{{ value | int }}"
   value_template: "{{ value_json.brightness_pct }}"
   min: 0
@@ -11,13 +11,13 @@ number:
   step: 1
   mode: slider
   availability:
-    - topic: "autodarts/notebook/status"
+    - topic: "breakfast/notebook/status"
       value_template: "{{ value_json.state }}"
       payload_available: "online"
       payload_not_available: "offline"
   device:
     identifiers:
-      - "autodarts_notebook"
-    name: "Autodarts Notebook"
+      - "breakfast_notebook"
+    name: "Breakfast Notebook"
     manufacturer: "Microsoft"
     model: "Surface Book 2"

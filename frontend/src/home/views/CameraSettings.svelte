@@ -83,7 +83,7 @@
 </script>
 
 <div class="cameras">
-  <div class="title">{t('Board cameras')}</div>
+  <div class="title">{t('Board Cameras')}</div>
   <p class="note">{t('Choose which camera is which, in the order of the board. The cameras are told apart by their USB port, so they keep their place when they are plugged in again.')}</p>
   <p class="note">{t('Saving restarts the dart detection with the new cameras or resolutions; the darts on the board are counted again. A camera needs a calibration for each resolution; one it had before comes back.')}</p>
   {#each [0, 1, 2] as i (i)}

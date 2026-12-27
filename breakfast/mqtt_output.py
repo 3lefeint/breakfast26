@@ -20,7 +20,7 @@ def _publish(client, topic, payload, retain=True):
 
 
 class MqttPublisher:
-    def __init__(self, host, port=1883, username=None, password=None, base_topic="autodarts"):
+    def __init__(self, host, port=1883, username=None, password=None, base_topic="breakfast"):
         self.host = host
         self.port = port
         self.base_topic = base_topic.rstrip("/")
@@ -90,7 +90,7 @@ class MqttPublisher:
                 log.error("MQTT handler error [%s]: %s", message.topic, e)
 
     def publish_event(self, event):
-        """Publish a non-retained real-time event to autodarts/events/{type}.
+        """Publish a non-retained real-time event to breakfast/events/{type}.
 
         These are atomic single-message events for ESPHome/other consumers that
         need all relevant data in one payload without retained-topic ordering races.
@@ -169,7 +169,7 @@ class MqttPublisher:
     def publish_freeplay(self, count, throws):
         """Publish freeplay state when no match is active.
 
-        Uses separate autodarts/freeplay/ topics to avoid interfering with
+        Uses separate breakfast/freeplay/ topics to avoid interfering with
         game state. ESPHome reads these directly via MQTT subscriptions.
         """
         base = f"{self.base_topic}/freeplay"

@@ -16,7 +16,7 @@ def th(field):
 
 
 def game(score=40, attempts=3, db=None, **kw):
-    g = CheckoutTrainingGame("ana", FakeMqttPub().client, "autodarts", attempts=attempts, stats_db=db,
+    g = CheckoutTrainingGame("ana", FakeMqttPub().client, "breakfast", attempts=attempts, stats_db=db,
                              rng=random.Random(4), **kw)
     g.score = score
     return g
@@ -52,11 +52,11 @@ class TestSetup:
                    {"attempts": 101}, {"low": 169, "high": 169}):
             args = {"player": "ana", "low": 2, "high": 170, "attempts": 5, **kw}
             with pytest.raises(ValueError):
-                CheckoutTrainingGame(args.pop("player"), FakeMqttPub().client, "autodarts", **args)
+                CheckoutTrainingGame(args.pop("player"), FakeMqttPub().client, "breakfast", **args)
 
     def test_the_first_score_is_a_finishable_one_inside_the_range(self):
         for seed in range(30):
-            g = CheckoutTrainingGame("ana", FakeMqttPub().client, "autodarts", low=101, high=110,
+            g = CheckoutTrainingGame("ana", FakeMqttPub().client, "breakfast", low=101, high=110,
                                      attempts=3, rng=random.Random(seed))
             assert 101 <= g.score <= 110 and routes.finishable(g.score)
 
@@ -200,7 +200,7 @@ class TestCorrections:
 
 class TestStats:
     def _play(self, db, player="ana"):
-        g = CheckoutTrainingGame(player, FakeMqttPub().client, "autodarts", low=2, high=170, attempts=3,
+        g = CheckoutTrainingGame(player, FakeMqttPub().client, "breakfast", low=2, high=170, attempts=3,
                                  stats_db=db, rng=random.Random(1))
         for score, fields in ((40, ["D20"]), (81, ["T19", "S20", "S1"]), (170, ["T20", "T20", "50"])):
             g.score = score
@@ -262,7 +262,7 @@ class TestStats:
 
 class TestController:
     def test_start_begins_a_run_and_a_start_command_works(self):
-        ctrl = CheckoutTrainingController(FakeMqttPub(), "autodarts")
+        ctrl = CheckoutTrainingController(FakeMqttPub(), "breakfast")
         ctrl.start("ana", low=41, high=100, attempts=4, show_route=True)
         assert ctrl.active and ctrl.game.low == 41 and ctrl.game.show_route is True
         ctrl.stop()
@@ -280,7 +280,7 @@ def test_next_ends_an_attempt_without_a_dart_as_failed():
 
 class TestRemaining:
     def last(self, g):
-        return g.client.last("autodarts/checkout_training/remaining")
+        return g.client.last("breakfast/checkout_training/remaining")
 
     def test_the_score_left_follows_the_darts_of_the_attempt(self):
         g = game(score=100)

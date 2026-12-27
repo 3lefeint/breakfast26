@@ -14,7 +14,7 @@ def db(tmp_path):
 
 def run(db, player, field, darts, turns, finish=False):
     """A run: `turns` is a list of dart lists, one per turn."""
-    game = FieldTrainingGame(player, FakeMqttClient(), "autodarts", field, darts=darts, stats_db=db)
+    game = FieldTrainingGame(player, FakeMqttClient(), "breakfast", field, darts=darts, stats_db=db)
     game.announce_start()
     for throws in turns:
         play(game, *throws)
@@ -61,7 +61,7 @@ def test_the_hit_rate_covers_all_darts_and_the_positions_are_listed(db):
 
 
 def test_an_open_run_and_a_hidden_player_are_left_out(db):
-    game = FieldTrainingGame("ana", FakeMqttClient(), "autodarts", 20, darts=6, stats_db=db)
+    game = FieldTrainingGame("ana", FakeMqttClient(), "breakfast", 20, darts=6, stats_db=db)
     play(game, hit(20, 1), hit(20, 1), hit(20, 1))
     assert db.field_training_overview() == {"players": []}
     run(db, "bo", 20, 3, [(hit(20, 1), hit(20, 1), hit(20, 1))])
