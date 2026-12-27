@@ -126,8 +126,8 @@ With Docker the port is the one the host publishes, `BREAKFAST_PORT` in an untra
 Open `http://<host>:8080` from any device on your network. **Play** sets up and starts the games and drills,
 **Players** lists the players with their profiles and achievements and merges a player that was created twice (for example after a name change) into another one or deletes a player, **Stats** shows the statistics, and
 **Settings** edits everything in `config.toml` without touching the file, in tabs: **Board Cameras**, **Connections** (Breakfast Cloud,
-MQTT), **Appearance** (language, palette with its accent color, animated background), **Audio & Voice** (caller, voice pack,
-achievement sounds), **Stream Deck** and **System** (updates, usage reports, statistics).
+MQTT, usage reports), **Appearance** (language, palette with its accent color, animated background), **Audio & Voice** (caller, voice pack,
+achievement sounds), **Stream Deck** and **System** (updates, statistics).
 It stays available while a game runs, with a link back to the game. A setting that needs a restart is listed in a
 notice with a Restart button. The TV view (`/#tv`) and the `/audio` page are described below.
 
@@ -410,11 +410,11 @@ for the persons who share theirs. Shared scenes, achievement sounds and colors g
 ### Usage reports
 
 Breakfast can report errors and basic usage anonymously, to help find problems on setups other than the
-developer's. It is off by default; switch it on under Settings → System → **Usage reports**. A report holds the
+developer's. It is off by default; switch it on under Settings → Connections → **Usage reports**. A report holds the
 version, the platform, the game modes played with their duration, and the errors that occur (type and code
 location), sent under a random installation ID. It never holds player names, scores, IP addresses or error
-messages. **Show what is sent** lists the queued and the recently sent reports. The reports go to the relay
-(`[telemetry] url`, by default `[online] relay_url`, see [relay/README.md](relay/README.md)).
+messages. **Show what is sent** lists the queued and the recently sent reports. Once a day Breakfast also sends
+the version, the platform and the operating system under that ID (`[telemetry] heartbeat = false` turns it off).
 
 ### Stream Deck
 

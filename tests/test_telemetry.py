@@ -132,10 +132,60 @@ def test_flush_sends_the_envelope_and_remembers_what_was_sent(tmp_path, endpoint
     assert t.preview()["queued"] == [] and len(t.preview()["sent"]) == 1
 
 
-def test_the_url_defaults_to_the_relay_address(tmp_path):
+def test_the_url_defaults_to_the_fixed_address_not_the_online_relay(tmp_path):
     path = tmp_path / "config.toml"
     cfg_mod.write(str(path), {"telemetry": {"enabled": True}, "online": {"relay_url": "wss://relay.example/"}})
-    assert telemetry.Telemetry(path).settings() == (True, "https://relay.example")
+    assert telemetry.Telemetry(path).settings() == (True, True, telemetry.DEFAULT_URL)
+
+
+def test_a_set_url_overrides_the_fixed_address(tmp_path):
+    assert make(tmp_path, url="wss://relay.example/").settings()[2] == "https://relay.example"
+
+
+def test_the_heartbeat_is_recorded_while_reports_are_off(tmp_path, endpoint):
+    t = make(tmp_path, enabled=False, url=endpoint.url)
+    t.record("app_start")
+    assert t.heartbeat_due()
+    t.heartbeat()
+    assert not t.heartbeat_due()
+    assert t.flush() is True
+    events = endpoint.bodies[0][1]["events"]
+    assert [e["type"] for e in events] == ["heartbeat"] and events[0]["os"] == t.os
+
+
+def test_the_heartbeat_can_be_switched_off_in_the_file(tmp_path):
+    path = tmp_path / "config.toml"
+    cfg_mod.write(str(path), {"telemetry": {"heartbeat": False}})
+    t = telemetry.Telemetry(path)
+    assert not t.heartbeat_due()
+    t.heartbeat()
+    assert t.preview()["queued"] == []
+
+
+def test_the_heartbeat_is_due_again_after_a_day(tmp_path, monkeypatch):
+    t = make(tmp_path, enabled=False)
+    t.heartbeat()
+    later = telemetry.time.monotonic() + telemetry.HEARTBEAT_INTERVAL_S
+    monkeypatch.setattr(telemetry.time, "monotonic", lambda: later)
+    assert t.heartbeat_due()
+
+
+def test_switching_reports_off_keeps_the_heartbeat(tmp_path):
+    t = make(tmp_path)
+    t.record("app_start")
+    t.heartbeat()
+    cfg_mod.write(str(tmp_path / "config.toml"), {"telemetry": {"enabled": False}})
+    t.settings_changed()
+    assert [e["type"] for e in t.preview()["queued"]] == ["heartbeat"]
+
+
+def test_the_os_name_keeps_only_safe_characters(monkeypatch):
+    monkeypatch.setattr(telemetry.platform_mod, "system", lambda: "Linux")
+    monkeypatch.setattr(telemetry.Path, "exists", lambda self: False)
+    monkeypatch.setattr(telemetry.platform_mod, "freedesktop_os_release", lambda: {"NAME": "Debian GNU/Linux", "VERSION_ID": "12"})
+    assert telemetry.detect_os() == "Debian GNU/Linux 12"
+    monkeypatch.setattr(telemetry.platform_mod, "freedesktop_os_release", lambda: {"NAME": "<b>Odd;OS</b>" * 9})
+    assert len(telemetry.detect_os()) <= 40 and "<" not in telemetry.detect_os() and ";" not in telemetry.detect_os()
 
 
 def test_events_stay_queued_while_the_endpoint_is_down(tmp_path):
@@ -199,6 +249,6 @@ def test_the_config_route_reports_the_setting(tmp_path):
     cfg_mod.write(str(tmp_path / "config.toml"), {"telemetry": {"enabled": True, "url": "https://x.example"}})
     server.wire(None, None, config_path=str(tmp_path / "config.toml"))
     try:
-        assert asyncio.run(server.get_config())["telemetry"] == {"enabled": True, "url": "https://x.example"}
+        assert asyncio.run(server.get_config())["telemetry"] == {"enabled": True}
     finally:
         server.wire(None, None)

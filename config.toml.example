@@ -48,7 +48,8 @@ port = 8080
 # Settings → Usage reports shows exactly what is queued and what was sent.
 # [telemetry]
 # enabled = false
-# url = "https://breakfast-relay.example.workers.dev"   # default: the [online] relay_url
+# heartbeat = true          # a daily sign of life with version, platform and system; false: never
+# url = "https://cloud.example.org/api/v1"   # only to send them to another server
 
 # ── Updates ──────────────────────────────────────────────────────────────────
 # Looks for a newer release once after the start and then every 24 hours, and shows a notice in the app.

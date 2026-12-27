@@ -195,7 +195,6 @@ export default {
   'Unexpected answer from Breakfast. Restart it and reload this page.': 'Unerwartete Antwort von Breakfast. Starte es neu und lade die Seite neu.',
   'Usage reports': 'Nutzungsberichte',
   'Send anonymous usage and error reports': 'Anonyme Nutzungs- und Fehlerberichte senden',
-  'Report address': 'Adresse der Berichte',
   'Off by default. Sends the version, the platform, the game modes played with their duration and the errors that occur, under a random installation ID. No player names, scores or addresses.': 'Standardmäßig aus. Sendet die Version, die Plattform, die gespielten Spielarten mit ihrer Dauer und auftretende Fehler, unter einer zufälligen Installations-ID. Keine Spielernamen, Punktzahlen oder Adressen.',
   'Show what is sent': 'Zeige, was gesendet wird',
   'Installation ID': 'Installations-ID',
