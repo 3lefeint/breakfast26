@@ -1,12 +1,14 @@
-"""Opt-in anonymous usage and error reporting.
+"""Anonymous installation heartbeat and opt-in usage and error reporting.
 
-Off unless `[telemetry] enabled = true`. Events are queued in memory and sent in batches by a background
-thread to `POST <url>/telemetry` (the relay Worker, see relay/README.md). A failing endpoint never reaches
-the games: every error here is logged at debug level and dropped.
+A `heartbeat` (version, platform, operating system) goes out after the start and then once a day, unless
+`[telemetry] heartbeat = false`. Game and error events are sent only with `[telemetry] enabled = true`.
+Events are queued in memory and sent in batches by a background thread to `POST <url>/telemetry`
+(Breakfast Cloud). A failing endpoint never reaches the games: every error here is logged at debug
+level and dropped.
 
 What is sent is fixed by the event builders below: a random installation id, the version and the platform,
-and per event only counters, durations, game modes and code locations. No player names, no scores, no IP
-address, no exception messages (they can carry names), no absolute paths.
+and per event only counters, durations, game modes, the operating system name and code locations. No player
+names, no scores, no IP address, no exception messages (they can carry names), no absolute paths.
 """
 
 import collections
@@ -30,6 +32,8 @@ from breakfast import config as cfg_mod
 log = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = 1
+DEFAULT_URL = "https://breakfast.mcfx.ch/api/v1"
+HEARTBEAT_INTERVAL_S = 24 * 3600
 FLUSH_INTERVAL_S = 60
 SEND_TIMEOUT_S = 10
 BATCH_MAX = 50
@@ -41,6 +45,7 @@ FRAMES_MAX = 8
 _SAFE_MODE = re.compile(r"[A-Za-z0-9 _-]{1,24}\Z")
 _SAFE_NAME = re.compile(r"[A-Za-z0-9_$.]{1,40}\Z")
 _SAFE_FRAME = re.compile(r"[\w.$-]{1,60}:\d{1,6}(:\d{1,6})?( in [\w.<>$-]{1,80})?\Z")
+_OS_CHARS = re.compile(r"[^A-Za-z0-9 ._()/+-]")
 
 
 def _now_iso():
@@ -65,6 +70,28 @@ def detect_platform():
     return {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}.get(platform_mod.system(), "other")
 
 
+def detect_os():
+    """The operating system with its major version, such as `Windows 11` or `Debian GNU/Linux 12`."""
+    try:
+        system = platform_mod.system()
+        if system == "Windows":
+            build = sys.getwindowsversion().build
+            name = "Windows 11" if build >= 22000 else f"Windows {platform_mod.release()}"
+        elif system == "Darwin":
+            name = "macOS " + platform_mod.mac_ver()[0].split(".")[0]
+        elif system == "Linux" and Path("/.dockerenv").exists():
+            # The distribution of the image says nothing about the host; its kernel does a little.
+            name = "Linux " + ".".join(platform_mod.release().split(".")[:2])
+        elif system == "Linux":
+            info = platform_mod.freedesktop_os_release()
+            name = f"{info.get('NAME', 'Linux')} {info.get('VERSION_ID', '')}"
+        else:
+            name = system
+    except Exception:
+        name = ""
+    return _OS_CHARS.sub("", name).strip()[:40].strip() or "other"
+
+
 def safe_frames(frames):
     """Keep only the entries that look like `file.py:12 in function`; nothing else leaves the machine."""
     out = []
@@ -87,13 +114,15 @@ class Telemetry:
         self.config_path = Path(config_path)
         self.version = version
         self.platform = detect_platform()
+        self.os = detect_os()
         self._lock = threading.Lock()
         self._queue = collections.deque(maxlen=QUEUE_MAX)
         self._sent = collections.deque(maxlen=SENT_KEEP)
         self._matches = {}          # match_id -> (mode, monotonic start) of the matches not finished yet
         self._seen_errors = {}      # (exc, place) -> monotonic time of the last report
         self._install_id = None
-        self._settings_cache = (None, (False, ""))      # (mtime, (enabled, url))
+        self._settings_cache = (None, (False, False, ""))      # (mtime, (enabled, heartbeat, url))
+        self._last_heartbeat = None
         self._wake = threading.Event()
         self._thread = None
         self._stop = False
@@ -102,21 +131,26 @@ class Telemetry:
     # ── settings ──────────────────────────────────────────────────────────────
 
     def settings(self):
-        """(enabled, endpoint base url) from config.toml, re-read when the file changes."""
+        """(enabled, heartbeat, endpoint base url) from config.toml, re-read when the file changes."""
         try:
             mtime = self.config_path.stat().st_mtime_ns
         except OSError:
-            return False, ""
-        if self._settings_cache[0] != mtime:
-            raw = cfg_mod.load(self.config_path)
+            mtime = None
+        if self._settings_cache[0] != mtime or mtime is None:
+            raw = cfg_mod.load(self.config_path) if mtime is not None else {}
             section = raw.get("telemetry", {})
-            url = section.get("url") or raw.get("online", {}).get("relay_url") or ""
-            self._settings_cache = (mtime, (section.get("enabled") is True, _http_base(str(url))))
+            url = section.get("url") or DEFAULT_URL
+            self._settings_cache = (mtime, (section.get("enabled") is True, section.get("heartbeat") is not False,
+                                            _http_base(str(url))))
         return self._settings_cache[1]
 
     @property
     def enabled(self):
         return self.settings()[0]
+
+    @property
+    def heartbeat_on(self):
+        return self.settings()[1]
 
     def install_id(self, create=True):
         """The random id of this installation, kept in `telemetry-id` next to config.toml."""
@@ -142,12 +176,22 @@ class Telemetry:
     # ── recording ─────────────────────────────────────────────────────────────
 
     def record(self, type_, **fields):
-        if not self.enabled:
+        if not (self.enabled or (type_ == "heartbeat" and self.heartbeat_on)):
             return
         with self._lock:
             self._queue.append({"type": type_, "ts": _now_iso(), **fields})
         if len(self._queue) >= BATCH_MAX:
             self._wake.set()
+
+    def heartbeat(self):
+        """The daily sign of life of this installation: version, platform and operating system."""
+        self._last_heartbeat = time.monotonic()
+        self.record("heartbeat", os=self.os)
+
+    def heartbeat_due(self):
+        if not self.heartbeat_on:
+            return False
+        return self._last_heartbeat is None or time.monotonic() - self._last_heartbeat >= HEARTBEAT_INTERVAL_S
 
     def app_start(self):
         raw = cfg_mod.load(self.config_path)
@@ -197,13 +241,18 @@ class Telemetry:
         return {"protocol_version": PROTOCOL_VERSION, "install_id": self.install_id(), "version": self.version,
                 "platform": self.platform, "events": events}
 
+    def _drop_unwanted(self, enabled, heartbeat):
+        """Drop the queued events the settings no longer allow. Call with the lock held."""
+        if not enabled:
+            kept = [e for e in self._queue if heartbeat and e["type"] == "heartbeat"]
+            self._queue.clear()
+            self._queue.extend(kept)
+
     def flush(self):
         """Send up to BATCH_MAX queued events. Returns True if nothing is left to retry later."""
-        enabled, base = self.settings()
+        enabled, heartbeat, base = self.settings()
         with self._lock:
-            if not enabled:
-                self._queue.clear()
-                return True
+            self._drop_unwanted(enabled, heartbeat)
             batch = list(self._queue)[:BATCH_MAX]
         if not batch or not base:
             return True
@@ -226,30 +275,33 @@ class Telemetry:
 
     def preview(self):
         """What would be sent, and what was sent lately."""
-        enabled, base = self.settings()
+        enabled, heartbeat, base = self.settings()
         with self._lock:
             queued, sent = list(self._queue), list(self._sent)
         return {
             "enabled": enabled,
+            "heartbeat": heartbeat,
             "endpoint": base + "/telemetry" if base else None,
             "install_id": self.install_id(create=False),
             "version": self.version,
             "platform": self.platform,
+            "os": self.os,
             "queued": queued,
             "sent": sent,
         }
 
     def settings_changed(self):
         """Called after the settings were saved: a newly switched-on installation announces itself."""
-        self._settings_cache = (None, (False, ""))
-        if self.enabled:
+        self._settings_cache = (None, (False, False, ""))
+        enabled, heartbeat, _ = self.settings()
+        if enabled:
             if not self._seen_start:
                 self._seen_start = True
                 self.app_start()
         else:
             self._seen_start = False
             with self._lock:
-                self._queue.clear()
+                self._drop_unwanted(enabled, heartbeat)
 
     # ── background thread and hooks ───────────────────────────────────────────
 
@@ -273,6 +325,8 @@ class Telemetry:
             self._wake.wait(FLUSH_INTERVAL_S)
             self._wake.clear()
             try:
+                if self.heartbeat_due():
+                    self.heartbeat()
                 self.flush()
             except Exception:
                 log.debug("Telemetry: flush failed", exc_info=True)

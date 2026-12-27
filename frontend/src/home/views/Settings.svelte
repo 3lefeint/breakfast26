@@ -42,7 +42,7 @@
     },
     record: { file: '' },
     online: { relay_url: '' },
-    telemetry: { enabled: false, url: '' },
+    telemetry: { enabled: false },
     cameras: { ports: null, resolutions: null, detect_full: false },
     updates: { check: true, auto_install: false },
     // Read-only — not part of the editable form/save flow, set directly in
@@ -100,21 +100,12 @@
     }
   }
 
-  // The report address starts as the relay address (empty in the file means the same) and follows it while it is not
-  // typed over; it is saved as empty again when it equals the relay address.
-  let reportFollowsRelay = $state(true);
-  $effect(() => {
-    if (reportFollowsRelay) cfg.telemetry.url = cfg.online.relay_url || '';
-  });
-
   let paired = $state(null);         // whether this board belongs to an account, null until it is known
 
   // The board was connected or moved to another server (the Breakfast Cloud section): the addresses in the form follow, the other
   // fields keep what was typed.
   function serverMoved(res) {
     cfg.online.relay_url = loadedCfg.online.relay_url = res.relay_url;
-    if (res.telemetry_url) cfg.telemetry.url = loadedCfg.telemetry.url = res.telemetry_url;
-    else if (res.telemetry_url === null) reportFollowsRelay = true;
   }
 
   async function loadConfig() {
@@ -128,8 +119,6 @@
       cfg = fresh;
       loadedCfg = JSON.parse(JSON.stringify(fresh));
       configLoaded = true;
-      reportFollowsRelay = !fresh.telemetry.url || fresh.telemetry.url === fresh.online.relay_url;
-      if (!reportFollowsRelay) cfg.telemetry.url = fresh.telemetry.url;
       if (!cfg.stats.timezone) {
         // Nothing configured: suggest the zone of this browser, saved like any other change.
         cfg.stats.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
@@ -223,8 +212,6 @@
     }
     addIfChanged('record', 'file', cfg.record.file);
     addIfChanged('online', 'relay_url', cfg.online.relay_url);
-    const reportUrl = cfg.telemetry.url === cfg.online.relay_url ? '' : cfg.telemetry.url;
-    addIfChanged('telemetry', 'url', reportUrl);
     addIfChanged('mqtt', 'port', cfg.mqtt.port, (v) => parseInt(v, 10));
     if (portInfo?.mode === 'config') addIfChanged('web', 'port', cfg.web.port, (v) => parseInt(v, 10));
     addIfChanged('caller', 'checkout_limit', cfg.caller.checkout_limit, (v) => parseInt(v, 10));
@@ -263,7 +250,6 @@
       showBanner(res);
       if (res.saved) {
         loadedCfg = JSON.parse(JSON.stringify(cfg));
-        loadedCfg.telemetry.url = reportUrl;
         timezoneSuggested = false;
       }
       await loadAppearance();
@@ -664,6 +650,22 @@
         <div class="settings-row"><label for="sMqttTopic">{t('Base topic')}</label><input type="text" id="sMqttTopic" placeholder="breakfast" bind:value={cfg.mqtt.base_topic}></div>
       {/if}
     </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">{t('Usage reports')}</div>
+      <p class="note">{t('Off by default. Sends the version, the platform, the game modes played with their duration and the errors that occur, under a random installation ID. No player names, scores or addresses.')}</p>
+      <Toggle bind:checked={cfg.telemetry.enabled} label={t('Send anonymous usage and error reports')} wide />
+      {#if cfg.telemetry.enabled}
+        <button type="button" class="btn btn-add" onclick={toggleReportPreview}>{reportPreview ? t('Hide') : t('Show what is sent')}</button>
+        {#if reportPreview}
+          <p class="note">{t('Installation ID')}: {reportPreview.install_id || t('Not created yet')}</p>
+          <p class="note">{t('Waiting to be sent')}</p>
+          <pre class="report-preview">{reportPreview.queued.length ? JSON.stringify(reportPreview.queued, null, 1) : t('Nothing')}</pre>
+          <p class="note">{t('Sent lately')}</p>
+          <pre class="report-preview">{reportPreview.sent.length ? JSON.stringify(reportPreview.sent, null, 1) : t('Nothing')}</pre>
+        {/if}
+      {/if}
+    </div>
   {:else if activeTab === 'cameras'}
     <div class="settings-section">
       {#if configLoaded}<CameraSettings bind:ports={cfg.cameras.ports} bind:resolutions={cfg.cameras.resolutions} bind:detectFull={cfg.cameras.detect_full} />{/if}
@@ -707,24 +709,6 @@
         {:else if updateOutcome === 'timeout'}
           <p class="note update-error">{t('The app didn\'t come back after the update. It may still be starting — try reloading in a minute, or contact whoever maintains this app.')}</p>
         {/if}
-      {/if}
-    </div>
-
-    <div class="settings-section">
-      <div class="settings-section-title">{t('Usage reports')}</div>
-      <div class="settings-row">
-        <label for="sTelemetryOn">{t('Send anonymous usage and error reports')}</label>
-        <input type="checkbox" id="sTelemetryOn" bind:checked={cfg.telemetry.enabled}>
-      </div>
-      <div class="settings-row"><label for="sTelemetryUrl">{t('Report address')}</label><input type="text" id="sTelemetryUrl" bind:value={cfg.telemetry.url} oninput={() => (reportFollowsRelay = false)}></div>
-      <p class="note">{t('Off by default. Sends the version, the platform, the game modes played with their duration and the errors that occur, under a random installation ID. No player names, scores or addresses.')}</p>
-      <button type="button" class="btn btn-add" onclick={toggleReportPreview}>{reportPreview ? t('Hide') : t('Show what is sent')}</button>
-      {#if reportPreview}
-        <p class="note">{t('Installation ID')}: {reportPreview.install_id || t('Not created yet')}</p>
-        <p class="note">{t('Waiting to be sent')}</p>
-        <pre class="report-preview">{reportPreview.queued.length ? JSON.stringify(reportPreview.queued, null, 1) : t('Nothing')}</pre>
-        <p class="note">{t('Sent lately')}</p>
-        <pre class="report-preview">{reportPreview.sent.length ? JSON.stringify(reportPreview.sent, null, 1) : t('Nothing')}</pre>
       {/if}
     </div>
 

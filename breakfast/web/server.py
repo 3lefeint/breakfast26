@@ -2605,7 +2605,7 @@ async def cloud_switch(body: CloudSwitchBody):
             updates["telemetry"] = {"url": base}
         if _config_path:
             cfg_mod.write(_config_path, updates)
-        return {"relay": base, "relay_url": updates["online"]["relay_url"], "telemetry_url": base if reports else None}
+        return {"relay": base, "relay_url": updates["online"]["relay_url"]}
     return await _location_call(switch)
 
 
@@ -2974,7 +2974,6 @@ async def get_config():
         },
         "telemetry": {
             "enabled": raw.get("telemetry", {}).get("enabled") is True,
-            "url": raw.get("telemetry", {}).get("url"),
         },
         "cameras": {"ports": raw.get("cameras", {}).get("ports") if camera_devices.valid_ports(raw.get("cameras", {}).get("ports")) else None,
                     "resolutions": [camera_devices.size_key(s) for s in camera_devices.sizes(raw.get("cameras", {}))],

@@ -18,6 +18,8 @@
 - Settings: the tabs are in a new order, the cameras have their own one, *Board Cameras*; Connections shows Breakfast Cloud first, then MQTT, whose fields appear only while it is enabled.
 - The default MQTT base topic is `breakfast` instead of `autodarts`, also for installations that had the old one set; the ESPHome and Home Assistant files in `ESPHome/` use it.
 - The names, ids and topics in `ESPHome/` say Breakfast: Home Assistant makes the entities anew, the LED display has to be flashed again (`autodarts-led` is now `breakfast-led`).
+- Settings: *Usage reports* are under Connections and have no address field; the reports go to Breakfast Cloud.
+- A daily heartbeat sends version, platform and operating system; `[telemetry] heartbeat = false` turns it off.
 - The Reset button of the TV views works with the dart detection.
 - The page of the dart detection takes a free port when 8770 is taken and `[cameras] diag_port` is not set.
 - Settings, Connections: one Breakfast Cloud section instead of Online Elimination, Location Online Settings and Breakfast Cloud; *Connect* registers the board and pairs it with the account in one go.

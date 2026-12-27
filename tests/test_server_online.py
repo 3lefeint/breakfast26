@@ -308,7 +308,7 @@ def test_the_switch_writes_the_new_address_into_the_config(tmp_path):
     server._locations = CloudLocations()
     try:
         res = run(server.cloud_switch(server.CloudSwitchBody(address="cloud.example", pin="1234")))
-        assert res == {"ok": True, "relay": "https://cloud.example/api/v1", "relay_url": "wss://cloud.example/api/v1", "telemetry_url": "https://cloud.example/api/v1"}
+        assert res == {"ok": True, "relay": "https://cloud.example/api/v1", "relay_url": "wss://cloud.example/api/v1"}
         assert server._locations.moved == [("cloud.example", "1234")]
         raw = cfg_mod.load(str(config_path))
         assert raw["online"] == {"relay_url": "wss://cloud.example/api/v1", "site_name": "Home"}
