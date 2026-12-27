@@ -2445,7 +2445,7 @@ async def locations_register(body: LocationRegisterBody):
     """Register at the server. An `address` that differs from the one in the config is stored there once the server answered."""
     def register():
         current, _ = _online_settings()
-        address = locations_mod.server_address(body.address) or current
+        address = locations_mod.connect_address(body.address) or current
         located = _locations.register(address, body.name, body.pin)
         if address != current and _config_path:
             cfg_mod.write(_config_path, {"online": {"relay_url": address}})

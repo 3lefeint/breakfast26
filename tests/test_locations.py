@@ -393,6 +393,18 @@ def test_a_bare_host_is_the_address_of_a_cloud_server(typed, address):
     assert locations.server_address(typed) == address
 
 
+@pytest.mark.parametrize("typed, address", [
+    ("cloud.example", "wss://cloud.example/api/v1"),
+    ("https://cloud.example/", "wss://cloud.example/api/v1"),
+    ("http://127.0.0.1:8080", "ws://127.0.0.1:8080/api/v1"),
+    ("https://cloud.example/api/v1", "wss://cloud.example/api/v1"),
+    ("wss://relay.example", "wss://relay.example"),
+    ("", ""),
+])
+def test_a_board_connects_with_the_address_of_the_page_too(typed, address):
+    assert locations.connect_address(typed) == address
+
+
 def test_the_name_from_the_portal_is_taken_over(loc, relay):
     loc.take_name("Barn")
     assert not loc.path.exists()

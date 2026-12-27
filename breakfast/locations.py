@@ -97,6 +97,16 @@ def server_address(typed):
     return "wss://" + cloud_base(text).split("://", 1)[1]
 
 
+def connect_address(typed):
+    """Like `server_address`, for the address a board connects to: the address of a page (https:// or http://, copied from the browser)
+    is that of a Breakfast Cloud server too."""
+    text = (typed or "").strip()
+    if not text.lower().startswith(("https://", "http://")):
+        return server_address(text)
+    scheme, rest = cloud_base(text).split("://", 1)
+    return ("wss://" if scheme == "https" else "ws://") + rest
+
+
 def make_code(relay_url, token):
     """The invitation as one text: the relay it belongs to and the one-time token."""
     return CODE_PREFIX + _b64(json.dumps({"r": relay_url, "t": token}, separators=(",", ":")).encode())
