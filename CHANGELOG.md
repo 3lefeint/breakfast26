@@ -22,7 +22,7 @@
 - A daily heartbeat sends version, platform and operating system; `[telemetry] heartbeat = false` turns it off.
 - The Reset button of the TV views works with the dart detection.
 - The page of the dart detection takes a free port when 8770 is taken and `[cameras] diag_port` is not set.
-- Settings, Connections: one Breakfast Cloud section instead of Online Elimination, Location Online Settings and Breakfast Cloud; *Connect* registers the board and pairs it with the account in one go.
+- Settings, Connections: one Breakfast Cloud section instead of Online Elimination, Location Online Settings and Breakfast Cloud; *Connect* registers the board and pairs it with the account in one go, the address may be the one the browser shows.
 - The name of a board and its links to other boards are managed in the portal of Breakfast Cloud; the board shows them.
 - An installation with an account no longer exchanges matches with the installations of the circle; shared scenes, achievement sounds and colors go on.
 - The name of the location comes before `[online] site_name` in an online match.
