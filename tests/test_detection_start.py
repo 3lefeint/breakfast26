@@ -75,6 +75,21 @@ def test_a_detection_that_cannot_be_loaded_leaves_breakfast_running(monkeypatch,
     assert "cannot be loaded" in caplog.text
 
 
+def test_a_processor_numpy_does_not_support_leaves_breakfast_running(monkeypatch, caplog):
+    class Refusing:
+        """Fails the import the way numpy does on such a processor."""
+
+        def find_spec(self, name, path=None, target=None):
+            if name == "breakfast.detection.source":
+                raise RuntimeError("NumPy was built with baseline optimizations: \n(X86_V2) but your machine doesn't support:\n(X86_V2).")
+
+    monkeypatch.delitem(sys.modules, "breakfast.detection.source")
+    monkeypatch.setattr(sys, "meta_path", [Refusing(), *sys.meta_path])
+    with caplog.at_level(logging.ERROR):
+        assert source_direct._camera_source({"enabled": True}, lambda data: None, lambda ok: None) is None
+    assert "baseline optimizations: (X86_V2)" in caplog.text and "processor" in caplog.text
+
+
 def test_a_camera_that_cannot_be_opened_is_logged_once(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(cameras, "RETRY_S", 0.01)
 

@@ -121,13 +121,18 @@ def stop_detection():
 
 
 def _camera_source(cameras_cfg, handle, set_connected, **kwargs):
-    """The board source of the dart detection, or None when it cannot be loaded (numpy or OpenCV missing): Breakfast then
-    runs without darts from the board instead of ending."""
+    """The board source of the dart detection, or None when it cannot be loaded (numpy or OpenCV missing, or a processor
+    numpy does not support, a RuntimeError): Breakfast then runs without darts from the board instead of ending."""
     try:
         from breakfast.detection.source import CameraSource
     except ImportError as e:
         log.error("The dart detection cannot be loaded (%s). No darts come from the board; "
                   "install the packages of requirements.txt.", e)
+        return None
+    except RuntimeError as e:
+        log.error("The dart detection cannot be loaded (%s). No darts come from the board; the processor is too old for it, "
+                  "or a virtual machine hides its features (set the CPU type of the machine to the one of the host).",
+                  " ".join(str(e).split()))
         return None
     return CameraSource(cameras_cfg, handle, set_connected, **kwargs)
 

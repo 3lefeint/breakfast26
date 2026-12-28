@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Breakfast starts without the dart detection on a processor that NumPy does not support, instead of ending at the start.
+
 ## [2.0.0] - 2026-12-27
 
 ### Added
