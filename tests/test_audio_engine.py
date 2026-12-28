@@ -219,6 +219,12 @@ class TestResolve:
         assert engine.resolve("sub/file.mp3") is None
         assert engine.resolve("sub\\file.mp3") is None
 
+    def test_only_plain_file_names_are_looked_up(self, engine, monkeypatch):
+        monkeypatch.setattr("breakfast.audio_engine.os.path.isfile", lambda path: True)
+        assert engine.resolve("busted.mp3") is not None
+        for name in ("C:busted.mp3", "c:busted.mp3", "busted.mp3:x", "C:\\busted.mp3", "C:/busted.mp3"):
+            assert engine.resolve(name) is None, name
+
     def test_directory_rejected(self, engine, audio_dir):
         (audio_dir / "adir.mp3").mkdir()
         assert engine.resolve("adir.mp3") is None
