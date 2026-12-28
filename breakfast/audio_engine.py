@@ -158,7 +158,7 @@ class AudioEngine:
         HTTP sound route. Searches the same directory order used for lookup,
         so profile files shadow own-set files of the same name. Returns None
         for unknown or unsafe names."""
-        if "/" in filename or "\\" in filename or ".." in filename:
+        if any(part in filename for part in ("/", "\\", ":", "..")):       # a plain file name only
             return None
         for d in self.dirs + self.library_dirs:
             path = os.path.join(d, filename)
