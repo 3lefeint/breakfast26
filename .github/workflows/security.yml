@@ -23,8 +23,16 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install pip-audit
-        run: pip install pip-audit==2.10.1
+      - name: Install pip-audit and uv
+        run: pip install pip-audit==2.10.1 uv==0.14.0
+
+      - name: Check that the Python locks are complete
+        run: |
+          # Without --upgrade uv keeps the pinned versions, so a complete lock stays as it is.
+          for lock in requirements requirements-streamdeck requirements-dev updater/requirements; do
+            uv pip compile --quiet --universal --python-version 3.11 "$lock.in" -o "$lock.txt"
+          done
+          git diff --exit-code || { echo "::error::a lock file does not match its .in file, generate it with uv (command in its header)"; exit 1; }
 
       - name: Audit the Python locks
         run: |
