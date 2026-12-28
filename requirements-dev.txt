@@ -12,9 +12,9 @@ h11==0.16.0 ; sys_platform != 'emscripten'
     # via
     #   -c requirements.txt
     #   httpcore2
-httpcore2==2.18.1 ; sys_platform != 'emscripten'
+httpcore2==2.18.3 ; sys_platform != 'emscripten'
     # via httpx2
-httpx2==2.18.1
+httpx2==2.18.3
     # via -r requirements-dev.in
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
     # via httpx2
