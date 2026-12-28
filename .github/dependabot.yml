@@ -4,8 +4,11 @@
 version: 2
 
 updates:
+  # No version updates for pip: Dependabot drops the entries for other platforms and Python
+  # versions from the lock files. They are updated with uv; security updates still come.
   - package-ecosystem: pip
     directories: ["/", "/updater"]
+    open-pull-requests-limit: 0
     schedule:
       interval: weekly
       day: monday
