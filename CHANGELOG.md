@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- TV view: a paused tournament no longer hides the darts thrown without a game; it is resumed on the Tournament page. (#301)
+
 ## [2.0.1] - 2026-12-29
 
 ### Fixed

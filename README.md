@@ -182,7 +182,7 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   pairing can be clicked in the bracket to start it next, or to mark an absent player: the other one moves on without a match
   (a walkover, marked in the bracket, which can be taken back until that player's next match starts). Between matches a
   tournament can be paused, for example to go on another day: the board is then free for every other game, and the
-  tournament waits with its bracket on the Home page and the TV view until it is resumed. Several tournaments can be paused
+  tournament waits with its bracket on the Tournament page of the Home app until it is resumed. Several tournaments can be paused
   at once. The tournament is stored, so it survives a restart (a match in play is offered again, see [Updates](#updates)),
   and its matches count in the statistics like any X01 match; a walkover counts in none. After the final the Home page
   shows a summary of the tournament (on the TV a button switches from the bracket to it; a finished tournament in the list
