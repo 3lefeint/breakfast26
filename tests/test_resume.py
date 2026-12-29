@@ -174,6 +174,7 @@ class TestKiller:
 class TestTournament:
     def start(self, site):
         site.tournament.start(["ana", "bo", "cy", "di"], start=2, bull_off=False)
+        site.tournament.next()
         return site.x01.game
 
     def test_the_match_in_play_is_taken_over_again(self, path):

@@ -9,7 +9,7 @@
   import { t } from '../../lib/i18n.js';
   // The tournament on the TV between the matches: the whole bracket with the match that is next outlined,
   // and below it what happens now: a result that waits (the next match starts by itself, or at once; an
-  // undo is still possible), the pairing that is next after a restart, or the winner of the tournament.
+  // undo is still possible), the pairing that is next (at the start, after the group stage, after a restart), or the winner of the tournament.
   // Any open pairing can be clicked
   // to start it or to give a walkover. Right after a win a large overlay names the winner, then the bracket shows
   // the winner moving into the next round (the backend holds the countdown for that time, `pending.intro`). After the
@@ -139,8 +139,10 @@
   <div class="bar">
     {#if pending}
       {#if pending.next_in != null}
-        <span class="info">{t('Next match in {n} s', { n: pending.next_in })}</span>
-        <button class="btn" onclick={() => nextMatch()}>{t('Start now')}</button>
+        <span class="info">{pending.ends_groups ? t('Knockout round in {n} s', { n: pending.next_in }) : t('Next match in {n} s', { n: pending.next_in })}</span>
+      {/if}
+      {#if pending.ends_groups}
+        <button class="btn" onclick={() => nextMatch()}>{t('To the knockout round')}</button>
       {:else}
         <button class="btn" onclick={() => nextMatch()}>{isLast ? t('Finish the tournament') : t('Start now')}</button>
       {/if}

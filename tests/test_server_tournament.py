@@ -36,6 +36,13 @@ def client(tmp_path):
 START = {"seats": ["ana", "bo", "cy", None], "start": 2}
 
 
+def begin(c, body):
+    """Start a tournament and its first match. Returns the answer to the start."""
+    res = c.post("/api/tournament/start", json=body)
+    c.post("/api/tournament/next")
+    return res
+
+
 def win(x01, who):
     if x01.game.phase == "bull_off":
         for k in range(len(x01.game.order)):
@@ -61,8 +68,9 @@ def test_a_tournament_starts_and_shows_up_in_the_state(client):
     assert server._build_payload()["tournament"] == {"active": False, "paused": []}
     assert c.post("/api/tournament/start", json=START).json() == {"ok": True}
     snap = server._build_payload()["tournament"]
-    assert snap["active"] and snap["phase"] == "match" and snap["config"]["start"] == 2
+    assert snap["active"] and snap["phase"] == "idle" and snap["config"]["start"] == 2 and x01.game is None
     assert [m["bye"] for m in snap["rounds"][0]] == [False, True]
+    assert c.post("/api/tournament/next").json() == {"ok": True}
     assert sorted(x01.game.order) == ["ana", "bo"] and server._build_payload()["x01"]["active"]
 
 
@@ -75,7 +83,7 @@ def test_a_setup_that_cannot_be_played_comes_back_as_an_error(client):
 
 def test_the_tournament_is_played_through_the_routes(client):
     c, x01, tour, elim, db = client
-    c.post("/api/tournament/start", json=START)
+    begin(c, START)
     win(x01, "bo")
     assert server._build_payload()["tournament"]["pending"]["winner"] == "bo"
     assert c.post("/api/tournament/next").json() == {"ok": True}
@@ -104,7 +112,7 @@ def test_abort_ends_it_and_frees_the_board(client):
 
 def test_a_running_tournament_blocks_everything_else(client):
     c, x01, tour, elim, db = client
-    c.post("/api/tournament/start", json=START)
+    begin(c, START)
     assert "tournament is already running" in c.post("/api/tournament/start", json=START).json()["error"]
     assert "tournament is running" in c.post("/api/x01/start", json={"players": ["a", "b"]}).json()["error"]
     assert "tournament is running" in c.post("/api/x01/stop").json()["error"]
@@ -148,19 +156,19 @@ def test_next_and_close_without_a_tournament_say_so(client):
 
 def test_the_bull_off_option_reaches_the_matches(client):
     c, x01, tour, *_ = client
-    c.post("/api/tournament/start", json={**START, "bull_off": False})
+    begin(c, {**START, "bull_off": False})
     assert x01.game.phase == "playing" and server._build_payload()["tournament"]["config"]["bull_off"] is False
 
 
 def test_the_bull_off_is_on_by_default(client):
     c, x01, tour, *_ = client
-    c.post("/api/tournament/start", json=START)
+    begin(c, START)
     assert x01.game.phase == "bull_off"
 
 
 def test_the_max_rounds_reach_the_matches(client):
     c, x01, tour, *_ = client
-    c.post("/api/tournament/start", json={**START, "max_rounds": 15})
+    begin(c, {**START, "max_rounds": 15})
     assert x01.game.max_rounds == 15 and server._build_payload()["tournament"]["config"]["max_rounds"] == 15
 
 
@@ -173,7 +181,7 @@ def test_a_bot_can_play_in_a_tournament(client):
     c, x01, tour, *_ = client
     x01.bots._spawn = lambda fn: None          # no bot plays during this test
     body = {**START, "seats": ["ana", "bot 3", "cy", "bot 5"], "bots": {"bot 3": 3, "bot 5": 5}}
-    assert c.post("/api/tournament/start", json=body).json() == {"ok": True}
+    assert begin(c, body).json() == {"ok": True}
     assert tour.t["config"]["bots"] == {"bot 3": 3, "bot 5": 5}
     assert x01.game.bot_levels == {name: lv for name, lv in {"bot 3": 3, "bot 5": 5}.items() if name in x01.game.order}
     assert x01.bots.levels == x01.game.bot_levels
@@ -189,7 +197,7 @@ def test_a_tournament_of_bots_alone_is_refused(client):
 def test_a_paused_tournament_frees_the_board_and_resumes(client):
     c, x01, tour, *_ = client
     tour._next_delay = 5
-    c.post("/api/tournament/start", json=dict(START, auto_next=False))
+    begin(c, dict(START, auto_next=False))
     assert c.post("/api/tournament/pause").json()["error"]           # a match is in play
     win(x01, x01.game.order[0])
     assert c.post("/api/tournament/pause").json() == {"ok": True}
@@ -205,7 +213,7 @@ def test_a_paused_tournament_frees_the_board_and_resumes(client):
 
 def test_the_next_match_and_walkovers_through_the_routes(client):
     c, x01, tour, *_ = client
-    c.post("/api/tournament/start", json={"seats": ["ana", "bo", "cy", "di"], "start": 2, "auto_next": False})
+    begin(c, {"seats": ["ana", "bo", "cy", "di"], "start": 2, "auto_next": False})
     win(x01, "ana")
     assert c.post("/api/tournament/walkover", json={"round": 0, "index": 0, "absent": "bo"}).json()["error"]
     assert c.post("/api/tournament/walkover", json={"round": 0, "index": 1, "absent": "cy"}).json() == {"ok": True}
@@ -240,7 +248,7 @@ def win_late(x01, who):
 
 def test_the_summary_adds_up_the_matches_played_and_leaves_walkovers_out(client):
     c, x01, tour, *_ = client
-    c.post("/api/tournament/start", json={"seats": ["ana", "bo", "cy", "di"], "start": 2, "auto_next": False})
+    begin(c, {"seats": ["ana", "bo", "cy", "di"], "start": 2, "auto_next": False})
     tid = tour.t["id"]
     win_late(x01, "ana")
     assert c.post("/api/tournament/walkover", json={"round": 0, "index": 1, "absent": "cy"}).json() == {"ok": True}
@@ -281,7 +289,7 @@ def test_a_group_tournament_starts_and_its_matches_are_addressed_by_group(client
     c, x01, tour, *_ = client
     body = {"groups": [["ana", "bo", "cy"], ["dee", "ed", "flo"]], "advance": 1, "group_legs": 1, "start": 2,
             "legs_by_round": [1], "auto_next": False}
-    assert c.post("/api/tournament/start", json=body).json() == {"ok": True}
+    assert begin(c, body).json() == {"ok": True}
     snap = tour.snapshot()
     assert snap["stage"] == "groups" and snap["current"] == {"group": 0, "index": 0}
     win(x01, x01.game.order[0])

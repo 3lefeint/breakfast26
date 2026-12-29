@@ -176,8 +176,10 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   rounding rest goes to 1st). With three paying places the losers of the semi-finals play a third-place match over the legs of the semi-finals, which needs at
   least four players; after a walkover in a semi-final the loser of the other semi-final takes 3rd without a match. The bracket shows what the final and the third-place match are worth. The bracket is drawn at random as soon as there are two players, byes
   included (it is rounded up to the next power of two, a bye moves on without a match), and any two seats can be swapped
-  by hand. After a match the TV view shows the winner in a large overlay and moves the winner into the next round of the
-  bracket (the scene trigger *Player advances* can add a sound). Then its result waits half a minute, then the
+  by hand. A new tournament shows its bracket or groups first and waits until the first match is started, the next one of the
+  draw or any other; the bracket waits in the same way after a group stage. After a match the TV view shows the winner in a
+  large overlay and moves the winner into the next round of the bracket (the scene trigger
+  *Player advances* can add a sound). Then its result waits half a minute, then the
   next pairing starts by itself (this can be switched off); the TV view shows the whole bracket between the matches. Any open
   pairing can be clicked in the bracket to start it next, or to mark an absent player: the other one moves on without a match
   (a walkover, marked in the bracket, which can be taken back until that player's next match starts). Between matches a

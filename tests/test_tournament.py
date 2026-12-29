@@ -152,8 +152,11 @@ class Setup:
             play(self.game, hit(1, 2) if self.game.snapshot()["current_player"] == who else MISS)
 
     def start(self, seats, **kw):
+        """Start a tournament and its first match."""
         kw.setdefault("start", 2)
-        return self.t.start(seats, **kw)
+        tid = self.t.start(seats, **kw)
+        self.t.next()
+        return tid
 
 
 class TestPlaying:
@@ -167,6 +170,14 @@ class TestPlaying:
         assert s.t.next()
         assert sorted(s.game.order) == ["c", "d"]
         assert s.game.bot_levels == {} and s.x01.bots.levels == {}
+
+    def test_a_new_tournament_waits_until_a_match_is_chosen(self):
+        s = Setup()
+        s.t.start(["a", "b", "c", "d"], start=2)
+        snap = s.t.snapshot()
+        assert snap["phase"] == "idle" and s.game is None and not FakeTimer.created
+        assert snap["next"]["index"] == 0 and snap["open"] == [{"round": 0, "index": 0}, {"round": 0, "index": 1}]
+        assert s.t.next((0, 1)) and sorted(s.game.order) == ["c", "d"]
 
     def test_the_first_pairing_starts_and_carries_the_tournament(self):
         s = Setup()
@@ -1021,6 +1032,7 @@ class TestGroupStagePlay:
             who = next(w for w in winners if w in s.game.order)
             s.win(who)
             s.t.next()
+        assert s.t.phase == "idle" and s.t.next()       # the filled bracket waits for its first match
 
     def test_the_group_matches_are_played_first_round_by_round_and_group_by_group(self):
         s = Setup()
@@ -1067,6 +1079,21 @@ class TestGroupStagePlay:
         assert sorted(e[1]["player"] for e in group) == ["a", "d"]
         assert group[0] == ("tournament.advanced", {"player": group[0][1]["player"], "round": 0, "final": 0, "group": 1})
         assert sorted(s.t.t["groups"].announced) == ["a", "d"]
+
+    def test_the_bracket_waits_for_its_first_match_after_the_countdown_of_the_last_group_match(self):
+        s = Setup()
+        self.start(s)
+        for k in range(6):
+            s.win(next(w for w in "adbe" if w in s.game.order))
+            assert s.t.snapshot()["pending"]["ends_groups"] is (k == 5)
+            for _ in range(3):
+                FakeTimer.fire()
+        snap = s.t.snapshot()
+        assert snap["phase"] == "idle" and snap["stage"] == "knockout" and snap["pending"] is None
+        assert all(t.cancelled for t in FakeTimer.created) and not s.x01.active
+        assert s.t.next((0, 1)) and s.t.snapshot()["current"] == {"round": 0, "index": 1}
+        s.win(s.game.order[0])
+        assert s.t.snapshot()["pending"]["next_in"] == 3             # from here on it goes on by itself again
 
     def test_a_deciding_leg_is_played_by_all_level_players_over_one_leg(self):
         s = Setup()
