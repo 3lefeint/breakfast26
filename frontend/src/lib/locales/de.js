@@ -777,7 +777,6 @@ export default {
   'wins the final': 'gewinnt das Finale',
   'Player advances': 'Spieler kommt weiter',
   'Won the final': 'Finale gewonnen',
-  'Paused': 'Pausiert',
   'the tournament can only be paused between its matches': 'Das Turnier kann nur zwischen den Matches pausiert werden',
   'Start now': 'Jetzt starten',
   'Finish the tournament': 'Turnier beenden',
