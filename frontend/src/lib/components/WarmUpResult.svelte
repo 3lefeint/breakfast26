@@ -13,11 +13,16 @@
   let total = $derived(wu.steps.length);
   let before = $state(null);
 
+  // The live state is replaced on every message; these only change with the run.
+  let runId = $derived(wu.match_id);
+  let runPlayer = $derived(wu.player);
+  let runKey = $derived(wu.kinds.join(','));
+
   // The earlier complete runs of this player over the same stations, this run left out.
   $effect(() => {
-    const id = wu.match_id;
-    const player = wu.player;
-    const key = wu.kinds.join(',');
+    const id = runId;
+    const player = runPlayer;
+    const key = runKey;
     fetch('/api/stats/warm-up/overview')
       .then((res) => res.json())
       .then((body) => {
