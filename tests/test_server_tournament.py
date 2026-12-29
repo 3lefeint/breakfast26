@@ -37,8 +37,8 @@ START = {"seats": ["ana", "bo", "cy", None], "start": 2}
 
 
 def begin(c, body):
-    """Start a tournament and its first match. Returns the answer to the start."""
-    res = c.post("/api/tournament/start", json=body)
+    """Start a tournament without practice throws and its first match. Returns the answer to the start."""
+    res = c.post("/api/tournament/start", json={"practice": False, **body})
     c.post("/api/tournament/next")
     return res
 
@@ -71,6 +71,11 @@ def test_a_tournament_starts_and_shows_up_in_the_state(client):
     assert snap["active"] and snap["phase"] == "idle" and snap["config"]["start"] == 2 and x01.game is None
     assert [m["bye"] for m in snap["rounds"][0]] == [False, True]
     assert c.post("/api/tournament/next").json() == {"ok": True}
+    assert tour.phase == "practice" and x01.game is None              # on by default
+    assert c.post("/api/tournament/back").json() == {"ok": True} and tour.phase == "idle"
+    assert "error" in c.post("/api/tournament/begin").json() and "error" in c.post("/api/tournament/back").json()
+    c.post("/api/tournament/next")
+    assert c.post("/api/tournament/begin").json() == {"ok": True}
     assert sorted(x01.game.order) == ["ana", "bo"] and server._build_payload()["x01"]["active"]
 
 

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- X01 tournament: practice throws before every match until *Start match* is pressed; a switch in the setup, on by default. (#303)
+
 ### Changed
 - X01 tournament: a new tournament and the knockout round after a group stage wait in the tournament view until the first match is chosen. (#302)
 

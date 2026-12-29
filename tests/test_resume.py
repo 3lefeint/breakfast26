@@ -173,7 +173,7 @@ class TestKiller:
 
 class TestTournament:
     def start(self, site):
-        site.tournament.start(["ana", "bo", "cy", "di"], start=2, bull_off=False)
+        site.tournament.start(["ana", "bo", "cy", "di"], start=2, bull_off=False, practice=False)
         site.tournament.next()
         return site.x01.game
 

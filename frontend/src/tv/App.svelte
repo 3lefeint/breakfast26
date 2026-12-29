@@ -27,6 +27,7 @@
   import X01BullOffTv from './views/X01BullOffTv.svelte';
   import X01FinishedTv from './views/X01FinishedTv.svelte';
   import TournamentTv from './views/TournamentTv.svelte';
+  import PracticeTv from './views/PracticeTv.svelte';
   import IdleView from './views/IdleView.svelte';
   import EliminationTv from './views/EliminationTv.svelte';
   import EliminationFinishedTv from './views/EliminationFinishedTv.svelte';
@@ -113,6 +114,7 @@
     if ($warmUp && $warmUp.active) return 'wu-live';
     if ($checkoutTraining && $checkoutTraining.state === 'finished') return 'co-finished';
     if ($checkoutTraining && $checkoutTraining.active) return 'co-live';
+    if ($tournament && $tournament.active && $tournament.phase === 'practice') return 'tournament-practice';
     // Between the matches of a tournament its bracket is shown; during a match the match itself.
     if ($tournament && $tournament.active && $tournament.phase !== 'match') return 'tournament';
     if ($x01Own && $x01Own.state === 'finished') return 'x01own-finished';
@@ -183,6 +185,10 @@
   <div id="activeTournament"><div class="fill">
     <TournamentTv snap={$tournament} />
   </div></div>
+{:else if view === 'tournament-practice'}
+  <div id="activeLive">
+    <PracticeTv snap={$tournament} darts={$gameState.board_darts ?? []} />
+  </div>
 {:else if view === 'x01own-bulloff'}
   <div id="activeLive">
     <X01BullOffTv x={$x01Own} tournament={$tournament} online={$online} />

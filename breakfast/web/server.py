@@ -1670,6 +1670,7 @@ class TournamentStartBody(BaseModel):
     bull_off: bool = True      # a bull-off decides who throws first in the first leg of a match, else it is drawn
     max_rounds: int | None = None   # after this many rounds without a checkout a bull-off decides the leg; None is no limit
     bots: dict[PlayerName, int] = {}   # name -> stage 1 to 5 of the seats the computer plays, see bot.X01_LEVELS
+    practice: bool = True      # the players throw freely before every match until it is started
     auto_next: bool = True     # the next match starts by itself after a result, else only when it is chosen
     prize: TournamentPrizeBody | None = None   # None: no prize money; three places add a third-place match
     groups: list[list[PlayerName]] | None = None   # a group stage instead of seats: the names per group
@@ -1753,7 +1754,7 @@ async def tournament_start(body: TournamentStartBody):
     try:
         _tournament_ctrl.start(seats or None, start=body.start, in_mode=body.in_mode, out_mode=body.out_mode,
                                legs_by_round=body.legs_by_round, bull_off=body.bull_off,
-                               max_rounds=body.max_rounds, bots=bots, auto_next=body.auto_next,
+                               max_rounds=body.max_rounds, bots=bots, auto_next=body.auto_next, practice=body.practice,
                                prize=body.prize.model_dump() if body.prize else None, groups=groups,
                                advance=body.advance, group_legs=body.group_legs, seeds=body.seeds)
     except ValueError as e:
@@ -1768,6 +1769,22 @@ async def tournament_next(body: TournamentPickBody | None = None):
     pick = body.key() if body else None
     if not (_tournament_ctrl and _tournament_ctrl.next(pick)):
         return {"error": "nothing to go on with"}
+    return {"ok": True}
+
+
+@app.post("/api/tournament/begin")
+async def tournament_begin():
+    """End the practice throws and start the match."""
+    if not (_tournament_ctrl and _tournament_ctrl.begin()):
+        return {"error": "no match is waiting to start"}
+    return {"ok": True}
+
+
+@app.post("/api/tournament/back")
+async def tournament_back():
+    """Leave the practice throws without a match: back to the bracket, the pairing stays open."""
+    if not (_tournament_ctrl and _tournament_ctrl.back()):
+        return {"error": "no match is waiting to start"}
     return {"ok": True}
 
 

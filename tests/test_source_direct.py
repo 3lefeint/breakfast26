@@ -51,6 +51,16 @@ class TestDartValue:
 
 
 class TestHandleBoardMessage:
+    def test_practice_throws_before_a_tournament_match_are_published_but_not_called(self):
+        class Tournament:
+            practicing = True
+        mqtt_pub, audio, count = FakeMqttPub(), FakeAudio(), 0
+        throws = [_throw(20, 3), _throw(0, 0), _throw(5, 1)]
+        for n in (1, 2, 3):
+            count = _handle_board_message({"numThrows": n, "throws": throws[:n]}, GameState(), mqtt_pub, None, audio, count,
+                                          tournament_ctrl=Tournament())
+        assert audio.calls == [] and len(mqtt_pub.freeplay_calls) == 3
+
     def test_match_started_skips_freeplay_and_audio_entirely(self):
         state = GameState()
         state.match_started = True

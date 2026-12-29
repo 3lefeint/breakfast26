@@ -177,7 +177,8 @@ dartboard (a magnifier shows it); the dart is stored where you let go.
   least four players; after a walkover in a semi-final the loser of the other semi-final takes 3rd without a match. The bracket shows what the final and the third-place match are worth. The bracket is drawn at random as soon as there are two players, byes
   included (it is rounded up to the next power of two, a bye moves on without a match), and any two seats can be swapped
   by hand. A new tournament shows its bracket or groups first and waits until the first match is started, the next one of the
-  draw or any other; the bracket waits in the same way after a group stage. After a match the TV view shows the winner in a
+  draw or any other; the bracket waits in the same way after a group stage. Before every match the players can throw a few
+  practice darts that do not count, until *Start match* is pressed (this can be switched off). After a match the TV view shows the winner in a
   large overlay and moves the winner into the next round of the bracket (the scene trigger
   *Player advances* can add a sound). Then its result waits half a minute, then the
   next pairing starts by itself (this can be switched off); the TV view shows the whole bracket between the matches. Any open

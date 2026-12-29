@@ -154,6 +154,7 @@ class Setup:
     def start(self, seats, **kw):
         """Start a tournament and its first match."""
         kw.setdefault("start", 2)
+        kw.setdefault("practice", False)
         tid = self.t.start(seats, **kw)
         self.t.next()
         return tid
@@ -173,7 +174,7 @@ class TestPlaying:
 
     def test_a_new_tournament_waits_until_a_match_is_chosen(self):
         s = Setup()
-        s.t.start(["a", "b", "c", "d"], start=2)
+        s.t.start(["a", "b", "c", "d"], start=2, practice=False)
         snap = s.t.snapshot()
         assert snap["phase"] == "idle" and s.game is None and not FakeTimer.created
         assert snap["next"]["index"] == 0 and snap["open"] == [{"round": 0, "index": 0}, {"round": 0, "index": 1}]
@@ -290,6 +291,97 @@ class FakeScenes:
     def fire(self, event, ctx, **kw):
         self.fired.append((event, ctx))
         return False
+
+
+class FakeBoard:
+    def __init__(self, darts=0):
+        self.darts = darts
+
+    def count(self):
+        return self.darts
+
+
+class TestPractice:
+    def test_a_match_starts_with_practice_throws_until_it_is_begun(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"], practice=True)
+        snap = s.t.snapshot()
+        assert snap["phase"] == "practice" and snap["current"] == {"round": 0, "index": 0} and s.game is None
+        assert snap["open"] == [{"round": 0, "index": 1}]
+        assert not s.t.next() and not s.t.pause()
+        assert s.t.begin() and s.t.phase == "match" and sorted(s.game.order) == ["a", "b"]
+        assert not s.t.begin() and not s.t.back()
+
+    def test_the_match_after_the_countdown_starts_with_them_too(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"], practice=True)
+        s.t.begin()
+        s.win("a")
+        for _ in range(3):
+            FakeTimer.fire()
+        assert s.t.phase == "practice" and s.t.snapshot()["current"] == {"round": 0, "index": 1} and not s.x01.active
+
+    def test_back_leaves_the_pairing_open_and_starts_no_countdown(self):
+        s = Setup()
+        s.start(["a", "b", "c", "d"], practice=True)
+        assert s.t.back()
+        snap = s.t.snapshot()
+        assert snap["phase"] == "idle" and snap["current"] is None and len(snap["open"]) == 2 and not FakeTimer.created
+        assert s.t.next((0, 1)) and s.t.snapshot()["current"] == {"round": 0, "index": 1}
+        s.t.back()
+        s.t.walkover((0, 0), "a")
+        assert s.t.pause()
+
+    def test_darts_left_on_the_board_do_not_count_in_the_match(self):
+        s = Setup()
+        s.t.board_darts = FakeBoard(2)
+        s.start(["a", "b"], practice=True, bull_off=False)
+        s.t.begin()
+        s.x01.on_board_state(2, [hit(20, 1), hit(20, 1)])
+        s.x01.on_board_state(3, [hit(20, 1), hit(20, 1), hit(1, 2)])
+        assert s.game.state == "playing" and s.game._current_darts == []
+        s.x01.on_board_state(0, [])
+        s.x01.on_board_state(1, [hit(1, 2)])
+        assert s.game.state == "finished"
+
+    def test_only_a_match_between_bots_starts_without_them(self):
+        s = Setup()
+        s.x01.bots._spawn = lambda fn: None
+        s.start(["a", "bot 1", "bot 2", "bot 3"], practice=True, bots={"bot 1": 1, "bot 2": 1, "bot 3": 1})
+        assert s.t.phase == "practice"
+        s.t.back()
+        s.t.next((0, 1))
+        assert s.t.phase == "match" and sorted(s.game.order) == ["bot 2", "bot 3"]
+
+    def test_a_walkover_is_not_taken_back_while_they_throw(self):
+        s = Setup()
+        s.t.start(["a", "b", "c", "d"], start=2, practice=True)
+        s.t.walkover((0, 0), "a")
+        s.t.walkover((0, 1), "c")
+        s.t.next()
+        assert s.t.phase == "practice" and s.t.snapshot()["undoable"] == []
+        with pytest.raises(ValueError):
+            s.t.undo_walkover((0, 0))
+        s.t.back()
+        s.t.undo_walkover((0, 0))
+
+    def test_after_a_restart_the_pairing_is_open(self, tmp_path):
+        s = Setup(db=StatsDB(str(tmp_path / "t.db")))
+        s.start(["a", "b"], practice=True)
+        again = Setup(db=StatsDB(str(tmp_path / "t.db")))
+        assert again.t.phase == "idle" and len(again.t.snapshot()["open"]) == 1
+
+    def test_a_tournament_stored_before_the_option_goes_on_without(self):
+        s = Setup()
+        s.t.start(["a", "b"], start=2)
+        del s.t.t["config"]["practice"]
+        s.t.next()
+        assert s.t.phase == "match"
+
+    def test_an_abort_ends_them(self):
+        s = Setup()
+        s.start(["a", "b"], practice=True)
+        assert s.t.abort() and s.t.snapshot() == {"active": False, "paused": []} and s.game is None
 
 
 class TestAdvanceIntro:

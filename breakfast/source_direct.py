@@ -35,7 +35,8 @@ def _dart_value(throw):
 
 
 def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, tb_ctrl=None,
-                          killer_ctrl=None, ft_ctrl=None, bb_ctrl=None, co_ctrl=None, x01_ctrl=None, wu_ctrl=None):
+                          killer_ctrl=None, ft_ctrl=None, bb_ctrl=None, co_ctrl=None, x01_ctrl=None, wu_ctrl=None,
+                          tournament_ctrl=None):
     """Process one state message of the dart detection. Returns the new prev_count."""
     new_status = data.get("status")
     if new_status:
@@ -86,7 +87,9 @@ def _handle_board_message(data, state, mqtt_pub, elim_ctrl, audio, prev_count, t
             is_new_dart = count > prev_count
             if count != prev_count and mqtt_pub:
                 mqtt_pub.publish_freeplay(count, throws)
-            if audio and is_new_dart and 1 <= count <= len(throws):
+            # The practice throws before a tournament match are freeplay without the calls.
+            practice = tournament_ctrl is not None and tournament_ctrl.practicing
+            if audio and not practice and is_new_dart and 1 <= count <= len(throws):
                 # Same simple call style as elimination.py — freeplay has
                 # no caller/ambient machinery, just a miss comment per
                 # dart and the turn total once all 3 are down.
@@ -155,7 +158,7 @@ def _free_diag_port(cameras_cfg):
 
 
 def _start_detection(state, mqtt_pub, elim_ctrl=None, audio=None, tb_ctrl=None, killer_ctrl=None, ft_ctrl=None, bb_ctrl=None,
-                     co_ctrl=None, x01_ctrl=None, wu_ctrl=None, cameras_cfg=None):
+                     co_ctrl=None, x01_ctrl=None, wu_ctrl=None, tournament_ctrl=None, cameras_cfg=None):
     """Start the dart detection (`breakfast/detection`), the source of the darts for every game and for freeplay."""
     prev_count = 0
 
@@ -163,7 +166,7 @@ def _start_detection(state, mqtt_pub, elim_ctrl=None, audio=None, tb_ctrl=None, 
         nonlocal prev_count
         prev_count = _handle_board_message(
             data, state, mqtt_pub, elim_ctrl, audio, prev_count, tb_ctrl, killer_ctrl, ft_ctrl, bb_ctrl, co_ctrl,
-            x01_ctrl, wu_ctrl=wu_ctrl)
+            x01_ctrl, wu_ctrl=wu_ctrl, tournament_ctrl=tournament_ctrl)
 
     def set_connected(connected):
         if state.board_darts.set_connected(connected):
@@ -294,12 +297,13 @@ def run_direct(record_file=None,
     elim_ctrl.on_remote_darts = show_remote_darts
     x01_ctrl.on_remote_darts = show_remote_darts
     tournament_ctrl = TournamentController(x01_ctrl, stats_db=stats_db_instance, on_change=web.push,
-                                           scenes=scene_engine)
+                                           scenes=scene_engine, board_darts=state.board_darts)
     resume_offers = ResumeOffers(
         stats_db_instance, {"X01": x01_ctrl, "Elimination": elim_ctrl, "Killer": killer_ctrl}, tournament=tournament_ctrl,
         board_darts=state.board_darts, on_change=web.push) if stats_db_instance else None
     _start_detection(state, mqtt_pub, elim_ctrl, audio=audio, tb_ctrl=tb_ctrl, killer_ctrl=killer_ctrl, ft_ctrl=ft_ctrl,
-                     bb_ctrl=bb_ctrl, co_ctrl=co_ctrl, x01_ctrl=x01_ctrl, wu_ctrl=wu_ctrl, cameras_cfg=cameras_cfg)
+                     bb_ctrl=bb_ctrl, co_ctrl=co_ctrl, x01_ctrl=x01_ctrl, wu_ctrl=wu_ctrl, tournament_ctrl=tournament_ctrl,
+                     cameras_cfg=cameras_cfg)
 
     def process_event(data):
         if recorder:
