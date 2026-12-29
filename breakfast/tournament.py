@@ -923,8 +923,12 @@ class TournamentController:
             return view
 
     def _show_pending(self, view):
-        """Put the group result that waits into the table and the match list of the view; it is recorded later."""
+        """Put the group result that waits into the table and the match list of the view; it is recorded later.
+        `ends_groups`: it is the last one of the group stage, the bracket follows and not a match."""
         p = self.pending
+        trial = GroupStage.from_dict(self.t["groups"].to_dict())
+        trial.record(p["group"], p["index"], p["winner"], legs=p["legs"], stats=self._pending_stats)
+        view["pending"]["ends_groups"] = trial.done
         g, i = p["group"], p["index"]
         view["groups"][g]["table"] = self.t["groups"].table_with(g, i, p["winner"], legs=p["legs"],
                                                                  stats=self._pending_stats)
@@ -939,8 +943,8 @@ class TournamentController:
     def start(self, seats=None, start=501, in_mode="straight", out_mode="double", legs_by_round=None, bull_off=True,
               max_rounds=None, bots=None, auto_next=True, prize=None, groups=None, advance=1, group_legs=1,
               seeds=None):
-        """Start a tournament with these seats (None is a bye). *bull_off*: a bull-off decides who throws first in the
-        first leg of every match, else it is drawn. *max_rounds*: after this many rounds without a checkout a bull-off
+        """Start a tournament with these seats (None is a bye). It waits in the phase `idle` until the first match is
+        chosen with next(). *bull_off*: a bull-off decides who throws first in the first leg of every match, else it is drawn. *max_rounds*: after this many rounds without a checkout a bull-off
         decides the leg, None is no limit. *bots*: {name: level} of the seats the computer plays. *auto_next*: the next
         match starts by itself after a result, else only when it is chosen. *prize*: {pot, currency, split} (percent per
         paying place), None for no prize money; three paying places add a third-place match.
@@ -984,7 +988,7 @@ class TournamentController:
             self.phase, self.current, self.pending = "idle", None, None
             self._persist()
         log.info("Tournament started: %d players%s", len(names), f" in {len(groups)} groups" if groups else "")
-        self._start_next()
+        self._changed()
         return self.t["id"]
 
     def _start_next(self, pick=None):
@@ -1148,18 +1152,22 @@ class TournamentController:
     def next(self, pick=None):
         """Go on at once: record a waiting result and start the next match (or end the tournament after its last match),
         or start the next match when none is in play (after a restart). *pick* (a key) chooses the match to start
-        instead of the next one in playing order. False when there is nothing to do or *pick* is not an open pairing
-        (a waiting result is recorded all the same)."""
+        instead of the next one in playing order. The result that ends the group stage starts no match: the bracket is
+        filled then and waits in the phase `idle` until its first match is chosen. False when there is nothing to do
+        or *pick* is not an open pairing (a waiting result is recorded all the same)."""
+        filled = False
         with self._lock:
             if self.phase == "pending":
+                in_groups = self._in_groups(self.t)
                 done = self._record_pending()
+                filled = in_groups and not self._in_groups(self.t)
             elif self.phase == "idle":
                 done = False
             else:
                 return False
         self.x01.stop()            # the match that was won, for the screens
         started = True
-        if not done:
+        if not done and not filled:
             started = self._start_next(pick)
         self._changed()
         return started or pick is None

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- X01 tournament: a new tournament and the knockout round after a group stage wait in the tournament view until the first match is chosen. (#302)
+
 ### Fixed
 - TV view: a paused tournament no longer hides the darts thrown without a game; it is resumed on the Tournament page. (#301)
 

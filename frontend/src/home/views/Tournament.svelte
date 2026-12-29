@@ -53,7 +53,7 @@
       <li><strong>{t('Bracket')}:</strong> {t('The bracket is drawn at random as soon as two players are chosen. Click two seats to swap them, or draw again.')}</li>
     </ul>
     <p>{t('With the format Groups + knockout the players are first drawn into groups of three to six. Everyone plays everyone in their group, over the legs set for the group stage, and the best one or two of each group move on into the bracket. The table ranks by wins, then leg difference, then the matches among the players who are level, then the average; players still level play one deciding leg together when it decides who moves on or who is 1st and 2nd. A walkover counts as a win by the legs to win to nil. Group winners get the byes, and with two moving on the places cross over (1st A against 2nd B, 1st B against 2nd A), so players of the same group meet as late as possible in the bracket.')}</p>
-    <p>{t('The next match starts by itself half a minute after a result, unless this is switched off in the setup; the final waits until you start it.')}</p>
+    <p>{t('The first match, and the first one of the knockout round after a group stage, wait until you start them; you can choose another open match. After that the next match starts by itself half a minute after a result, unless this is switched off in the setup.')}</p>
     <p>{t('Click an open match in the bracket to start it next, or to mark an absent player: the other player moves on without a match (a walkover). Between matches the tournament can be paused; the board is then free for other games until the tournament is resumed.')}</p>
   {/snippet}
 </PageHeader>
