@@ -14,8 +14,10 @@
 
   let s = $state(null);
   let failed = $state(false);
+  // The live state is replaced on every message; the derived id only changes with the tournament.
+  let currentId = $derived(tournamentId);
   $effect(() => {
-    const id = tournamentId;
+    const id = currentId;
     s = null;
     failed = false;
     fetch(`/api/tournament/${encodeURIComponent(id)}/summary`)

@@ -22,7 +22,8 @@
     try { history = await apiJson('GET', '/api/tournament/history'); } catch (_) { history = []; }
   }
   onMount(loadHistory);
-  $effect(() => { if (!$tournament?.active) loadHistory(); });
+  let active = $derived(!!$tournament?.active);     // the store is replaced on every message, this only changes with it
+  $effect(() => { if (!active) loadHistory(); });
 
   let snap = $derived($tournament);
   let paused = $derived($tournament?.paused || []);

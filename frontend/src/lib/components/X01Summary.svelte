@@ -17,11 +17,13 @@
   let tab = $state('overview');
   let leg = $state(1);
 
+  // A live match replaces the state object on every message; the derived id only changes with the match.
+  let id = $derived(matchId);
   $effect(() => {
     summary = null;
     failed = false;
     tab = 'overview';
-    fetch(`/api/stats/x01/match/${encodeURIComponent(matchId)}/summary`)
+    fetch(`/api/stats/x01/match/${encodeURIComponent(id)}/summary`)
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((data) => {
         summary = data;

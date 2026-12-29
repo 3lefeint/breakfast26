@@ -23,7 +23,9 @@
     }
   }
 
-  $effect(() => { load(matchId); });
+  // The live state is replaced on every message; the derived id only changes with the match.
+  let currentId = $derived(matchId);
+  $effect(() => { load(currentId); });
 
   let groups = $derived.by(() => {
     const byPlayer = new Map();
