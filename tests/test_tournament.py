@@ -1122,6 +1122,62 @@ class TestGroupStagePlay:
         m = s.t.t["groups"].matches[0][0]
         assert m["stats"] and m["stats"][m["winner"]]["darts"] > 0
 
+    def test_a_waiting_result_counts_in_the_table_at_once_and_is_recorded_later(self):
+        s = Setup()
+        self.start(s, group_legs=2)
+        who = s.game.order[0]
+        assert [r["played"] for r in s.t.snapshot()["groups"][0]["table"]] == [0, 0, 0]
+        s.win(who)
+        snap = s.t.snapshot()
+        group = snap["groups"][0]
+        assert s.t.phase == "pending" and "stats" not in snap["pending"]
+        row = group["table"][0]
+        assert (row["name"], row["played"], row["won"], row["legs_for"], row["diff"]) == (who, 1, 1, 2, 2)
+        assert row["avg3"] > 0 and group["matches"][0]["legs"][who] == 2
+        assert s.t.t["groups"].matches[0][0]["winner"] is None and group["matches"][0]["winner"] is None
+        s.t.next()
+        assert s.t.snapshot()["groups"][0]["table"] == group["table"]
+
+    def test_an_undo_takes_the_waiting_result_out_of_the_table(self):
+        s = Setup()
+        self.start(s)
+        before = s.t.snapshot()["groups"]
+        s.win(s.game.order[0])
+        assert s.t.snapshot()["groups"] != before
+        s.game.undo()
+        assert s.t.phase == "match" and s.t.snapshot()["groups"] == before
+
+    def test_a_walkover_while_a_result_waits_counts_next_to_it(self):
+        s = Setup()
+        self.start(s, auto_next=False)
+        s.win(s.game.order[0])
+        m = s.t.t["groups"].matches[0][1]
+        s.t.walkover(("g", 0, 1), m["a"])
+        assert sum(r["played"] for r in s.t.snapshot()["groups"][0]["table"]) == 4
+
+    def test_a_deciding_leg_is_only_listed_once_the_waiting_result_is_recorded(self, monkeypatch):
+        s = Setup()
+        monkeypatch.setattr(s.t, "_match_stats", lambda match_id: None)      # no averages: level on everything
+        self.start(s, groups=[["a", "b", "c"]], advance=2, seeds=None, legs_by_round=[1])
+        beats = {frozenset("ab"): "a", frozenset("bc"): "b", frozenset("ac"): "c"}
+        for k in range(3):
+            s.win(beats[frozenset(s.game.order)])
+            if k < 2:
+                s.t.next()
+        group = s.t.snapshot()["groups"][0]
+        assert [r["played"] for r in group["table"]] == [2, 2, 2] and len(group["matches"]) == 3
+        s.t.next()
+        assert len(s.t.snapshot()["groups"][0]["matches"]) == 4
+
+    def test_a_won_match_resumed_after_a_restart_counts_in_the_table(self):
+        s = Setup()
+        self.start(s)
+        s.win(s.game.order[0])
+        table = s.t.snapshot()["groups"][0]["table"]
+        s.t.pending, s.t._pending_stats, s.t.phase, s.t.current = None, None, "idle", None
+        assert s.t.adopt(s.game)
+        assert s.t.snapshot()["groups"][0]["table"] == table and table[0]["played"] == 1
+
     def test_the_summary_counts_the_group_matches(self):
         s = Setup()
         tid = self.start(s)

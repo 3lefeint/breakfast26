@@ -7,6 +7,7 @@
 - The Docker build ignores a `frontend/node_modules` folder on the host, which broke the frontend build when it held older packages.
 - Sounds are looked up by plain file names only.
 - The match and tournament summaries, the achievements on the result pages, the Warm-up comparison and the list of the tournaments played no longer reload on every state update. (#284)
+- X01 tournament: a won group match counts in the group table and shows its leg score at once, not only when the next match starts. (#298)
 
 ## [2.0.0] - 2026-12-27
 

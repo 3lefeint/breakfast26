@@ -444,6 +444,12 @@ class GroupStage:
             del row["_key"], row["_dec"]
         return ranked
 
+    def table_with(self, g, i, winner, legs=None, stats=None):
+        """The table of group g as if match i were already recorded with this result. Nothing is changed."""
+        matches = list(self.matches)
+        matches[g] = [dict(m, winner=winner, legs=legs, stats=stats) if k == i else m for k, m in enumerate(matches[g])]
+        return GroupStage(self.groups, self.legs, self.advance, matches=matches).table(g)
+
     def _ranked(self, g):
         """The table with the internal sort keys: `_key` (wins, leg difference, wins among the level, average) and
         `_dec` (the place won in a deciding leg, UNDECIDED when none decided it)."""
@@ -741,6 +747,7 @@ class TournamentController:
         self.current = None         # the key of the match in play: (round, index) or ("g", group, index)
         self.pending = None         # {"round" or "group", "index", "winner", "legs", "next_in", "intro", "at", "last"};
                                     # intro: seconds of the winner overlay left, the countdown next_in starts after it
+        self._pending_stats = None  # the figures of the group match whose result waits, see _match_stats()
         self.paused = []            # the paused tournaments, newest pause first: like `t`, plus "paused_at"
         self._restore()
 
@@ -911,7 +918,17 @@ class TournamentController:
                 "pending": dict(self.pending) if self.pending else None,
                 "paused": paused,
             })
+            if self.pending and "group" in self.pending:
+                self._show_pending(view)
             return view
+
+    def _show_pending(self, view):
+        """Put the group result that waits into the table and the match list of the view; it is recorded later."""
+        p = self.pending
+        g, i = p["group"], p["index"]
+        view["groups"][g]["table"] = self.t["groups"].table_with(g, i, p["winner"], legs=p["legs"],
+                                                                 stats=self._pending_stats)
+        view["groups"][g]["matches"][i]["legs"] = dict(p["legs"]) if p["legs"] else None
 
     def _pending_key(self):
         p = self.pending
@@ -1053,13 +1070,13 @@ class TournamentController:
                                     next_in=self._next_delay if auto else None, intro=intro, last=last,
                                     at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
                 self.phase = "pending"
+                self._pending_stats = self._match_stats(self._match(self.t, key)["match_id"]) if group else None
                 if intro > 0 or (auto and self._next_delay > 0):
                     self._arm_timer()
                 if not quiet and group:
                     stage, g = self.t["groups"], key[1]
                     trial = GroupStage.from_dict(stage.to_dict())
-                    match = self._match(self.t, key)
-                    trial.record(g, key[2], winner, legs=self.pending["legs"], stats=self._match_stats(match["match_id"]))
+                    trial.record(g, key[2], winner, legs=self.pending["legs"], stats=self._pending_stats)
                     new = sorted(trial.through(g) - set(stage.announced))
                     self.pending["announced"] = new
                     advanced = [{"player": n, "round": 0, "final": 0, "group": 1} for n in new]
