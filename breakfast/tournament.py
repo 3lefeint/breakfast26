@@ -731,19 +731,21 @@ class Bracket:
 
 class TournamentController:
     def __init__(self, x01_ctrl, stats_db=None, on_change=None, next_delay=NEXT_MATCH_DELAY_S,
-                 timer_factory=threading.Timer, intro=INTRO_S, scenes=None):
+                 timer_factory=threading.Timer, intro=INTRO_S, scenes=None, board_darts=None):
         self.x01 = x01_ctrl
         self.stats_db = stats_db
         self._on_change = on_change
         self._next_delay = next_delay
         self._intro = intro
+        self.board_darts = board_darts      # the darts on the board now (BoardDarts)
         self.scenes = scenes        # the SceneEngine: `tournament.advanced` when a match is won
         self._timer_factory = timer_factory
         self._timer = None
         self._lock = threading.RLock()
         self.t = None               # {"id", "created_at", "config", "bracket", "groups", "status"} of the tournament on
                                     # screen; bracket is None until the group stage is over, groups None without one
-        self.phase = None           # None, "idle" (between matches), "match", "pending" (a result waits), "finished"
+        self.phase = None           # None, "idle" (between matches), "practice" (throws before a match), "match",
+                                    # "pending" (a result waits), "finished"
         self.current = None         # the key of the match in play: (round, index) or ("g", group, index)
         self.pending = None         # {"round" or "group", "index", "winner", "legs", "next_in", "intro", "at", "last"};
                                     # intro: seconds of the winner overlay left, the countdown next_in starts after it
@@ -911,6 +913,8 @@ class TournamentController:
             view = self._bracket_view(self.t)
             busy = [_key_json(self.current)] + ([_key_json(self._pending_key())] if self.pending else [])
             view["open"] = [m for m in view["open"] if m not in busy]
+            if self.practicing:
+                view["undoable"] = []       # an undone walkover could take a player out of the match that is about to start
             view.update({
                 "active": True,
                 "phase": self.phase,
@@ -942,11 +946,12 @@ class TournamentController:
 
     def start(self, seats=None, start=501, in_mode="straight", out_mode="double", legs_by_round=None, bull_off=True,
               max_rounds=None, bots=None, auto_next=True, prize=None, groups=None, advance=1, group_legs=1,
-              seeds=None):
+              seeds=None, practice=True):
         """Start a tournament with these seats (None is a bye). It waits in the phase `idle` until the first match is
         chosen with next(). *bull_off*: a bull-off decides who throws first in the first leg of every match, else it is drawn. *max_rounds*: after this many rounds without a checkout a bull-off
         decides the leg, None is no limit. *bots*: {name: level} of the seats the computer plays. *auto_next*: the next
-        match starts by itself after a result, else only when it is chosen. *prize*: {pot, currency, split} (percent per
+        match starts by itself after a result, else only when it is chosen. *practice*: the players throw freely before
+        every match until begin(). *prize*: {pot, currency, split} (percent per
         paying place), None for no prize money; three paying places add a third-place match.
 
         *groups*: the names per group for a group stage instead of *seats*; *advance* (1 or 2) move on per group,
@@ -977,7 +982,7 @@ class TournamentController:
                       "legs_by_round": [int(n) for n in legs_by_round], "bull_off": bool(bull_off),
                       "max_rounds": int(max_rounds) if max_rounds is not None else None,
                       "players": names, "bots": {p: lv for p, lv in (bots or {}).items() if p in names},
-                      "auto_next": bool(auto_next), "prize": prize}
+                      "auto_next": bool(auto_next), "practice": bool(practice), "prize": prize}
             if stage:
                 config.update(format="groups", group_legs=stage.legs, advance=stage.advance, seeds=seeds)
                 bracket = None
@@ -992,7 +997,8 @@ class TournamentController:
         return self.t["id"]
 
     def _start_next(self, pick=None):
-        """Start the pairing *pick* (a key), or the next open one; end the tournament when there is none."""
+        """Start the pairing *pick* (a key), or the next open one, with its practice throws when they are on and somebody
+        human plays; end the tournament when there is none."""
         with self._lock:
             if not self.running:
                 return False
@@ -1006,17 +1012,58 @@ class TournamentController:
                     self._changed()
                     return False
                 nxt = tuple(pick)
-            match = self._match(self.t, nxt)
             cfg = self.t["config"]
-            legs = self._legs(self.t, nxt)
-            self.current, self.pending, self.phase = nxt, None, "match"
-        game = self.x01.start(GroupStage.players_of(match) if len(nxt) == 3 else [match["a"], match["b"]],
-                              start=cfg["start"], in_mode=cfg["in_mode"],
+            bots = cfg.get("bots") or {}
+            # a tournament stored before the option has no key: it goes on without
+            practice = cfg.get("practice", False) and any(p not in bots for p in self._players(nxt))
+            self.current, self.pending, self.phase = nxt, None, "practice" if practice else "match"
+        if practice:
+            self._changed()
+        else:
+            self._play_current()
+        return True
+
+    def _players(self, key):
+        match = self._match(self.t, key)
+        return GroupStage.players_of(match) if len(key) == 3 else [match["a"], match["b"]]
+
+    def _play_current(self, on_board=0):
+        """Start the X01 match of the pairing `current`. *on_board*: practice throws still on the board; they are no
+        darts of the match, it waits until they are pulled."""
+        with self._lock:
+            key = self.current
+            match, players, legs, cfg = self._match(self.t, key), self._players(key), self._legs(self.t, key), self.t["config"]
+        game = self.x01.start(players, start=cfg["start"], in_mode=cfg["in_mode"],
                               out_mode=cfg["out_mode"], legs=legs, bull_off=cfg.get("bull_off", True), max_rounds=cfg.get("max_rounds"),
                               tournament_id=self.t["id"], on_end=self._on_match_end, bots=cfg.get("bots"))
+        if on_board:
+            game._board_count, game._await_pull = on_board, True
         with self._lock:
             match["match_id"] = game.match_id
             self._persist()
+        self._changed()
+
+    @property
+    def practicing(self):
+        """The players of a match throw freely before it starts."""
+        return self.phase == "practice"
+
+    def begin(self):
+        """End the practice throws and start the match. False when there are none."""
+        with self._lock:
+            if not self.practicing:
+                return False
+            self.phase = "match"
+        self._play_current(on_board=self.board_darts.count() if self.board_darts else 0)
+        return True
+
+    def back(self):
+        """Leave the practice throws without a match: the pairing stays open and no countdown runs. False when there
+        are none."""
+        with self._lock:
+            if not self.practicing:
+                return False
+            self.phase, self.current = "idle", None
         self._changed()
         return True
 
@@ -1251,6 +1298,8 @@ class TournamentController:
         key = tuple(key)
         with self._lock:
             self._check_free(key)
+            if self.practicing:
+                raise ValueError("a match is about to start")
             if len(key) == 3:
                 self.t["groups"].undo_walkover(key[1], key[2])
             else:

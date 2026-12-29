@@ -170,6 +170,16 @@ async function post(path, body) {
   return true;
 }
 
+// End the practice throws and start the match.
+export function beginMatch() {
+  return post('/api/tournament/begin');
+}
+
+// Leave the practice throws without a match: the pairing stays open.
+export function leavePractice() {
+  return post('/api/tournament/back');
+}
+
 export function pauseTournament() {
   return post('/api/tournament/pause');
 }

@@ -28,6 +28,7 @@
   let outMode = $state('double');
   let bullOff = $state(true);
   let autoNext = $state(true);
+  let practice = $state(true);
   let maxRounds = $state(null);
   let legsByRound = $state([1]);
   let seats = $state(null);
@@ -159,7 +160,7 @@
   async function start() {
     if (!valid || !prizeValid) return;
     const common = { start: startScore, in_mode: inMode, out_mode: outMode, bull_off: bullOff, max_rounds: maxRounds,
-                     legs_by_round: legsByRound, bots, auto_next: autoNext, prize };
+                     legs_by_round: legsByRound, bots, auto_next: autoNext, practice, prize };
     const ok = await startTournament(grouped ? { ...common, groups, seeds, advance, group_legs: groupLegs }
       : { ...common, seats });
     if (ok) openTv();
@@ -238,6 +239,7 @@
 
       <Toggle bind:checked={bullOff} label={t('Bull-Off')} />
       <Toggle bind:checked={autoNext} label={t('Start next match automatically')} />
+      <Toggle bind:checked={practice} label={t('Practice throws')} />
 
       <div class="section-title">{t('Choose Players')}</div>
       <div class="known-chips">
