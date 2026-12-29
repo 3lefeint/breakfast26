@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-29
+
 ### Fixed
 - Breakfast starts without the dart detection on a processor that NumPy does not support, instead of ending at the start.
 - The Docker build ignores a `frontend/node_modules` folder on the host, which broke the frontend build when it held older packages.
