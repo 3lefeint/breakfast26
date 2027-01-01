@@ -74,3 +74,18 @@ vulnerabilities:
       - usr/libexec/docker/cli-plugins/docker-compose
     statement: No docker-compose release with the fixed Go version yet.
     expired_at: 2027-01-20
+  - id: CVE-2026-162186
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module yet; the telemetry export is not configured here.
+    expired_at: 2027-01-20
+  - id: CVE-2026-162188
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module yet; the telemetry export is not configured here.
+    expired_at: 2027-01-20
+  - id: CVE-2026-162195
+    paths:
+      - usr/libexec/docker/cli-plugins/docker-compose
+    statement: No docker-compose release with the fixed module yet; the telemetry export is not configured here.
+    expired_at: 2027-01-20
