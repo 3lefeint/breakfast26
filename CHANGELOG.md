@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.1.0] - 2027-01-01
+
 ### Added
 - X01 tournament: practice throws before every match until *Start match* is pressed; a switch in the setup, on by default. (#303)
 - Board page: *Recordings* lists the sessions with saved pictures of the dart detection and exports the chosen ones as a zip. (#185)
