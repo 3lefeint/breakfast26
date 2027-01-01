@@ -95,7 +95,7 @@ def test_create_without_a_relay_says_so(tmp_path):
     server._online = FakeSession()
     try:
         res = run(server.online_create(server.OnlineOpenBody(password="pw")))
-        assert "Breakfast Cloud address" in res["error"]
+        assert "connect this board" in res["error"]
     finally:
         server.wire(None, None)
 
@@ -353,5 +353,46 @@ def test_registering_stores_the_typed_address(tmp_path, monkeypatch):
         assert cfg_mod.load(str(config_path))["online"] == {"relay_url": "wss://cloud.example/api/v1"}
         assert client.patch("/api/config", json={"online": {"relay_url": "other.example"}}).json()["saved"]
         assert cfg_mod.load(str(config_path))["online"] == {"relay_url": "wss://other.example/api/v1"}
+    finally:
+        server.wire(None, None)
+
+
+@pytest.mark.parametrize("stored, used", [
+    ({}, "wss://breakfast.mcfx.ch/api/v1"),
+    ({"online": {"relay_url": "wss://own.example/api/v1"}}, "wss://own.example/api/v1"),
+])
+def test_registering_without_an_address_uses_the_stored_one_or_breakfast_cloud(tmp_path, stored, used):
+    config_path = tmp_path / "config.toml"
+    cfg_mod.write(str(config_path), stored)
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
+    asked = []
+
+    class Fresh(FakeLocations):
+        def register(self, address, name, pin):
+            asked.append(address)
+            if pin != "1234":
+                raise locations.LocationError("the server is not reachable")
+            return {"registered": True}
+
+    try:
+        server._locations = Fresh()
+        assert "error" in run(server.locations_register(server.LocationRegisterBody(name="Riverside", pin="0000")))
+        assert cfg_mod.load(str(config_path)) == stored                       # nothing is stored before the server answered
+        assert run(server.online_status())["configured"] is bool(stored)
+        res = run(server.locations_register(server.LocationRegisterBody(name="Riverside", pin="1234")))
+        assert res["ok"] and res["relay_url"] == used and asked == [used, used]
+        assert cfg_mod.load(str(config_path))["online"] == {"relay_url": used}
+    finally:
+        server.wire(None, None)
+
+
+def test_the_switch_without_an_address_goes_to_breakfast_cloud(tmp_path):
+    config_path = tmp_path / "config.toml"
+    cfg_mod.write(str(config_path), {"online": {"relay_url": "wss://relay"}})
+    server.wire(None, EliminationController(NullMqttPublisher(), "breakfast"), config_path=str(config_path))
+    server._locations = CloudLocations()
+    try:
+        assert run(server.cloud_switch(server.CloudSwitchBody(pin="1234")))["ok"]
+        assert server._locations.moved == [("https://breakfast.mcfx.ch/api/v1", "1234")]
     finally:
         server.wire(None, None)

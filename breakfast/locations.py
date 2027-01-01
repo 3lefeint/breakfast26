@@ -286,7 +286,7 @@ class Locations:
                 raise LocationError(f"give this location a name of 1 to {NAME_MAX} characters")
             base = http_base(relay_url)
             if not base:
-                raise LocationError("set the Breakfast Cloud address in Settings first")
+                raise LocationError("the address of the server is missing")
             state = {"relay": base, "name": name}
             self._set_pin(state, pin)
             key = Ed25519PrivateKey.generate()

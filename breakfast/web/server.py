@@ -2224,7 +2224,7 @@ def _online_site(requested):
 def _online_blocked():
     relay_url, _ = _online_settings()
     if not relay_url:
-        return None, {"error": "set the Breakfast Cloud address in Settings first"}
+        return None, {"error": "connect this board under Settings → Connections first"}
     if _elim_ctrl and _elim_ctrl.game and _elim_ctrl.game.state == "playing":
         return None, {"error": "a game is running, cancel it first"}
     return relay_url, None
@@ -2459,10 +2459,11 @@ async def locations_status():
 
 @app.post("/api/locations/register")
 async def locations_register(body: LocationRegisterBody):
-    """Register at the server. An `address` that differs from the one in the config is stored there once the server answered."""
+    """Register at the server: the `address` given, else the one in the config, else Breakfast Cloud. One that is not in the config yet is
+    stored there once the server answered."""
     def register():
         current, _ = _online_settings()
-        address = locations_mod.connect_address(body.address) or current
+        address = locations_mod.connect_address(body.address) or current or locations_mod.connect_address(telemetry_mod.DEFAULT_URL)
         located = _locations.register(address, body.name, body.pin)
         if address != current and _config_path:
             cfg_mod.write(_config_path, {"online": {"relay_url": address}})
@@ -2486,7 +2487,7 @@ async def locations_set_pin(body: LocationPinBody):
 
 
 class CloudSwitchBody(LocationPinBody):
-    address: str
+    address: str | None = None
 
 
 @app.get("/api/cloud")
@@ -2613,9 +2614,9 @@ async def cloud_unpair(body: LocationPinBody):
 
 @app.post("/api/cloud/switch")
 async def cloud_switch(body: CloudSwitchBody):
-    """Move this location to a Breakfast Cloud server: the identity file and the addresses in the config change together."""
+    """Move this location to Breakfast Cloud (or the server at `address`): the identity file and the addresses in the config change together."""
     def switch():
-        base = _locations.move_to(body.address, body.pin)
+        base = _locations.move_to(body.address or telemetry_mod.DEFAULT_URL, body.pin)
         updates = {"online": {"relay_url": online_mod.ws_base(base)}}
         reports = bool((cfg_mod.load(_config_path) if _config_path else {}).get("telemetry", {}).get("url"))
         if reports:                                     # an address of its own for the reports moves along

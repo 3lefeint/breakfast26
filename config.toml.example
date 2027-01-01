@@ -37,7 +37,8 @@ port = 8080
 # joke_of_the_day = true    # About page: joke from icanhazdadjoke.com; false = no outbound call
 
 # ── Online Elimination ───────────────────────────────────────────────────────
-# Play one Elimination match with Breakfast installations elsewhere, through a relay (see relay/README.md).
+# Play one Elimination or X01 match with Breakfast installations elsewhere. Settings, Connections, Breakfast Cloud writes the
+# address here when the board is connected; set it only for a server of your own or a relay (see relay/README.md).
 # [online]
 # relay_url = "wss://breakfast-relay.example.workers.dev"
 # site_name = "Home"        # how this installation shows up to the others while it is not connected (Settings, Connections)
