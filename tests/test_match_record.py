@@ -4,6 +4,7 @@ import pytest
 
 from breakfast import achievements as ach
 from breakfast.achievements import AchievementEngine
+from breakfast.bot import StatsWithoutBots
 from breakfast.match_record import MODES, RECORD_VERSION, RecordError, content_key, deletion_record, export_record, import_record
 from breakfast.stats import _OTHER_MODES_SQL, StatsDB
 
@@ -168,9 +169,9 @@ def test_a_deletion_record_deletes_an_imported_match(db):
 
 def test_an_unfinished_unknown_or_unsupported_match_cannot_be_exported(db):
     db.open_match("open", "X01", 501)
-    db.open_match("other", "Cricket", 3)
+    db.open_match("other", "Chess", 3)
     db.close_match("other")
-    for match_id, text in (("open", "not finished"), ("nope", "unknown"), ("other", "Cricket")):
+    for match_id, text in (("open", "not finished"), ("nope", "unknown"), ("other", "Chess")):
         with pytest.raises(RecordError, match=text):
             export_record(db, match_id, HOME)
     with pytest.raises(RecordError, match="origin"):
@@ -180,7 +181,7 @@ def test_an_unfinished_unknown_or_unsupported_match_cannot_be_exported(db):
 @pytest.mark.parametrize("change, text", [
     ({"record_version": RECORD_VERSION + 1}, "newer version"),
     ({"record_version": None}, "version"),
-    ({"game_mode": "Cricket"}, "Cricket"),
+    ({"game_mode": "Chess"}, "Chess"),
     ({"match_id": ""}, "match id"),
     ({"revision": "1"}, "revision"),
     ({"origin": {}}, "origin"),
@@ -240,6 +241,13 @@ def _listed(db, mode):
         db.insert_killer_turn(match_id, "ana", 2, [{"player": "ana", "kind": "hit", "victim": "ben", "dart": 1, "number": 7, "lives": 1},
                                                    {"player": "ana", "kind": "hit", "victim": "ben", "dart": 2, "number": 7, "lives": 0}])
         db.record_killer_results(match_id, [("ana", 1, 3, 20), ("ben", 2, None, 7)])
+    elif mode == "Cricket":
+        db.record_sides(match_id, [["ana"], ["ben"]])
+        db.record_cricket_setup(match_id, "cut_throat", 2, 20)
+        db.insert_cricket_turn(match_id, "ana", 0, 1, 3, 5, 20, positions=SPOTS)
+        db.insert_cricket_turn(match_id, "ben", 1, 1, 3, 0, 0)
+        db.insert_cricket_turn(match_id, "ana", 0, 2, 2, 9, 0, positions=SPOTS)
+        db.record_side_results(match_id, [2, 0], 0)
     elif mode == "Field Training":
         db.record_field_training_setup(match_id, "ana", 20, 99)
         db.insert_field_training_turn(match_id, "ana", 3, 4, {1: 1, 3: 1}, positions=SPOTS)
@@ -284,13 +292,9 @@ def _content(db, match_id):
     return found
 
 
-WITHOUT_RECORD = {"Cricket"}       # its matches stay at the installation
-
-
 def test_every_game_mode_of_the_statistics_has_a_record():
     assert {m for m in MODES if f"'{m}'" in _OTHER_MODES_SQL} | {"X01"} == set(MODES)
-    assert WITHOUT_RECORD.isdisjoint(MODES)
-    assert _OTHER_MODES_SQL.count("'") // 2 == len(MODES) - 1 + len(WITHOUT_RECORD)
+    assert _OTHER_MODES_SQL.count("'") // 2 == len(MODES) - 1
 
 
 @pytest.mark.parametrize("mode", LISTED)
@@ -322,3 +326,39 @@ def test_the_victim_of_a_killer_turn_is_renamed_like_the_players(db):
     import_record(other, export_record(db, match_id, HOME), mapping={"ana": "anna"})
     assert set(_rows(other, "SELECT player, victim FROM killer_events")) == {("anna", None), ("anna", "ben@home")}
     assert _rows(other, "SELECT player, placement, number FROM killer_results ORDER BY placement") == [("anna", 1, 20), ("ben@home", 2, 7)]
+
+
+def test_a_team_match_of_cricket_keeps_its_sides(db):
+    db.open_match("t1", "Cricket", 0)
+    db.record_sides("t1", [["ana", "ben"], ["carl", "tom"]])
+    db.record_cricket_setup("t1", "standard", 1, None)
+    for player, side in (("ana", 0), ("carl", 1), ("ben", 0)):          # tom never threw
+        db.insert_cricket_turn("t1", player, side, 1, 3, 6, 0)
+    db.record_side_results("t1", [1, 0], 0)
+    db.set_winner("t1", None)
+    db.close_match("t1")
+    record = json.loads(json.dumps(export_record(db, "t1", HOME)))
+    assert sorted(record["match"]["players"]) == ["ana", "ben", "carl", "tom"]
+    other = StatsDB(":memory:")
+    import_record(other, record, mapping={"ana": "anna", "ben": "ben"})
+    assert other.match_sides("t1") == [{"players": ["anna", "ben"], "legs_won": 1, "won": 1},
+                                       {"players": ["carl@home", "tom@home"], "legs_won": 0, "won": 0}]
+    assert other.team_wins() == {"anna": 1, "ben": 1}
+    assert {p["player"]: p["team_wins"] for p in other.cricket_overview()["players"]} == {"anna": 1, "ben": 1}
+
+
+def test_a_cricket_match_with_a_bot_has_only_the_side_of_the_player(db):
+    stats = StatsWithoutBots(db, ["bot 3"])
+    stats.open_match("b1", "Cricket", 0)
+    stats.record_sides("b1", [["ana"], ["bot 3"]])
+    stats.record_cricket_setup("b1", "standard", 1, None)
+    stats.insert_cricket_turn("b1", "ana", 0, 1, 3, 3, 0)
+    stats.insert_cricket_turn("b1", "bot 3", 1, 1, 3, 9, 0)
+    stats.record_side_results("b1", [0, 1], 1)
+    stats.set_winner("b1", "bot 3")
+    stats.close_match("b1")
+    record = export_record(db, "b1", HOME)
+    assert "bot 3" not in json.dumps(record) and record["match"]["has_bot"]
+    other = StatsDB(":memory:")
+    import_record(other, record, mapping={"ana": "ana"})
+    assert _rows(other, "SELECT name FROM players") == [("ana",)]
