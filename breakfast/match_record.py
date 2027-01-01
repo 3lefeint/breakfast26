@@ -23,8 +23,8 @@ RECORD_VERSION = 1
 CIRCLE_MODES = ("X01", "Elimination")       # the modes the circle of friends exchanges
 
 # The modes whose record lists the rows of their tables: which columns of the row of the game, of the turns, of the
-# events inside a turn and of the results are part of the record. Every row but that of Target Battle's and Killer's game
-# names its player.
+# events inside a turn, of the results and of the sides are part of the record. Every row but that of Target Battle's,
+# Killer's and Cricket's game names its player.
 _LISTED = {
     "Target Battle": {
         "game": ("target_battle_games", ("scoring", "rounds", "tiebreak", "fixed_targets")),
@@ -35,6 +35,10 @@ _LISTED = {
         "turns": ("killer_turns", ("player", "darts_count")),
         "events": ("killer_events", ("player", "kind", "victim", "dart_no", "number", "lives_after")),
         "results": ("killer_results", ("player", "placement", "lives_left", "number"))},
+    "Cricket": {
+        "game": ("cricket_games", ("variant", "legs", "max_rounds")),
+        "turns": ("cricket_turns", ("player", "side", "leg", "darts_count", "marks", "points", "dart1", "dart2", "dart3")),
+        "sides": ("match_sides", ("player", "side", "team", "legs_won", "won"))},
     "Field Training": {
         "game": ("field_training_games", ("player", "field", "darts", "counts")),
         "turns": ("field_training_turns", ("player", "darts_count", "score", "singles", "doubles", "triples"))},
@@ -91,7 +95,10 @@ def export_record(db, match_id: str, origin: dict) -> dict:
         elif mode == "Elimination":
             record["elimination"] = _export_elimination(c, match)
         else:
-            record[content_key(mode)] = _export_listed(c, match)
+            content = record[content_key(mode)] = _export_listed(c, match)
+            # Somebody of a side who never threw is a player of the match too.
+            players = record["match"]["players"]
+            players += [s["player"] for s in content.get("sides", []) if s["player"] not in players]
     return record
 
 
@@ -180,8 +187,13 @@ def _export_listed(c, match):
         table, columns = layout["results"]
         content["results"] = [dict(r) for r in c.execute(
             f"SELECT {', '.join(columns)} FROM {table} WHERE match_id = ? ORDER BY placement, id", (match_id,))]
-    for (player, _, turn), darts in _positions(c, match_id, match["game_mode"]).items():
-        content["positions"] += [{"player": player, "turn": turn, "dart": number, **spot} for number, spot in sorted(darts.items())]
+    if "sides" in layout:
+        table, columns = layout["sides"]
+        content["sides"] = [dict(r) for r in c.execute(
+            f"SELECT {', '.join(columns)} FROM {table} WHERE match_id = ? ORDER BY side, id", (match_id,))]
+    for (player, leg, turn), darts in _positions(c, match_id, match["game_mode"]).items():
+        place = {"player": player, "turn": turn} if leg == 1 else {"player": player, "leg": leg, "turn": turn}
+        content["positions"] += [{**place, "dart": number, **spot} for number, spot in sorted(darts.items())]
     return content
 
 
@@ -357,5 +369,7 @@ def _import_listed(c, match_id, mode, content, names):
             insert("events", event, turn_id=turn_id)
     for result in content.get("results") or []:
         insert("results", result)
+    for side in content.get("sides") or []:
+        insert("sides", side)
     for spot in content.get("positions") or []:
-        _insert_positions(c, match_id, mode, names(spot["player"]), 1, spot["turn"], [(spot["dart"], spot)])
+        _insert_positions(c, match_id, mode, names(spot["player"]), spot.get("leg") or 1, spot["turn"], [(spot["dart"], spot)])
