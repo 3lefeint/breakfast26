@@ -338,8 +338,9 @@ with its join code and a shared password, or, if the sites are linked, with one 
 host sets the rules and the order, or leaves *Random order* on, which draws the order when the match starts, and starts the
 match. Every site stores the whole match, the players of the other sites as guests (`name@site`): they appear in the match
 but have no entry in the Players tab, no ranking and no achievements here. A guest the circle admin mapped to a local player
-counts as that player, also for matches stored before. Online play needs a relay (a small Cloudflare Worker, see
-[relay/README.md](relay/README.md)) and `[online] relay_url`; without it, online play is off.
+counts as that player, also for matches stored before. Online play needs a board that is connected (see *Breakfast Cloud*
+below) or a relay of your own (a small Cloudflare Worker, see [relay/README.md](relay/README.md)) in `[online] relay_url`;
+without either, online play is off.
 
 - **Elimination:** the host sets the lives. A rematch starts with the first player who was out.
 - **X01:** the host sets the base score, the in and out mode, the max rounds and the legs, and the other sites see them. A
@@ -356,11 +357,11 @@ counts as that player, also for matches stored before. Online play needs a relay
   channels of the circle. Either one opens in its own browser tab, on the relay's secure page, directly between the browsers;
   a headset avoids echo.
 
-**Breakfast Cloud.** Settings → Connections → *Breakfast Cloud* connects the board with a server: enter its address, a name for
-the board and a PIN of your own and press *Connect*. When the server has accounts, a code and a QR code show up, which you confirm in
-its portal after logging in; the section then shows the account, and *Disconnect* leaves it. A location that is still at a relay
-without accounts can move there once its data has been moved: enter the address of the server and *Move*; the location keeps its
-name, its links and its circle. Everything local works without an account.
+**Breakfast Cloud.** Settings → Connections → *Breakfast Cloud* connects the board with the server: enter a name for the
+board and a PIN of your own and press *Connect*. An address in `[online] relay_url` is used instead, for a server of your own. When
+the server has accounts, a code and a QR code show up, which you confirm in its portal after logging in; the section then shows the
+account, and *Disconnect* leaves it. A location that is still at a relay without accounts can move to Breakfast Cloud once its data
+has been moved: press *Move*; the location keeps its name, its links and its circle. Everything local works without an account.
 
 **Linked boards.** In the portal, under *Boards*, you change the name of your board and link it with others: *Link a board* gives a
 link; whoever has the other board opens it and picks theirs. A match that one of them opens then shows up under *Matches of linked

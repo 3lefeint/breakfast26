@@ -41,7 +41,6 @@
       announce_change: true, call_player: true, ambient_volume: 0.6, call_misses: true, fun: false,
     },
     record: { file: '' },
-    online: { relay_url: '' },
     telemetry: { enabled: false },
     cameras: { ports: null, resolutions: null, detect_full: false },
     updates: { check: true, auto_install: false },
@@ -101,12 +100,6 @@
   }
 
   let paired = $state(null);         // whether this board belongs to an account, null until it is known
-
-  // The board was connected or moved to another server (the Breakfast Cloud section): the addresses in the form follow, the other
-  // fields keep what was typed.
-  function serverMoved(res) {
-    cfg.online.relay_url = loadedCfg.online.relay_url = res.relay_url;
-  }
 
   async function loadConfig() {
     try {
@@ -211,7 +204,6 @@
       (updates.web ??= {})[key] = value === LOOK_DEFAULTS[key] ? null : value;   // a default is not written to the file
     }
     addIfChanged('record', 'file', cfg.record.file);
-    addIfChanged('online', 'relay_url', cfg.online.relay_url);
     addIfChanged('mqtt', 'port', cfg.mqtt.port, (v) => parseInt(v, 10));
     if (portInfo?.mode === 'config') addIfChanged('web', 'port', cfg.web.port, (v) => parseInt(v, 10));
     addIfChanged('caller', 'checkout_limit', cfg.caller.checkout_limit, (v) => parseInt(v, 10));
@@ -634,7 +626,7 @@
       </div>
     {/if}
   {:else if activeTab === 'connections'}
-    <CloudSection bind:address={cfg.online.relay_url} bind:paired onmoved={serverMoved} />
+    <CloudSection bind:paired />
     <!-- the exchange of matches between the boards ends with the account -->
     {#if paired === false}<CircleSection />{/if}
 

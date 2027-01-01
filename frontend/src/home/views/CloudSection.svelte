@@ -3,14 +3,14 @@
   import { confirmDialog, pinDialog } from '../../lib/confirm.js';
   import { apiJson } from '../../lib/api.js';
   import { t } from '../../lib/i18n.js';
-  // Settings → Connections → Breakfast Cloud: everything that connects this board with the server. Connect registers it (address, name,
+  // Settings → Connections → Breakfast Cloud: everything that connects this board with the server. Connect registers it (name,
   // PIN) and pairs it with an account in one go: the server gives a code, shown as text and QR code, the user confirms it in the portal,
   // and this section sees it on its next question. The name of the board and the boards it is linked with are managed in the portal and
-  // only shown here. A board at a relay without accounts can move to a Breakfast Cloud server: its identity stays, only the address
+  // only shown here. A board at a relay without accounts can move to Breakfast Cloud: its identity stays, only the address
   // changes. With an account the scenes made in the portal are loaded, and the own scenes can be brought into the account; right after
   // the pairing it asks whether to do so.
 
-  let { address = $bindable(''), paired = $bindable(null), onmoved = null } = $props();
+  let { paired = $bindable(null) } = $props();
 
   let location = $state(null);
   let cloud = $state(null);
@@ -20,7 +20,6 @@
   let pairing = $state(null);        // the open code: { code, url, qr, until, pin }
   let name = $state('');
   let newPin = $state('');
-  let target = $state('');           // the address of the server to move to
   let error = $state('');
   let message = $state('');
   let busy = $state(false);
@@ -111,10 +110,9 @@
 
   async function connect() {
     const pin = newPin;
-    const res = await call('/api/locations/register', { address, name, pin });
+    const res = await call('/api/locations/register', { name, pin });
     if (!res) return;
     newPin = '';
-    onmoved?.({ relay_url: res.relay_url });
     await load();
     if (cloud?.available) await pair(pin);
     else message = t('Connected.');
@@ -166,13 +164,10 @@
   }
 
   async function switchServer() {
-    if (!await confirmDialog(t('Move this location to {address}? Online play, the circle and the voice chats use that server from then on.', { address: target.trim() }))) return;
+    if (!await confirmDialog(t('Move this location to Breakfast Cloud? Online play, the circle and the voice chats use that server from then on.'))) return;
     const pin = await pinDialog(t('Enter your PIN'));
     if (!pin) return;
-    const res = await call('/api/cloud/switch', { address: target.trim(), pin });
-    if (res) {
-      onmoved?.(res);
-      target = '';
+    if (await call('/api/cloud/switch', { pin })) {
       await load();
       message = t('Moved. This location now uses the new server.');
     }
@@ -194,10 +189,9 @@
     {#if !location.registered}
       {#if location.removed}<p class="note warn">{t('The connection of this board was removed in Breakfast Cloud. Connect it again.')}</p>{/if}
       <p class="note">{t('Connect this board with your account: online matches, scenes, voice packs and your statistics. Playing works without it.')}</p>
-      <div class="row"><label for="cloudAddress">{t('Address')}</label><input type="text" id="cloudAddress" autocomplete="off" placeholder="cloud.example.org" bind:value={address} onkeydown={noEnter}></div>
       <div class="row"><label for="cloudName">{t('Name of the board')}</label><input type="text" id="cloudName" autocomplete="off" maxlength="24" placeholder={t('e.g. Home')} bind:value={name} onkeydown={noEnter}></div>
       <div class="row"><label for="cloudPin">{t('New PIN')}</label><input type="password" id="cloudPin" inputmode="numeric" autocomplete="off" maxlength="8" placeholder={t('4 to 8 digits')} bind:value={newPin} onkeydown={noEnter}></div>
-      <div class="buttons"><button type="button" class="btn" disabled={busy || !address?.trim() || !name.trim() || !newPin} onclick={connect}>{t('Connect')}</button></div>
+      <div class="buttons"><button type="button" class="btn" disabled={busy || !name.trim() || !newPin} onclick={connect}>{t('Connect')}</button></div>
     {:else}
       <div class="facts">
         <span>{t('Name of the board')}</span><strong>{location.name}</strong>
@@ -213,8 +207,8 @@
       {:else if cloud?.error}
         <p class="note warn">{cloud.error}</p>
       {:else if cloud && !cloud.available}
-        <p class="note">{t('This location is at a relay without accounts. Once its data has been moved to a Breakfast Cloud server, enter the address of that server: the location keeps its name, its links and its circle.')}</p>
-        <div class="row wide"><input type="text" autocomplete="off" placeholder="cloud.example.org" aria-label={t('Server address')} bind:value={target} onkeydown={noEnter}><button type="button" class="btn" disabled={busy || !target.trim()} onclick={switchServer}>{t('Move')}</button></div>
+        <p class="note">{t('This location is at a relay without accounts. Once its data has been moved to Breakfast Cloud, press Move: the location keeps its name, its links and its circle.')}</p>
+        <div class="buttons"><button type="button" class="btn" disabled={busy} onclick={switchServer}>{t('Move')}</button></div>
       {:else if cloud && !cloud.paired && pairing}
         <div class="pairing">
           {#if pairing.qr}<div class="qr" role="img" aria-label={t('QR code of the pairing page')}>{@html pairing.qr}</div>{/if}
