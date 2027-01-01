@@ -21,7 +21,7 @@ log = logging.getLogger("breakfast.detection")
 
 
 class ClipRecorder:
-    def __init__(self, folder, rate=5.0, pre_s=1.5, post_s=1.5, max_gb=5.0, quality=75):
+    def __init__(self, folder, rate=5.0, pre_s=1.5, post_s=1.5, max_gb=5.0, quality=75, session=None):
         self.root = Path(folder)
         self.interval = 1.0 / rate
         self.pre = collections.deque(maxlen=max(1, int(pre_s * rate)))
@@ -33,7 +33,7 @@ class ClipRecorder:
         self.count = 0
         self.last_name = None           # the folder name of the clip that was opened last
         self.model = None               # the board model the pictures were looked at with (its JSON), kept with every clip
-        self.session = self.root / datetime.now().strftime("session-%Y%m%d-%H%M%S")
+        self.session = self.root / (session or datetime.now().strftime("session-%Y%m%d-%H%M%S"))
         self._queue = queue.Queue(maxsize=200)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._write_loop, daemon=True, name="clip writer")
@@ -64,6 +64,13 @@ class ClipRecorder:
     def note_event(self, t, entry):
         if self.clip is not None:
             self.clip["events"].append({"t": t, **entry})
+
+    def pause(self):
+        """Nothing is to be saved now: end an open clip and forget the pictures kept for the start of the next one."""
+        if self.clip is not None:
+            self._close()
+        self.pre.clear()
+        self.last_name = None
 
     def close(self):
         if self.clip is not None:

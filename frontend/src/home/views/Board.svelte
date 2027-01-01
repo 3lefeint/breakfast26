@@ -8,6 +8,7 @@
   import PageHeader from '../../lib/components/PageHeader.svelte';
   import ModelAdjust from './ModelAdjust.svelte';
   import DetectionSettings from './DetectionSettings.svelte';
+  import Recordings from './Recordings.svelte';
   import ModelSetup from './ModelSetup.svelte';
   import CalibrateClick from './CalibrateClick.svelte';
 
@@ -35,6 +36,19 @@
       counters = null;
     }
   }
+  let sessions = $state([]);          // the sessions with saved pictures, also while the detection is off
+  const savedBytes = $derived(sessions.reduce((sum, s) => sum + s.bytes, 0));
+  const fileSize = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} KB`);
+  async function loadRecordings(method = 'GET') {
+    try {
+      sessions = (await apiJson(method, '/api/detection/recordings')).sessions ?? [];
+    } catch (_) {
+      // the list stays as it was
+    }
+  }
+  async function deletePictures() {
+    if (await confirmDialog(t('Delete all saved pictures ({size})? The statistics of the detection stay.', { size: fileSize(savedBytes) }))) loadRecordings('DELETE');
+  }
   async function resetCounter() {
     if (!(await confirmDialog(t('Start the correction counter again? The total stays, and the numbers until now are kept in the history.')))) return;
     busy = true;
@@ -48,6 +62,7 @@
   onMount(() => {
     load();
     loadLabels();
+    loadRecordings();
     const id = setInterval(load, 1200);
     const slow = setInterval(loadLabels, 15000);
     return () => { clearInterval(id); clearInterval(slow); };
@@ -193,11 +208,18 @@
       </table>
     {/if}
   </div>
-  <details class="section">
+  <details class="section" ontoggle={(e) => e.currentTarget.open && loadRecordings()}>
     <summary class="section-title">{t('Settings')}</summary>
-    <DetectionSettings />
+    <DetectionSettings savedSize={sessions.length ? fileSize(savedBytes) : null} ondelete={deletePictures} />
   </details>
   {/if}
+{/if}
+
+{#if sessions.length && !adjusting}
+  <details class="section" ontoggle={(e) => e.currentTarget.open && loadRecordings()}>
+    <summary class="section-title">{t('Recordings')}</summary>
+    <Recordings {sessions} size={fileSize} ondelete={status?.reachable && !status.setup ? null : deletePictures} />
+  </details>
 {/if}
 
 <style>

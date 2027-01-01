@@ -349,7 +349,7 @@ def run_direct(record_file=None,
              dev_demo=dev_demo, tb_ctrl=tb_ctrl, killer_ctrl=killer_ctrl, ft_ctrl=ft_ctrl, bb_ctrl=bb_ctrl, co_ctrl=co_ctrl,
              x01_ctrl=x01_ctrl, tournament_ctrl=tournament_ctrl, wu_ctrl=wu_ctrl, resume_offers=resume_offers,
              scene_engine=scene_engine,
-             detection_port=cameras_cfg["diag_port"] or None)
+             detection_port=cameras_cfg["diag_port"] or None, detection_dir=cameras_cfg.get("dir", "detection"))
     if web_port:
         web.start(web_port)
         web.start_update_check()

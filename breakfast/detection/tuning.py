@@ -20,6 +20,7 @@ TUNABLE = {
     "exposure": ("int", 1, 2000),
     "white_balance": ("int", 2800, 6500),
     "drift_mm": ("float", 1.0, 20.0),
+    "save_pictures": ("bool", None, None),
 }
 AUTOMATIC = {"exposure", "white_balance"}              # 0 is allowed besides the range: the camera's automatic
 

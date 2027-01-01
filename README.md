@@ -146,6 +146,10 @@ their USB port, so plug each one back into the same port. The **Board** page the
 be found, click on the 20 in each picture), shows what the cameras see and has the calibration, the fine adjustment and the
 reset of the board.
 
+Pictures are not saved unless you switch on *Save pictures* in the settings of the Board page. They help to improve the detection
+and show the area in front of the board, including hands and arms. *Recordings* on the same page exports chosen sessions as a zip;
+nothing is uploaded.
+
 ### TV view
 
 Press **Open TV** in the top bar (or open `http://<host>:8080/#tv`) on a display near the board. Starting a game opens it by itself. It shows whichever game is running. For X01 that

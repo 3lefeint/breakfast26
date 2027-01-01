@@ -4,8 +4,10 @@
 
 ### Added
 - X01 tournament: practice throws before every match until *Start match* is pressed; a switch in the setup, on by default. (#303)
+- Board page: *Recordings* lists the sessions with saved pictures of the dart detection and exports the chosen ones as a zip. (#185)
 
 ### Changed
+- Dart detection: clips and event pictures are only saved when *Save pictures* is on in the settings of the Board page; it is off by default, and the saved pictures can be deleted there. (#185)
 - X01 tournament: a new tournament and the knockout round after a group stage wait in the tournament view until the first match is chosen. (#302)
 - Settings, Connections: *Connect* and *Move* no longer ask for an address, they use Breakfast Cloud; *Connect* keeps to an address set in `config.toml`. (#307)
 

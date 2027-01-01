@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 import requests
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.openapi.utils import get_openapi
 from pydantic import AfterValidator, BaseModel, Field
@@ -31,7 +31,7 @@ from breakfast import scenes_default as scenes_default_mod
 from breakfast.bot import X01_LEVELS
 from breakfast import achievements as ach_mod
 from breakfast import config as cfg_mod
-from breakfast.detection import devices as camera_devices
+from breakfast.detection import devices as camera_devices, recordings
 from breakfast import changelog as changelog_mod
 from breakfast import joke as joke_mod
 from breakfast import known_players as kp
@@ -114,6 +114,7 @@ _scene_engine = None
 _streamdeck = None
 _web_port = 8080
 _detection_port: int | None = None      # port of the diagnostics server of the dart detection (worker process), None when it is off
+_detection_dir: str | None = None       # folder of the dart detection with its saved pictures
 _voicepack_status = {"running": False, "done": 0, "skipped": 0, "total": 0, "error": None}
 _dev_demo = None
 _elim_beat_hint = False   # `[web] elimination_beat_hint`, kept here because every push sends it
@@ -129,11 +130,12 @@ def wire(game_state, elim_ctrl,
          stats_tracker=None, mqtt_pub=None, config_path=None,
          audio_engine=None, dev_demo=None,
          tb_ctrl=None, killer_ctrl=None, ft_ctrl=None, bb_ctrl=None, co_ctrl=None, x01_ctrl=None, tournament_ctrl=None,
-         wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None):
-    global _detection_port, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _stats_tracker, \
+         wu_ctrl=None, resume_offers=None, scene_engine=None, detection_port: int | None = None, detection_dir: str | None = None):
+    global _detection_port, _detection_dir, _scene_engine, _resume_offers, _game_state, _elim_ctrl, _tb_ctrl, _killer_ctrl, _x01_ctrl, _tournament_ctrl, _ft_ctrl, _bb_ctrl, _wu_ctrl, _co_ctrl, _stats_tracker, \
             _stats_db, _mqtt_pub, _config_path, _audio_engine, \
             _dev_demo, _online, _locations, _circle, _shared, _cloud_scenes, _cloud_matches, _cloud_names, _cloud_packs, _elim_beat_hint, _streamdeck
     _detection_port = detection_port
+    _detection_dir = detection_dir
     _scene_engine = scene_engine
     _game_state = game_state
     _elim_ctrl = elim_ctrl
@@ -932,6 +934,32 @@ async def detection_settings_reset():
         return {"error": "dart detection is off"}
     code, body, _ = await asyncio.to_thread(_detection_call, "POST", "/api/settings/reset")
     return {"settings": json.loads(body)} if code == 200 else {"error": "dart detection not reachable"}
+
+
+@app.get("/api/detection/recordings")
+async def detection_recordings():
+    """The sessions with saved pictures, newest first: {sessions: [{id, start, darts, bytes}]}. Also while the detection is off."""
+    return {"sessions": await asyncio.to_thread(recordings.sessions, _detection_dir) if _detection_dir else []}
+
+
+@app.delete("/api/detection/recordings")
+async def detection_recordings_delete():
+    """Delete all saved pictures (clips and event pictures). Answers what is left, like the list."""
+    if _detection_dir:
+        await asyncio.to_thread(recordings.delete, _detection_dir)
+    return await detection_recordings()
+
+
+@app.get("/api/detection/recordings/export")
+async def detection_recordings_export(session: list[str] = Query(default=[])):
+    """One zip of the sessions named by `session` (repeated), sent while it is made."""
+    known = {s["id"] for s in (await detection_recordings())["sessions"]}
+    names = known & set(session)
+    if not names:
+        return Response(status_code=404)
+    name = f"breakfast-detection-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+    return StreamingResponse(recordings.export(_detection_dir, names), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 @app.post("/api/detection/drift/accept")
