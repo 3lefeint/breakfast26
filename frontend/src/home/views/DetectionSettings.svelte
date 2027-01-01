@@ -6,6 +6,9 @@
   import { apiJson } from '../../lib/api.js';
   import Toggle from '../../lib/components/Toggle.svelte';
 
+  // `savedSize`: the size of the saved pictures as text, null when there are none; `ondelete` deletes them.
+  let { savedSize = null, ondelete } = $props();
+
   let items = $state([]);
   let values = $state({});
   let refused = $state({});
@@ -19,6 +22,7 @@
     exposure: [() => t('Camera exposure'), () => t('Fixes the exposure time of all cameras (units of 0.1 ms, larger is brighter). 0 leaves it to the camera, which follows an arm in the camera image and then looks like a change of the board. Aim for a brightness of about 120.')],
     white_balance: [() => t('Camera white balance (K)'), () => t('Fixes the color temperature of all cameras. 0 leaves it to the camera.')],
     drift_mm: [() => t('Camera moved warning (mm)'), () => t('Warns when a camera has moved or turned so far that the double ring is off by this many millimetres in its picture. Checked on every empty board.')],
+    save_pictures: [() => t('Save pictures'), () => t('Saves clips and event pictures of the darts on this machine, to improve the detection. Not needed for playing.')],
   };
   const AUTOMATIC = ['exposure', 'white_balance'];   // 0 means the camera's automatic besides the range
   let brightness = $state([]);
@@ -75,6 +79,12 @@
       {/if}
       <div class="hint">{TEXTS[i.key][1]()}</div>
       {#if i.key === 'exposure' && brightness.length}<div class="hint">{t('Brightness of the camera images')}: {brightness.map((b) => b ?? '–').join(' / ')}</div>{/if}
+      {#if i.key === 'save_pictures'}
+        <div class="hint">{t('The pictures show the area in front of the board, including hands and arms.')}</div>
+        {#if savedSize}
+          <div class="buttons"><span class="range">{t('Saved pictures')}: {savedSize}</span><button class="btn" onclick={ondelete}>{t('Delete pictures')}</button></div>
+        {/if}
+      {/if}
       {#if refused[i.key]}<div class="err">{refused[i.key]}</div>{/if}
     </div>
   {/each}

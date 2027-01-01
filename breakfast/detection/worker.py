@@ -73,12 +73,14 @@ class Worker:
             log.warning("no calibration for the picture size of %s: the dart detection pauses until it is calibrated",
                         ", ".join(f"camera {c + 1} ({calibration.size_key(self.model.sizes[c])})" for c in self.uncalibrated))
         self.session = self.base / "events" / datetime.now().strftime("session-%Y%m%d-%H%M%S")
-        removed = tuning.clean_sessions(self.base / "events", keep=cfg.get("keep_sessions", 10), max_gb=cfg.get("events_max_gb", 2.0), current=self.session)
+        removed = tuning.clean_sessions(self.base / "events", keep=cfg.get("keep_sessions", 10), max_gb=cfg.get("events_max_gb", 2.0),
+                                        current=self.session) if self.settings.save_pictures else []
         if removed:
             log.info("removed %d old sessions of event pictures", len(removed))
         clips = cfg.get("clips", {})
         self.clips = ClipRecorder(self.base / "clips", rate=clips.get("rate", 5.0), pre_s=clips.get("pre_s", 1.5),
-                                  post_s=clips.get("post_s", 1.5), max_gb=clips.get("max_gb", 5.0)) if clips.get("enabled", True) else None
+                                  post_s=clips.get("post_s", 1.5), max_gb=clips.get("max_gb", 5.0),
+                                  session=self.session.name) if clips.get("enabled", True) else None
         if self.clips:
             self.clips.model = self.detect.to_json()
         self.events = []                # the last events for the page
@@ -154,7 +156,9 @@ class Worker:
             self.events.append(entry)
             del self.events[:-40]
         log.info("%s: %s", ev.kind, json.dumps(entry["info"] if ev.kind != "dart" else {k: entry["info"].get(k) for k in ("field", "sigma", "margin", "cams")}))
-        self._save_bundle(ev, entry)
+        saved = self.settings.save_pictures
+        if saved:
+            self._save_bundle(ev, entry)
         if ev.kind in ("blocked", "unclear") and ev.before and ev.after:
             self.problem = {"entry": entry, "before": ev.before, "after": ev.after}
         if ev.kind == "dart":
@@ -162,7 +166,7 @@ class Worker:
         if ev.kind in ("baseline", "takeout") and ev.after:
             self._start_drift_check(ev.after)
         if ev.throw is not None:
-            ev.throw["detection"]["bundle"] = f"{entry['n']:04d}-{ev.kind}"       # which stored pictures belong to this dart
+            ev.throw["detection"]["bundle"] = f"{entry['n']:04d}-{ev.kind}" if saved else None      # which stored pictures belong to this dart
             if ev.kind == "dart":
                 self._log_dart(ev)
                 self._learn_height(ev)
@@ -845,7 +849,9 @@ class Worker:
             self._motion = [(ts, m) for ts, m in self._motion if now - ts < 2.0] + [(now, self.tracker.motion)]
             if self._board_status() != self._sent_status:
                 self._send_status()
-            if self.clips:
+            if self.clips and not self.settings.save_pictures:
+                self.clips.pause()
+            elif self.clips:
                 self.clips.offer(now, frames, self.tracker.moving or self.tracker.status == "blocked", {"count": self.tracker.count, "status": self.tracker.status})
             took = (time.monotonic() - now) * 1000.0
             self.feed_ms = took if self.feed_ms == 0 else 0.95 * self.feed_ms + 0.05 * took
