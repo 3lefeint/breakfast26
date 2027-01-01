@@ -1,5 +1,7 @@
 # Breakfast
 
+<img src="media/logo.webp" alt="The Breakfast logo: a fried egg with a dartboard on it and a dart in the yolk" width="180">
+
 Breakfast is a self-hosted scoring system for your steel-tip dartboard. It detects the darts with three USB cameras, shows a
 live scoreboard on any screen in the room, announces the game with a built-in voice caller, offers X01, more game modes and
 practice drills, keeps lifetime statistics and can drive LED displays over MQTT.

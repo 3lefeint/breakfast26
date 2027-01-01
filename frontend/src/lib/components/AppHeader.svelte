@@ -15,6 +15,7 @@
   // miss instead of a small footer dot nobody's looking at while
   // throwing. null keeps the default, app-wide accent glow.
   import logo from '../assets/logo.png';
+  import Wordmark from './Wordmark.svelte';
 
   let { left, right, title = '', glowColor = null } = $props();
 </script>
@@ -22,8 +23,8 @@
 <header class:glow-green={glowColor === 'green'} class:glow-yellow={glowColor === 'yellow'} class:glow-red={glowColor === 'red'}>
   <div class="left-group">
     <a class="brand-link" href="/" title={t('Breakfast — back to home')}>
-      <img class="mark" src={logo} alt="" width="50" height="50">
-      <span class="word">{t('Breakfast')}</span>
+      <img class="mark" src={logo} alt="" width="42" height="42">
+      <Wordmark height={36} />
     </a>
     {@render left?.()}
   </div>
@@ -67,8 +68,8 @@
   .left-group { display: flex; align-items: center; gap: 0.8rem; justify-self: start; }
   .brand-link { display: inline-flex; align-items: center; gap: 0.7rem; color: var(--text); text-decoration: none; transition: opacity 0.15s; }
   .brand-link:hover { opacity: 0.85; }
-  .mark { display: block; width: 50px; height: 50px; margin: -6px -4px -6px -8px; }
-  .word { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
+  /* The space left of the logo is the one above and below it (the bar without its 1px border). */
+  .mark { display: block; width: 42px; height: 42px; margin-left: calc((3.4rem - 1px - 42px) / 2 - 1.5rem); }
   .title {
     justify-self: center; text-align: center;
     font-weight: 700; font-size: 1.05rem; color: var(--text);
