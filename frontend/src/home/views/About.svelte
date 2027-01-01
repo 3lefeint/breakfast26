@@ -31,7 +31,7 @@
 <PageHeader title={t('About')} />
 
 <div class="tiles">
-  <div class="tile"><div class="label">{t('App')}</div><div class="value brand"><img src={logo} alt="" width="40" height="40">{t('Breakfast')}</div></div>
+  <div class="tile"><div class="label">{t('App')}</div><div class="value brand"><img src={logo} alt="" width="48" height="48">{t('Breakfast')}</div></div>
   <div class="tile"><div class="label">{t('Version')}</div><div class="value">{$health.version ? `v${$health.version}` : '—'}</div></div>
   <div class="tile"><div class="label">{t('Released')}</div><div class="value small">{released($health.releaseDate)}</div></div>
 </div>
@@ -67,7 +67,7 @@
   .tile .label { font-size: 0.72rem; color: var(--muted); margin-bottom: 0.4rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
   .tile .value { font-size: 1.5rem; font-weight: 700; }
   .tile .value.brand { display: flex; align-items: center; justify-content: center; gap: 0.5rem; }
-  .tile .value.brand img { margin: -6px 0; }
+  .tile .value.brand img { margin: -10px 0; }
   .tile .value.small { font-size: 1rem; line-height: 2.1rem; }
   .card { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 16px; box-shadow: var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); padding: 1.1rem 1.3rem; margin-top: 1rem; }
   .card-title { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }

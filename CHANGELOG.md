@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- The pages link the favicons, the iOS icon and the web manifest. (#315)
+
+### Changed
+- New logo in the header, on the About page, in the README and as the favicons and app icons: a fried egg with a dartboard. (#315)
+- The name in the header is handwritten. (#315)
+
 ## [2.1.0] - 2027-01-01
 
 ### Added

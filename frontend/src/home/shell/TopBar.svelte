@@ -7,6 +7,7 @@
   // (`tv`): without the button that opens it, with the title of the running game in the middle, a
   // `right` snippet for its controls and `glowColor` ('green' | 'yellow' | 'red') for the board status.
   import Icon from '../../lib/components/Icon.svelte';
+  import Wordmark from '../../lib/components/Wordmark.svelte';
   import logo from '../../lib/assets/logo.png';
 
   let { boardConnected = false, mqttOk = null, cameras = null, wsConnected = true, connLabel = '', tv = false, title = '', glowColor = null, updateAvailable = false, right: rightSlot, titleExtra } = $props();
@@ -14,8 +15,8 @@
 
 <header class="topbar" class:glow-green={glowColor === 'green'} class:glow-yellow={glowColor === 'yellow'} class:glow-red={glowColor === 'red'}>
   <a class="brand" href="#home" title={t('Breakfast')}>
-    <img class="mark" src={logo} alt="" width="56" height="56">
-    <span class="word">{t('Breakfast')}</span>
+    <img class="mark" src={logo} alt="" width="46" height="46">
+    <span class="word"><Wordmark /></span>
   </a>
   <div class="title"><span class="title-text">{title}</span>{@render titleExtra?.()}</div>
   <div class="right">
@@ -57,8 +58,8 @@
   .title { justify-self: center; text-align: center; font-weight: 700; font-size: 1.05rem; white-space: nowrap; display: flex; align-items: center; gap: 0.8rem; min-width: 0; max-width: 100%; }
   .title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .brand { display: flex; align-items: center; gap: 0.7rem; justify-self: start; color: var(--text); text-decoration: none; }
-  .mark { display: block; width: 56px; height: 56px; margin: -6px -4px -6px -8px; }
-  .word { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; }
+  /* The space left of the logo is the one above and below it (the bar without its 1px border). */
+  .mark { display: block; width: 46px; height: 46px; margin-left: calc((var(--header-h, 4.1rem) - 1px - 46px) / 2 - 1.5rem); }
   .right { display: flex; align-items: center; gap: 0.8rem; justify-self: end; }
   .statuses { display: flex; align-items: center; gap: 1.1rem; margin-right: 0.4rem; }
   .status { display: flex; align-items: center; gap: 0.55rem; font-size: 0.9rem; color: var(--text); }
@@ -78,7 +79,7 @@
     /* Two lines: the logo, the status dots and the buttons on top, the match title across a row of its own — the
        long mode line was squeezed between the buttons and the dots before. */
     .topbar {
-      height: auto; padding: 0.35rem 1rem 0.5rem; row-gap: 0.2rem;
+      height: auto; padding: 0.6rem 1rem 0.4rem; row-gap: 0.2rem;
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-areas: "brand . right" "title title title";
     }
@@ -87,6 +88,7 @@
     .title { grid-area: title; justify-self: stretch; text-align: left; }
     /* The brand keeps its logo, the word goes: the title has a line of its own now. */
     .word { display: none; }
+    .mark { margin-left: -0.4rem; }
     .statuses { gap: 0.6rem; margin-right: 0; }
     .status .label { display: none; }
     .btn.tv span { display: none; }
